@@ -1,0 +1,976 @@
+#include "pico_page/platform.h"
+#include "display_geometry.h"
+#include "panel_power.h"
+#include "rtc_clock.h"
+#include "touch_moves.h"
+#include "pico_page/power_key.h"
+
+#include "config.h"
+#include "boards/common/bus/flash_access_priv.h"
+#include "boards/common/bus/i2c/power_i2c.h"
+#include "boards/common/bus/i2c/shared_i2c_bus.h"
+#include "boards/common/display/epdiy/epd_highlevel.h"
+#include "boards/common/display/epdiy/epdiy.h"
+#include "boards/common/display/epdiy/panel/epd_board_adapter.h"
+#include "boards/common/display/epdiy/tps65185/tps65185.h"
+#include "boards/common/display/epdiy/waveforms/my_waveform.h"
+#include "boards/common/power/bq27220/bq27220_gauge.h"
+#include "boards/common/power/s31_sleep/s31_sleep.h"
+#include "boards/common/rtc/pcf8563/pcf8563.h"
+#include "boards/common/sensor/sc7a20h/sc7a20h.h"
+#include "boards/common/storage/sdmmc/sdmmc_storage.h"
+
+#include <algorithm>
+#include <atomic>
+#include <cmath>
+#include <cstdlib>
+#include <cstring>
+
+#include "driver/gpio.h"
+#include "driver/sdmmc_host.h"
+#include "esp_heap_caps.h"
+#include "esp_log.h"
+#include "esp_memory_utils.h"
+#include "esp_pm.h"
+#include "esp_private/esp_cache_private.h"
+#include "esp_sleep.h"
+#include "esp_timer.h"
+#include "esp_vfs_fat.h"
+#include "ff.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/queue.h"
+#include "freertos/semphr.h"
+#include "freertos/task.h"
+#include "sdmmc_cmd.h"
+
+namespace {
+constexpr char tag[] = "metalio_platform";
+constexpr i2c_port_t kI2cPort = I2C_NUM_1;
+constexpr int kI2cTimeoutMs = 50;
+constexpr std::uint8_t kFtRegTdStatus = 0x02;
+constexpr std::uint8_t kFtRegIntMode = 0xA4;
+constexpr std::uint8_t kFtRegChipId = 0xA3;
+constexpr int kFtEventDown = 0;
+constexpr int kFtEventUp = 1;
+constexpr int kFtEventContact = 2;
+constexpr std::size_t kSdDmaBytes = 4096;
+constexpr std::int64_t kDebounceUs = 30'000;
+constexpr std::int64_t kPowerLongPressUs = 1'500'000;
+
+constexpr gpio_num_t kSdPins[] = {
+    SDMMC_CLK_PIN, SDMMC_CMD_PIN, SDMMC_D0_PIN, SDMMC_D1_PIN, SDMMC_D2_PIN, SDMMC_D3_PIN,
+};
+}
+
+extern "C" void SdmmcStorage_ReleaseHold(void) {
+    for (const gpio_num_t pin : kSdPins) {
+        gpio_hold_dis(pin);
+    }
+}
+
+namespace pico_page::platform {
+namespace {
+TaskHandle_t owner = nullptr;
+bool attempted = false;
+bool ready = false;
+bool display_ready = false;
+bool baseline_valid = false;
+bool mounted = false;
+bool usb_owns_card = false;
+pico_page::CardIssue card_issue = pico_page::CardIssue::NotInserted;
+std::string mount_error;
+
+sdmmc_card_t* sd_card = nullptr;
+void* sd_dma_buffer = nullptr;
+
+EpdiyHighlevelState display{};
+PanelPower panel_power;
+PresentTiming timing{};
+PageWaveform page_waveform = PageWaveform::Gray16;
+PageWaveform selected_effect = PageWaveform::Gray16;
+
+esp_pm_lock_handle_t performance_lock = nullptr;
+bool performance_high = false;
+
+Battery battery_state{};
+std::int64_t last_battery_poll = 0;
+
+std::atomic<std::uint64_t> sequence{0};
+QueueHandle_t input_events = nullptr;
+TouchMoves touch_moves;
+SemaphoreHandle_t input_lock = nullptr;
+TaskHandle_t sampler = nullptr;
+std::atomic<bool> sampler_paused{false};
+std::atomic<bool> suppress_touch{true};
+std::atomic<std::uint32_t> input_overflows{0};
+std::atomic<bool> touch_present{false};
+
+std::atomic<bool> power_short_pending{false};
+std::atomic<bool> power_long_pending{false};
+std::atomic<bool> suppress_power{true};
+std::atomic<std::int64_t> power_ignore_until{0};
+PowerKey power_key;
+
+portMUX_TYPE touch_irq_mux = portMUX_INITIALIZER_UNLOCKED;
+bool touch_irq_pending = true;
+
+constexpr TickType_t kSamplePeriod = pdMS_TO_TICKS(10);
+constexpr TickType_t kIdleSamplePeriod = pdMS_TO_TICKS(40);
+constexpr int kSettleSamples = 30;
+
+bool failure(std::string& error, const char* operation, esp_err_t result) {
+    error = std::string(operation) + ": " + esp_err_to_name(result);
+    ESP_LOGE(tag, "%s", error.c_str());
+    return false;
+}
+
+bool on_owner(std::string& error) {
+    if (owner == nullptr || owner != xTaskGetCurrentTaskHandle()) {
+        error = "Metalio 4 Plus hardware must be used by its application task";
+        return false;
+    }
+    return true;
+}
+
+void IRAM_ATTR touch_interrupt(void*) {
+    portENTER_CRITICAL_ISR(&touch_irq_mux);
+    touch_irq_pending = true;
+    portEXIT_CRITICAL_ISR(&touch_irq_mux);
+    BaseType_t woken = pdFALSE;
+    if (sampler) vTaskNotifyGiveFromISR(sampler, &woken);
+    if (woken) portYIELD_FROM_ISR();
+}
+
+void IRAM_ATTR boot_button_interrupt(void*) {
+    BaseType_t woken = pdFALSE;
+    if (sampler) vTaskNotifyGiveFromISR(sampler, &woken);
+    if (woken) portYIELD_FROM_ISR();
+}
+
+void force_frontlight_off() {
+    const gpio_num_t pins[] = {FL_COOL_PIN, FL_WARM_PIN};
+    for (const gpio_num_t pin : pins) {
+        gpio_reset_pin(pin);
+        gpio_set_direction(pin, GPIO_MODE_OUTPUT);
+        gpio_set_level(pin, 0);
+    }
+}
+
+bool check_s31_dma_buffer(int slot, const void* buffer, std::size_t size) {
+    return esp_ptr_internal(buffer) && sdmmc_host_check_buffer_alignment(slot, buffer, size);
+}
+
+bool mount_sd_card(std::string& error) {
+    error.clear();
+    if (mounted && sd_card) return true;
+    SdmmcStorage_ReleaseHold();
+
+    const std::uint32_t dma_caps = MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL;
+    std::size_t alignment = 4;
+    if (esp_cache_get_alignment(dma_caps, &alignment) != ESP_OK || alignment < 4) alignment = 4;
+    if (!sd_dma_buffer) {
+        sd_dma_buffer = heap_caps_aligned_alloc(alignment, kSdDmaBytes, dma_caps);
+        if (!sd_dma_buffer) {
+            card_issue = pico_page::CardIssue::Unreadable;
+            mount_error = "SD DMA buffer allocation failed";
+            error = mount_error;
+            return false;
+        }
+    }
+
+    sdmmc_host_t host = SDMMC_HOST_DEFAULT();
+    host.max_freq_khz = SDMMC_FREQ_HIGHSPEED;
+#if CONFIG_IDF_TARGET_ESP32S31
+    host.check_buffer_alignment = check_s31_dma_buffer;
+#endif
+    host.dma_aligned_buffer = sd_dma_buffer;
+    host.unaligned_multi_block_rw_max_chunk_size = kSdDmaBytes / 512;
+
+    sdmmc_slot_config_t slot = SDMMC_SLOT_CONFIG_DEFAULT();
+    slot.width = 4;
+    slot.clk = SDMMC_CLK_PIN;
+    slot.cmd = SDMMC_CMD_PIN;
+    slot.d0 = SDMMC_D0_PIN;
+    slot.d1 = SDMMC_D1_PIN;
+    slot.d2 = SDMMC_D2_PIN;
+    slot.d3 = SDMMC_D3_PIN;
+    slot.cd = GPIO_NUM_NC;
+    slot.wp = GPIO_NUM_NC;
+    slot.flags = SDMMC_SLOT_FLAG_INTERNAL_PULLUP;
+
+    esp_vfs_fat_sdmmc_mount_config_t mount_cfg{};
+    mount_cfg.format_if_mount_failed = false;
+    mount_cfg.max_files = 16;
+    mount_cfg.allocation_unit_size = 16 * 1024;
+
+    esp_err_t result = esp_vfs_fat_sdmmc_mount(card_mount_path(), &host, &slot, &mount_cfg, &sd_card);
+    if (result != ESP_OK) {
+        // Retry at default 20 MHz in case a slower card fails high-speed init.
+        host.max_freq_khz = SDMMC_FREQ_DEFAULT;
+        result = esp_vfs_fat_sdmmc_mount(card_mount_path(), &host, &slot, &mount_cfg, &sd_card);
+    }
+    if (result != ESP_OK) {
+        sd_card = nullptr;
+        mounted = false;
+        card_issue = (result == ESP_ERR_TIMEOUT) ? pico_page::CardIssue::NotInserted
+                   : (result == ESP_FAIL) ? pico_page::CardIssue::NoFilesystem
+                   : pico_page::CardIssue::Unreadable;
+        mount_error = std::string("TF card unavailable: ") + esp_err_to_name(result);
+        error = mount_error;
+        ESP_LOGW(tag, "%s", mount_error.c_str());
+        return false;
+    }
+
+    mounted = true;
+    card_issue = pico_page::CardIssue::Removed;
+    mount_error.clear();
+    ESP_LOGI(tag, "SD card mounted at %s (4-bit SDMMC)", card_mount_path());
+    return true;
+}
+
+bool unmount_sd_card(std::string& error) {
+    error.clear();
+    if (!mounted) return true;
+    const esp_err_t result = esp_vfs_fat_sdcard_unmount(card_mount_path(), sd_card);
+    sd_card = nullptr;
+    mounted = false;
+    if (sd_dma_buffer) {
+        heap_caps_free(sd_dma_buffer);
+        sd_dma_buffer = nullptr;
+    }
+    if (result != ESP_OK) return failure(error, "SD unmount", result);
+    return true;
+}
+
+bool finish_panel_shutdown(std::string& error) {
+    if (panel_power.off()) return true;
+    epd_poweroff();
+    panel_power.shutdown_attempted(true, esp_timer_get_time());
+    return true;
+}
+
+void shutdown_panel_if_due(std::int64_t now_us) {
+    if (!panel_power.shutdown_due(now_us)) return;
+    std::string ignored;
+    finish_panel_shutdown(ignored);
+}
+
+// Portrait (684x1216) -> Native Landscape (1216x684): xP = yL, yP = 683 - xL.
+[[gnu::noinline]] void copy_portrait(const std::uint8_t* packed) {
+    constexpr int source_stride = width / 2;
+    constexpr int native_stride = height / 2;
+    constexpr int band = 64;
+    static_assert(width % 2 == 0 && height % 2 == 0 && band % 2 == 0);
+    auto* const output = display.front_fb;
+    for (int first = 0; first < width; first += band) {
+        const int last = std::min(first + band, width);
+        for (int y = 0; y < height; y += 2) {
+            const auto* low_row = packed + y * source_stride;
+            const auto* high_row = low_row + source_stride;
+            for (int column = first / 2; column < last / 2; ++column) {
+                const auto low = low_row[column];
+                const auto high = high_row[column];
+                auto* target = output + (width - 1 - 2 * column) * native_stride + y / 2;
+                target[0] = static_cast<std::uint8_t>((low & 0x0f) | (high << 4));
+                target[-native_stride] = static_cast<std::uint8_t>((low >> 4) | (high & 0xf0));
+            }
+        }
+    }
+}
+
+esp_err_t ft6336_read(std::uint8_t reg, std::uint8_t* buf, std::size_t n) {
+    if (!shared_i2c_bus_lock(kI2cTimeoutMs)) return ESP_ERR_TIMEOUT;
+    const esp_err_t res = shared_i2c_bus_transmit_receive_locked(kI2cPort, TOUCH_I2C_ADDR, &reg, 1, buf, n, kI2cTimeoutMs);
+    shared_i2c_bus_unlock();
+    return res;
+}
+
+esp_err_t ft6336_write(std::uint8_t reg, std::uint8_t val) {
+    if (!shared_i2c_bus_lock(kI2cTimeoutMs)) return ESP_ERR_TIMEOUT;
+    const esp_err_t res = shared_i2c_bus_write_reg_locked(kI2cPort, TOUCH_I2C_ADDR, reg, &val, 1, kI2cTimeoutMs);
+    shared_i2c_bus_unlock();
+    return res;
+}
+
+bool init_ft6336() {
+    epd_board_adapter_tp_reset();
+    std::uint8_t chip_id = 0;
+    if (ft6336_read(kFtRegChipId, &chip_id, 1) != ESP_OK) {
+        ESP_LOGW(tag, "FT6336U not detected on I2C 0x%02x", TOUCH_I2C_ADDR);
+        return false;
+    }
+    // Interrupt polling mode (INT stays low while touched).
+    ft6336_write(kFtRegIntMode, 0x00);
+    ESP_LOGI(tag, "FT6336U detected (chip_id=0x%02x)", chip_id);
+    return true;
+}
+
+EventKind classify_ft_point(int raw_x, int raw_y, int& lx, int& ly) {
+    // Check Metalio cover-glass virtual keys first (Y ≈ 1600).
+    if (std::abs(raw_y - TOUCH_VK_Y) <= TOUCH_VK_TOL) {
+        if (std::abs(raw_x - TOUCH_VK_PREV_X) <= TOUCH_VK_TOL) return EventKind::K1;
+        if (std::abs(raw_x - TOUCH_VK_HOME_X) <= TOUCH_VK_TOL) return EventKind::K2;
+        if (std::abs(raw_x - TOUCH_VK_NEXT_X) <= TOUCH_VK_TOL) return EventKind::K3;
+        return EventKind::None;
+    }
+    int x = raw_x;
+    int y = raw_y;
+    if (raw_y >= width && raw_x < width) {
+        x = raw_x;
+        y = raw_y;
+    } else if (raw_x >= width) {
+        x = width - 1 - raw_y;
+        y = raw_x;
+    }
+    lx = std::clamp(x, 0, width - 1);
+    ly = std::clamp(y, 0, height - 1);
+    return EventKind::Touch;
+}
+
+struct PhysicalKey {
+    EventKind kind;
+    int io;  // <0 for BOOT GPIO, >=0 for TCA9555 Port1 pin
+    bool down = false;
+    std::int64_t last_change_us = 0;
+    std::uint64_t seq = 0;
+};
+
+void enqueue_event(const Event& ev, std::int64_t now) {
+    if (xQueueSend(input_events, &ev, 0) == pdTRUE) return;
+    xQueueReset(input_events);
+    touch_moves.clear();
+    const Event reset{EventKind::InputReset, EventPhase::Cancel, ev.sequence, 0, 0, now};
+    xQueueSend(input_events, &reset, 0);
+    ESP_LOGW(tag, "Input queue overflow: count=%lu",
+             static_cast<unsigned long>(input_overflows.fetch_add(1, std::memory_order_relaxed) + 1));
+}
+
+void sample_inputs(void*) {
+    Event active{};
+    bool move_pending = false;
+    bool suppressed = true;
+    bool failing = false;
+    int fast = kSettleSamples;
+
+    PhysicalKey phys_keys[] = {
+        {EventKind::K1, EPD_IO_VOL_UP},
+        {EventKind::K3, EPD_IO_VOL_DOWN},
+        {EventKind::K2, -1},  // BOOT button
+    };
+
+    bool power_down = false;
+    std::int64_t power_change_us = 0;
+    std::int64_t power_down_since = 0;
+    bool power_long_sent = false;
+
+    const auto emit_touch = [&](EventPhase phase, std::int64_t now) -> bool {
+        Event event = active;
+        event.phase = phase;
+        event.time_us = now;
+        if (phase == EventPhase::Move && !touch_moves.publish(event)) return touch_moves.pending_for(event.sequence);
+        if (xQueueSend(input_events, &event, 0) == pdTRUE) return true;
+        xQueueReset(input_events);
+        touch_moves.clear();
+        const Event reset{EventKind::InputReset, EventPhase::Cancel, event.sequence, 0, 0, now};
+        xQueueSend(input_events, &reset, 0);
+        active = {};
+        suppressed = true;
+        ESP_LOGW(tag, "Input queue overflow: count=%lu",
+                 static_cast<unsigned long>(input_overflows.fetch_add(1, std::memory_order_relaxed) + 1));
+        return false;
+    };
+
+    const auto cancel_touch = [&](std::int64_t now) {
+        if (active.kind != EventKind::None) emit_touch(EventPhase::Cancel, now);
+        active = {};
+        move_pending = false;
+        suppressed = true;
+    };
+
+    for (;;) {
+        const bool signalled = ulTaskNotifyTake(pdTRUE, fast > 0 ? kSamplePeriod : kIdleSamplePeriod) != 0;
+        if (signalled) {
+            fast = kSettleSamples;
+        } else if (fast > 0) {
+            --fast;
+        }
+
+        xSemaphoreTake(input_lock, portMAX_DELAY);
+        if (sampler_paused.load(std::memory_order_acquire)) {
+            xSemaphoreGive(input_lock);
+            vTaskDelay(pdMS_TO_TICKS(20));
+            continue;
+        }
+
+        const auto now = esp_timer_get_time();
+        if (suppress_touch.exchange(false)) cancel_touch(now);
+
+        // 1. Sample FT6336U touch & bezel virtual keys.
+        if (touch_present.load(std::memory_order_relaxed)) {
+            portENTER_CRITICAL(&touch_irq_mux);
+            touch_irq_pending = false;
+            portEXIT_CRITICAL(&touch_irq_mux);
+
+            std::uint8_t buf[6]{};
+            const esp_err_t res = ft6336_read(kFtRegTdStatus, buf, sizeof(buf));
+            if (res != ESP_OK) {
+                if (!failing) ESP_LOGW(tag, "FT6336U read: %s", esp_err_to_name(res));
+                failing = true;
+                cancel_touch(now);
+            } else {
+                failing = false;
+                const int count = buf[0] & 0x0F;
+                const int ev_type = (buf[1] >> 6) & 0x03;
+                const bool touched = (count == 1) && (ev_type == kFtEventDown || ev_type == kFtEventContact);
+                if (touched) fast = kSettleSamples;
+
+                if (suppressed) {
+                    if (count == 0) suppressed = false;
+                } else if (count > 1) {
+                    cancel_touch(now);
+                } else if (touched) {
+                    const int raw_x = ((buf[1] & 0x0F) << 8) | buf[2];
+                    const int raw_y = ((buf[3] & 0x0F) << 8) | buf[4];
+                    int lx = 0, ly = 0;
+                    const EventKind kind = classify_ft_point(raw_x, raw_y, lx, ly);
+                    if (active.kind == EventKind::None) {
+                        if (kind == EventKind::None) {
+                            suppressed = true;
+                        } else {
+                            active = {kind, EventPhase::Begin, ++sequence, lx, ly, now};
+                            move_pending = false;
+                            emit_touch(EventPhase::Begin, now);
+                        }
+                    } else if (kind != active.kind) {
+                        cancel_touch(now);
+                    } else {
+                        const bool moved = active.x != lx || active.y != ly;
+                        active.x = lx;
+                        active.y = ly;
+                        active.min_x = std::min(active.min_x, lx);
+                        active.min_y = std::min(active.min_y, ly);
+                        active.max_x = std::max(active.max_x, lx);
+                        active.max_y = std::max(active.max_y, ly);
+                        move_pending = move_pending || moved;
+                        if (move_pending && active.kind == EventKind::Touch) {
+                            move_pending = !emit_touch(EventPhase::Move, now);
+                        }
+                    }
+                } else if (active.kind != EventKind::None) {
+                    emit_touch(EventPhase::End, now);
+                    active = {};
+                }
+            }
+        }
+
+        // 2. Sample TCA9555 Port1 (Vol+, Vol-, Power) + BOOT GPIO.
+        std::uint8_t p1 = 0xFF;
+        const bool p1_ok = epd_board_adapter_ioexp_ok() && epd_board_adapter_ioexp_read_port(1, &p1);
+        if (p1_ok) {
+            std::uint8_t p0 = 0;
+            epd_board_adapter_ioexp_read_port(0, &p0);  // Clear TCA9555 INT latch.
+        }
+
+        for (auto& key : phys_keys) {
+            bool is_pressed = false;
+            if (key.io < 0) {
+                is_pressed = gpio_get_level(BOOT_BUTTON_GPIO) == 0;
+            } else if (p1_ok) {
+                is_pressed = (p1 & (1u << (key.io & 7))) == 0;
+            } else {
+                continue;
+            }
+            if (is_pressed != key.down && (now - key.last_change_us >= kDebounceUs)) {
+                key.last_change_us = now;
+                key.down = is_pressed;
+                fast = kSettleSamples;
+                if (is_pressed) {
+                    key.seq = ++sequence;
+                    enqueue_event({key.kind, EventPhase::Begin, key.seq, 0, 0, now}, now);
+                } else {
+                    enqueue_event({key.kind, EventPhase::End, key.seq, 0, 0, now}, now);
+                }
+            }
+        }
+
+        // 3. Power key (TCA9555 P17, active low).
+        if (p1_ok) {
+            const bool pwr_pressed = (p1 & (1u << (EPD_IO_POWER & 7))) == 0;
+            if (pwr_pressed != power_down && (now - power_change_us >= kDebounceUs)) {
+                power_change_us = now;
+                power_down = pwr_pressed;
+                fast = kSettleSamples;
+                if (power_down) {
+                    power_down_since = now;
+                    power_long_sent = false;
+                    power_key.accept(PowerKey::Event::Down);
+                } else {
+                    if (!power_long_sent && power_down_since != 0) {
+                        const auto action = power_key.accept(PowerKey::Event::Short);
+                        if (!suppress_power.load(std::memory_order_relaxed) && action == PowerKey::Action::Sleep) {
+                            power_short_pending.store(true, std::memory_order_release);
+                        }
+                    }
+                    power_down_since = 0;
+                    power_long_sent = false;
+                }
+            }
+            if (power_down && !power_long_sent && power_down_since != 0 &&
+                (now - power_down_since >= kPowerLongPressUs)) {
+                power_long_sent = true;
+                const auto action = power_key.accept(PowerKey::Event::Long);
+                if (!suppress_power.load(std::memory_order_relaxed) && action == PowerKey::Action::Menu) {
+                    power_long_pending.store(true, std::memory_order_release);
+                }
+            }
+            if (suppress_power.load(std::memory_order_relaxed) && !power_down &&
+                now >= power_ignore_until.load(std::memory_order_relaxed)) {
+                suppress_power.store(false, std::memory_order_relaxed);
+            }
+        }
+
+        xSemaphoreGive(input_lock);
+    }
+}
+
+void system_event(EventKind kind, Event& event) {
+    suppress_touch = true;
+    event = {kind, EventPhase::Begin, ++sequence};
+}
+
+void poll_battery(std::int64_t now) {
+    if (now - last_battery_poll < 1'000'000) return;
+    last_battery_poll = now;
+    auto& gauge = Bq27220Gauge::GetInstance();
+    if (!gauge.IsReady()) return;
+
+    int level = 0;
+    bool charging = false;
+    bool discharging = false;
+    const bool ok = gauge.GetBatteryLevel(level, charging, discharging);
+    std::uint16_t mv = 0;
+    const bool mv_ok = gauge.ReadVoltageMv(mv);
+    if (ok) {
+        battery_state.valid = true;
+        battery_state.percent = std::clamp(level, 0, 100);
+        battery_state.charging = charging;
+    }
+    if (mv_ok) {
+        battery_state.millivolts = static_cast<int>(mv);
+    }
+}
+
+int read_panel_temperature() {
+    const int8_t raw = tps_read_thermistor(kI2cPort);
+    if (raw < 0 || raw > 55) return 25;
+    return static_cast<int>(raw);
+}
+}
+
+void set_performance(bool high) {
+    if (!performance_lock || high == performance_high) return;
+    const auto result = high ? esp_pm_lock_acquire(performance_lock) : esp_pm_lock_release(performance_lock);
+    if (result == ESP_OK) performance_high = high;
+}
+
+bool initialize(std::string& error) {
+    error.clear();
+    if (attempted) {
+        if (!on_owner(error)) return false;
+        if (!ready) error = "Metalio 4 Plus initialization failed; restart after correcting hardware error";
+        return ready;
+    }
+    attempted = true;
+    owner = xTaskGetCurrentTaskHandle();
+
+    S31SleepCaptureReset();
+    epd_board_adapter_boot_release_holds();
+    S31SleepInit();
+    force_frontlight_off();
+
+    // ESP32-S31 supports up to 320 MHz; keep 80 MHz minimum when idle.
+    esp_pm_config_t power{320, 80, false};
+    if (esp_pm_configure(&power) == ESP_OK) {
+        if (esp_pm_lock_create(ESP_PM_CPU_FREQ_MAX, 0, "pico_active", &performance_lock) == ESP_OK) {
+            set_performance(true);
+        } else {
+            power.min_freq_mhz = power.max_freq_mhz;
+            esp_pm_configure(&power);
+        }
+    }
+
+    epd_init(&epd_board_adapter, &E0470A14_AF, EPD_LUT_1K);
+    epd_set_vcom(EPD_VCOM_MV);
+    epd_set_rotation(EPD_ROT_LANDSCAPE);
+    if (epd_width() != height || epd_height() != width) {
+        error = "Unexpected Metalio 4 Plus panel geometry";
+        return false;
+    }
+    my_waveform_init();
+    display = epd_hl_init(&MY_WAVEFORM);
+    esp_log_level_set("epdiy", ESP_LOG_WARN);
+    esp_log_level_set("epd_lcd", ESP_LOG_WARN);
+    esp_log_level_set("epd_eink4p", ESP_LOG_WARN);
+
+    // Probe TPS65185 via poweron/poweroff cycle (epd_board_adapter_tps_ok updates on poweron).
+    epd_poweron();
+    const bool tps_ready = epd_board_adapter_tps_ok();
+    epd_poweroff();
+    if (!tps_ready) {
+        return failure(error, "TPS65185 panel PMIC not ready", ESP_ERR_INVALID_STATE);
+    }
+    display_ready = true;
+
+    const power_i2c_t power_bus = {kI2cPort, shared_i2c_bus_lock, shared_i2c_bus_unlock,
+                                   shared_i2c_bus_device_locked};
+    Bq27220Gauge::GetInstance().Begin(&power_bus);
+    if (Pcf8563::GetInstance().Begin(&power_bus, PCF8563_I2C_ADDR)) {
+        rtc_clock::restore();
+    } else {
+        ESP_LOGW(tag, "PCF8563 RTC not detected");
+    }
+    if (!Sc7a20h::GetInstance().SilenceSharedInt(&power_bus, SC7A20H_I2C_ADDR_DEFAULT)) {
+        Sc7a20h::GetInstance().SilenceSharedInt(&power_bus, SC7A20H_I2C_ADDR_ALT);
+    }
+
+    // Configure BOOT button (GPIO61).
+    gpio_reset_pin(BOOT_BUTTON_GPIO);
+    gpio_config_t boot_cfg{};
+    boot_cfg.pin_bit_mask = 1ULL << static_cast<unsigned>(BOOT_BUTTON_GPIO);
+    boot_cfg.mode = GPIO_MODE_INPUT;
+    boot_cfg.pull_up_en = GPIO_PULLUP_ENABLE;
+    boot_cfg.intr_type = GPIO_INTR_ANYEDGE;
+    gpio_config(&boot_cfg);
+
+    // Initialize FT6336U capacitive touch.
+    touch_present.store(init_ft6336(), std::memory_order_relaxed);
+    gpio_config_t tp_int_cfg{};
+    tp_int_cfg.pin_bit_mask = 1ULL << static_cast<unsigned>(TOUCH_INT_PIN);
+    tp_int_cfg.mode = GPIO_MODE_INPUT;
+    tp_int_cfg.pull_up_en = GPIO_PULLUP_ENABLE;
+    tp_int_cfg.intr_type = GPIO_INTR_NEGEDGE;
+    gpio_config(&tp_int_cfg);
+
+    input_events = xQueueCreate(16, sizeof(Event));
+    input_lock = xSemaphoreCreateMutex();
+    if (!input_events || !input_lock ||
+        xTaskCreate(sample_inputs, "metalio_input", 4096, nullptr, 5, &sampler) != pdPASS) {
+        return failure(error, "Input sampler task", ESP_ERR_NO_MEM);
+    }
+
+    const esp_err_t isr_svc = gpio_install_isr_service(0);
+    if (isr_svc == ESP_OK || isr_svc == ESP_ERR_INVALID_STATE) {
+        gpio_isr_handler_add(TOUCH_INT_PIN, touch_interrupt, nullptr);
+        gpio_isr_handler_add(BOOT_BUTTON_GPIO, boot_button_interrupt, nullptr);
+    }
+
+    std::string card_err;
+    mount_sd_card(card_err);
+
+    ready = true;
+    ESP_LOGI(tag, "Metalio E-Ink4-Plus initialized; touch=%s sd=%s gauge=%s rtc=%s",
+             touch_present.load() ? "ok" : "N/A", mounted ? "mounted" : "unavailable",
+             Bq27220Gauge::GetInstance().IsReady() ? "ok" : "N/A",
+             Pcf8563::GetInstance().IsReady() ? "ok" : "N/A");
+    return true;
+}
+
+bool panel_ready() { return display_ready; }
+
+void set_page_waveform(PageWaveform waveform, bool, PageTurnOrigin) {
+    page_waveform = waveform;
+}
+
+PageWaveform page_effect_waveform() { return selected_effect; }
+
+bool set_page_effect_waveform(PageWaveform waveform, std::string& error) {
+    error.clear();
+    if (!on_owner(error)) return false;
+    if (waveform == PageWaveform::Gray16) {
+        selected_effect = PageWaveform::Gray16;
+        return true;
+    }
+    error = "Page sweep effects are not enabled on Metalio 4 Plus";
+    return false;
+}
+
+PresentTiming present_timing() { return timing; }
+const char* card_mount_path() { return "/sdcard"; }
+const char* card_root() { return mounted ? card_mount_path() : nullptr; }
+pico_page::CardIssue card_start_issue() { return card_issue; }
+const std::string& card_error() { return mount_error; }
+Battery battery() { return battery_state; }
+
+bool shutdown_panel(std::string& error) {
+    error.clear();
+    return on_owner(error) && finish_panel_shutdown(error);
+}
+
+bool finish_power(std::string& error) {
+    error.clear();
+    if (!on_owner(error) || !ready || usb_owns_card) return false;
+    const bool panel_off = finish_panel_shutdown(error);
+    if (mounted) {
+        std::string sd_err;
+        if (!unmount_sd_card(sd_err)) {
+            if (!error.empty()) error += "; ";
+            error += sd_err;
+            return false;
+        }
+    }
+    return panel_off;
+}
+
+void persist_clock() {
+    if (ready && owner == xTaskGetCurrentTaskHandle()) rtc_clock::persist();
+}
+
+std::int64_t take_clock_sync() { return rtc_clock::take_synchronized_at(); }
+
+bool power_off(std::string& error) {
+    error.clear();
+    if (!on_owner(error) || !ready || usb_owns_card) return false;
+    if (!shutdown_panel(error)) return false;
+
+    xSemaphoreTake(input_lock, portMAX_DELAY);
+    sampler_paused.store(true, std::memory_order_release);
+    force_frontlight_off();
+    epd_board_adapter_tps_enter_sleep();
+    epd_board_adapter_bus_hold_low();
+    epd_board_adapter_sleep_cut_rails();
+    ESP_LOGI(tag, "Sending hardware power-off pulse train on TCA9555 P13");
+    epd_board_adapter_pwr_key_pulse_train();
+    // If hardware power-off did not cut power (e.g., USB connected), restore rails.
+    epd_board_adapter_sleep_restore_rails();
+    epd_board_adapter_bus_restore();
+    sampler_paused.store(false, std::memory_order_release);
+    xSemaphoreGive(input_lock);
+    return true;
+}
+
+bool refresh_card(std::string& error) {
+    error.clear();
+    if (!on_owner(error) || !ready) return false;
+    if (mounted) {
+        std::string ignored;
+        unmount_sd_card(ignored);
+    }
+    return mount_sd_card(error);
+}
+
+bool release_card_for_usb(std::string& error) {
+    if (!on_owner(error) || !mounted || usb_owns_card) return false;
+    char label[64]{};
+    const auto read_label = f_getlabel("0:", label, nullptr);
+    if (read_label == FR_OK && (label[0] == '\0' || std::strcmp(label, "NONAME") == 0)) {
+        f_setlabel("0:PICO PAGE");
+    }
+    if (!unmount_sd_card(error)) return false;
+    usb_owns_card = true;
+    return true;
+}
+
+bool present(const std::uint8_t* packed, std::size_t size, bool full_clean,
+             std::string& error, std::optional<RefreshRegion> region, bool changed_pixels_only,
+             bool) {
+    error.clear();
+    if (!on_owner(error)) return false;
+    if (!display_ready || packed == nullptr || size != framebuffer_bytes ||
+        (region && !region->fits(width, height))) {
+        return failure(error, "Panel frame", ESP_ERR_INVALID_ARG);
+    }
+
+    const bool clear = full_clean || !baseline_valid;
+    set_performance(true);
+    const auto started = esp_timer_get_time();
+    copy_portrait(packed);
+    const bool unchanged = !clear && std::memcmp(display.front_fb, display.back_fb, framebuffer_bytes) == 0;
+    const auto copied = esp_timer_get_time();
+    timing = {copied - started, 0, 0};
+    if (unchanged) return true;
+
+    panel_power.power_requested();
+    epd_poweron();
+    const bool powered = epd_board_adapter_tps_ok();
+    const auto drawing = esp_timer_get_time();
+    timing = {copied - started, drawing - copied, 0};
+    if (!powered) {
+        baseline_valid = false;
+        std::string ignored;
+        finish_panel_shutdown(ignored);
+        return failure(error, "TPS65185 power-on", ESP_ERR_INVALID_STATE);
+    }
+
+    const int temperature = read_panel_temperature();
+    baseline_valid = false;
+
+    EpdDrawError draw_result = EPD_DRAW_SUCCESS;
+    if (clear) {
+        epd_clear();
+        draw_result = epd_hl_update_screen_from_white(&display, MODE_GC16, temperature);
+    } else {
+        const EpdWaveform* wf = &MY_WAVEFORM;
+        if (page_waveform == PageWaveform::Gray8 && my_waveform_gray8() != nullptr) {
+            wf = my_waveform_gray8();
+        }
+        epd_hl_waveform(&display, wf);
+        const auto mode = static_cast<EpdDrawMode>(
+            MODE_GL16 | (changed_pixels_only ? MODE_SKIP_UNCHANGED : 0));
+        if (region) {
+            // Portrait {x, y, w, h} -> Native Landscape {xP=y, yP=width-x-w, wP=h, hP=w}.
+            const EpdRect area{
+                region->y,
+                width - region->x - region->width,
+                region->height,
+                region->width,
+            };
+            draw_result = epd_hl_update_area(&display, mode, temperature, area);
+        } else {
+            draw_result = epd_hl_update_screen(&display, mode, temperature);
+        }
+        epd_hl_waveform(&display, &MY_WAVEFORM);
+    }
+
+    if (draw_result != EPD_DRAW_SUCCESS) {
+        ESP_LOGW(tag, "EPD draw error=%u; attempting full recovery", static_cast<unsigned>(draw_result));
+        epd_clear();
+        draw_result = epd_hl_update_screen_from_white(&display, MODE_GC16, temperature);
+    }
+
+    timing.draw_us = esp_timer_get_time() - drawing;
+    if (draw_result != EPD_DRAW_SUCCESS) {
+        error = "Panel waveform failed: " + std::to_string(static_cast<unsigned>(draw_result));
+        std::string ignored;
+        finish_panel_shutdown(ignored);
+        return false;
+    }
+
+    baseline_valid = true;
+    panel_power.frame_presented(esp_timer_get_time());
+    return true;
+}
+
+void guard_flash_io(bool begin) {
+    if (begin) {
+        if (input_lock) xSemaphoreTake(input_lock, portMAX_DELAY);
+        FlashBusAcquire();
+    } else {
+        FlashBusRelease();
+        if (input_lock) xSemaphoreGive(input_lock);
+    }
+}
+
+InputDiagnostics input_diagnostics() {
+    return {input_overflows.load(std::memory_order_relaxed),
+            sampler ? static_cast<std::uint32_t>(uxTaskGetStackHighWaterMark(sampler)) : 0};
+}
+
+bool poll(Event& event, std::string& error) {
+    event = {};
+    error.clear();
+    if (!on_owner(error) || !ready) return false;
+    const auto now = esp_timer_get_time();
+
+    poll_battery(now);
+
+    if (power_long_pending.exchange(false, std::memory_order_acq_rel)) {
+        system_event(EventKind::PowerLong, event);
+        return true;
+    }
+    if (power_short_pending.exchange(false, std::memory_order_acq_rel)) {
+        system_event(EventKind::Power, event);
+        return true;
+    }
+
+    if (xQueueReceive(input_events, &event, 0) == pdTRUE) {
+        touch_moves.receive(event);
+    } else {
+        shutdown_panel_if_due(now);
+    }
+    return true;
+}
+
+void wait_for_input(std::uint32_t timeout_ms) {
+    Event next;
+    if (input_events) xQueuePeek(input_events, &next, pdMS_TO_TICKS(timeout_ms));
+    else vTaskDelay(pdMS_TO_TICKS(timeout_ms));
+}
+
+bool input_waiting_before(std::int64_t time_us) {
+    Event next;
+    return input_events && xQueuePeek(input_events, &next, 0) == pdTRUE && next.time_us < time_us;
+}
+
+bool sleep(std::string& error, bool& entered_sleep) {
+    entered_sleep = false;
+    error.clear();
+    if (!on_owner(error) || !ready) return false;
+    if (usb_owns_card) {
+        error = "USB storage must stop before sleep";
+        return false;
+    }
+    if (!shutdown_panel(error)) return false;
+
+    xSemaphoreTake(input_lock, portMAX_DELAY);
+    sampler_paused.store(true, std::memory_order_release);
+    suppress_touch = true;
+    xQueueReset(input_events);
+    touch_moves.clear();
+    force_frontlight_off();
+
+    esp_err_t res = epd_board_adapter_tps_enter_sleep();
+    if (res == ESP_OK) {
+        epd_board_adapter_bus_hold_low();
+        epd_board_adapter_bus_latch_for_sleep();
+        res = epd_board_adapter_sleep_cut_rails();
+    }
+    if (res == ESP_OK) {
+        res = epd_board_adapter_ioexp_mask_for_sleep();
+    }
+
+    bool wake_armed = false;
+    if (res == ESP_OK) {
+        const std::uint8_t power_mask = static_cast<std::uint8_t>(1u << (EPD_IO_POWER & 7));
+        if (epd_board_adapter_ioexp_enable_key_wake_pins(power_mask)) {
+            const std::uint64_t wake_io = 1ULL << static_cast<unsigned>(IO_EXPANDER_INT_GPIO);
+            res = esp_sleep_enable_ext1_wakeup_io(wake_io, ESP_EXT1_WAKEUP_ANY_LOW);
+            wake_armed = (res == ESP_OK);
+        } else {
+            error = "Power key still held; sleep cancelled";
+        }
+    }
+
+    bool slept = false;
+    if (wake_armed) {
+        S31SleepBeginCycle();
+        S31SleepCheckpoint(S31SleepPhase::WakeArmed, 0);
+        res = S31SleepLightSleep(0);
+        if (res == ESP_OK) {
+            entered_sleep = true;
+            slept = true;
+        }
+        esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_EXT1);
+    }
+
+    epd_board_adapter_ioexp_restore_keys();
+    epd_board_adapter_sleep_restore_rails();
+    epd_board_adapter_bus_restore();
+    if (touch_present.load(std::memory_order_relaxed)) {
+        init_ft6336();
+    }
+
+    if (entered_sleep) {
+        suppress_touch = true;
+        xQueueReset(input_events);
+        touch_moves.clear();
+        suppress_power.store(true, std::memory_order_relaxed);
+        power_ignore_until.store(esp_timer_get_time() + 300'000, std::memory_order_relaxed);
+    }
+    sampler_paused.store(false, std::memory_order_release);
+    xSemaphoreGive(input_lock);
+
+    if (res != ESP_OK && error.empty()) failure(error, "S31 light sleep", res);
+    return slept;
+}
+
+}
