@@ -727,6 +727,14 @@ bool initialize(std::string& error) {
     if (!tps_ready) {
         return failure(error, "TPS65185 panel PMIC not ready", ESP_ERR_INVALID_STATE);
     }
+    int measured_vcom = EPD_VCOM_MV;
+    if (epd_board_adapter_measure_panel_vcom(&measured_vcom)) {
+        epd_set_vcom(measured_vcom);
+        ESP_LOGI(tag, "Panel VCOM auto-calibrated on boot: -%d.%02d V (%d mV)",
+                 measured_vcom / 1000, (measured_vcom % 1000) / 10, measured_vcom);
+    } else {
+        ESP_LOGW(tag, "Panel VCOM auto-measure failed; keeping default %d mV", EPD_VCOM_MV);
+    }
     display_ready = true;
 
     const power_i2c_t power_bus = {kI2cPort, shared_i2c_bus_lock, shared_i2c_bus_unlock,

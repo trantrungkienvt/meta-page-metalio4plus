@@ -109,6 +109,50 @@ bool ReaderApp::Impl::finish_open(const std::string& path, ContentJob::Result* l
     return show_page(offset);
 }
 
+void ReaderApp::Impl::draw_progress_bar(int x, int y, int width, int height, double fraction) {
+    if (width <= 0 || height <= 0) return;
+    const double clamped = std::clamp(fraction, 0.0, 1.0);
+    canvas.fill_rect(x, y, width, height, 13);
+    if (height >= 4) outline(x, y, width, height, 1, 5);
+    const int fill = static_cast<int>(std::lround(clamped * width));
+    if (fill > 0) canvas.fill_rect(x, y, fill, height, 1);
+}
+
+void ReaderApp::Impl::draw_reading_header_bar() {
+    if (settings.fullscreen_reading || link_return) return;
+    if (settings.header_mode == "none" && settings.header_clock == "none") return;
+    canvas.fill_rect(0, 0, 684, 38, 15);
+    const int left_pad = std::max(24, settings.margin_x_px);
+    const int right_pad = left_pad;
+    int title_left = left_pad;
+    int title_right = 684 - right_pad;
+    if (bookmarked(page.start, page.end)) title_right = std::min(title_right, bookmark_cell_left - 8);
+    constexpr int header_font_px = 21;
+    const int header_y = top_for_middle(ui, header_font_px, 17);
+    if (settings.header_clock != "none") {
+        const auto clk = reading_footer::clock(std::time(nullptr), 7 * 60);
+        const int cw = text_width(clk, header_font_px);
+        if (settings.header_clock == "left") {
+            text(clk, title_left, header_y, header_font_px, cw, 2);
+            title_left += cw + 16;
+        } else if (settings.header_clock == "right") {
+            text(clk, title_right - cw, header_y, header_font_px, cw, 2);
+            title_right -= cw + 16;
+        }
+    }
+    if (settings.header_mode != "none" && title_right > title_left + 40) {
+        std::string title;
+        if (settings.header_mode == "book") {
+            title = document.metadata().title.empty() ? basename(book_path) : document.metadata().title;
+        } else {
+            title = chapter_label();
+            if (title.empty()) title = document.metadata().title.empty() ? basename(book_path) : document.metadata().title;
+        }
+        text(body, title, title_left, top_for_middle(body, header_font_px, 17), header_font_px, title_right - title_left, 2);
+    }
+    canvas.line(left_pad, 34, 683 - right_pad, 34, 12, 1);
+}
+
 void ReaderApp::Impl::footer() {
     if (settings.fullscreen_reading) {
         canvas.fill_rect(0, fullscreen_notice_top, 684, 1216 - fullscreen_notice_top, 15);
@@ -116,33 +160,98 @@ void ReaderApp::Impl::footer() {
         if (!status.empty()) text(status, 36, top_for_middle(ui, 18, 1204), 18, 612, 3);
         return;
     }
-    canvas.fill_rect(0, footer_top, 684, 88, 15);
-    text(notice().empty() && footer_position == reading_footer::Position::ChapterName ? body : ui,
-         notice().empty() ? footer_position_text() : message, 36, 1156, 24, 476, 3);
+    canvas.fill_rect(0, footer_top, 684, 1216 - footer_top, 15);
+    const int left_pad = std::max(24, settings.margin_x_px);
+    const int bar_h = settings.progress_bar_thickness == "thin" ? 3 : settings.progress_bar_thickness == "thick" ? 10 : 6;
+    const int bar_y = 1216 - bar_h - 4;
+    const int footer_mid_y = settings.progress_bar != "none" ? (bar_y - 16) : 1196;
+    constexpr int footer_font_px = 22;
+    const int text_y = top_for_middle(ui, footer_font_px, footer_mid_y);
+    std::string left_text;
+    bool use_body_font = false;
+    if (!notice().empty()) {
+        left_text = message;
+    } else if (settings.footer_position == "pages_percent") {
+        const auto current = current_page();
+        const double frac = (current && total_pages() > 0)
+            ? static_cast<double>(current) / static_cast<double>(total_pages())
+            : estimated_fraction(page.end);
+        const auto pct = reading_footer::percent(frac, current || pages_complete);
+        if (current) left_text = std::to_string(current) + " / " + std::to_string(total_pages()) + " · " + pct;
+        else if (pages_complete) left_text = std::to_string(total_pages()) + " p · " + pct;
+        else left_text = pct;
+    } else if (settings.footer_position == "pages") {
+        footer_position = reading_footer::Position::Pages;
+        left_text = footer_position_text();
+    } else if (settings.footer_position == "percent") {
+        footer_position = reading_footer::Position::Percent;
+        left_text = footer_position_text();
+    } else if (settings.footer_position == "chapters") {
+        footer_position = reading_footer::Position::Chapters;
+        left_text = footer_position_text();
+    } else if (settings.footer_position == "chapter_name") {
+        footer_position = reading_footer::Position::ChapterName;
+        left_text = footer_position_text();
+        use_body_font = true;
+    }
+    if (!left_text.empty()) {
+        text(use_body_font ? body : ui, left_text, left_pad,
+             use_body_font ? top_for_middle(body, footer_font_px, footer_mid_y) : text_y,
+             footer_font_px, 440, 2);
+    }
     footer_charging = battery_charging;
-    if (footer_device == reading_footer::Device::Clock) {
-        center(reading_footer::clock(std::time(nullptr), 7 * 60), reading_footer::device_left, 1156,
-               684 - reading_footer::device_left, 24, 3);
-    } else if (footer_device == reading_footer::Device::Battery) {
-        draw_battery_icon(623, 1175);
+    const int right_edge = 684 - left_pad;
+    if (settings.footer_battery == "clock") {
+        const auto clk = reading_footer::clock(std::time(nullptr), 7 * 60);
+        const int cw = text_width(clk, footer_font_px);
+        text(clk, right_edge - cw, text_y, footer_font_px, cw, 2);
+    } else if (settings.footer_battery == "percent") {
+        if (battery_percent) {
+            const auto pct = std::to_string(*battery_percent) + "%";
+            const int bw = text_width(pct, footer_font_px);
+            text(pct, right_edge - bw, text_y, footer_font_px, bw, 2);
+        } else if (battery_charging) {
+            draw_battery_icon(right_edge - 18, footer_mid_y);
+        }
+    } else if (settings.footer_battery == "icon") {
+        draw_battery_icon(right_edge - 18, footer_mid_y);
+    } else if (settings.footer_battery == "both") {
+        if (battery_percent) {
+            const auto pct = std::to_string(*battery_percent) + "%";
+            const int bw = text_width(pct, footer_font_px);
+            text(pct, right_edge - 44 - bw, text_y, footer_font_px, bw, 2);
+        }
+        draw_battery_icon(right_edge - 18, footer_mid_y);
+    }
+    if (settings.progress_bar != "none") {
+        double frac = 0.0;
+        if (settings.progress_bar == "chapter") {
+            frac = chapter.text.empty() ? 0.0 : static_cast<double>(page.end) / static_cast<double>(chapter.text.size());
+        } else {
+            if (const auto current = current_page(); current && total_pages() > 0)
+                frac = static_cast<double>(current) / static_cast<double>(total_pages());
+            else
+                frac = estimated_fraction(page.end);
+        }
+        draw_progress_bar(16, bar_y, 684 - 32, bar_h, frac);
     }
 }
 
 void ReaderApp::Impl::draw_battery_icon(int center_x, int center_y) {
     if (!battery_charging && !battery_percent) return;
-    constexpr int width = 46, height = 22, terminal_width = 3;
+    constexpr int width = 32, height = 16, terminal_width = 3;
     const int x = center_x - (width + terminal_width) / 2, y = center_y - height / 2;
-    outline(x, y, width, height, 2, 3);
-    canvas.fill_rect(x + width, center_y - 4, terminal_width, 8, 3);
+    outline(x, y, width, height, 2, 2);
+    canvas.fill_rect(x + width, center_y - 3, terminal_width, 6, 2);
     if (battery_charging) {
-        static constexpr std::uint16_t bolt[] = {12, 28, 56, 112, 224, 510, 255, 14, 28, 56, 112, 224, 192};
-        for (int row = 0; row < 13; ++row)
-            for (int col = 0; col < 9; ++col)
-                if (bolt[row] & (1U << (8 - col))) canvas.pixel(x + (width - 9) / 2 + col, y + 4 + row, 3);
+        static constexpr std::uint8_t bolt[] = {0x0C, 0x18, 0x30, 0x7E, 0x7E, 0x0C, 0x18, 0x30};
+        for (int row = 0; row < 8; ++row)
+            for (int col = 0; col < 8; ++col)
+                if (bolt[row] & (1U << (7 - col))) canvas.pixel(x + (width - 8) / 2 + col, y + 4 + row, 2);
     } else {
-        const int filled_cells = (*battery_percent + 19) / 20;
-        for (int cell = 0; cell < filled_cells; ++cell)
-            canvas.fill_rect(x + 4 + cell * 8, y + 4, 6, 14, 5);
+        const int inner_w = width - 8;
+        const int fill_w = std::clamp((*battery_percent * inner_w + 50) / 100, 0, inner_w);
+        if (fill_w > 0) canvas.fill_rect(x + 4, y + 4, fill_w, height - 8, 2);
     }
 }
 
@@ -385,7 +494,7 @@ bool ReaderApp::Impl::draw_page_content(const graphics::Page& planned, const gra
                 if (!prepared_image || !prepared_image_error.empty() ||
                     std::find(prepared_image_failures.begin(), prepared_image_failures.end(), box.begin) != prepared_image_failures.end())
                     draw_image_error(box);
-            return graphics::render_page(canvas, body, planned, 1, {}, fonts);
+            return graphics::render_page(canvas, body, planned, 0, {}, fonts);
         }
         if (async_content && progressive) {
             body_images_pending = true;
@@ -393,7 +502,7 @@ bool ReaderApp::Impl::draw_page_content(const graphics::Page& planned, const gra
                 outline(box.x, box.y + 12, box.width, box.height - 24, 2);
                 center(tr("正在准备图片…"), box.x + 8, box.y + box.height / 2 - 14, box.width - 16, 24, 3);
             }
-            return graphics::render_page(canvas, body, planned, 1, {}, fonts);
+            return graphics::render_page(canvas, body, planned, 0, {}, fonts);
         }
         const auto cache_name = spec.original_epub && view == View::Typography ? std::string{} :
             page_image_cache_key(document.metadata().book_id, planned, spec);
@@ -406,7 +515,7 @@ bool ReaderApp::Impl::draw_page_content(const graphics::Page& planned, const gra
                 cached.resize(cached.size() - 32);
                 if (md5_hex(cached) == digest) {
                     std::memcpy(canvas.data(), cached.data(), cached.size());
-                    return graphics::render_page(canvas, body, planned, 1, {}, fonts);
+                    return graphics::render_page(canvas, body, planned, 0, {}, fonts);
                 }
             }
         }
@@ -427,7 +536,7 @@ bool ReaderApp::Impl::draw_page_content(const graphics::Page& planned, const gra
                 store.save_cache(cache_name, pixels);
         }
     }
-    return graphics::render_page(canvas, body, planned, 1, {}, fonts);
+    return graphics::render_page(canvas, body, planned, 0, {}, fonts);
 }
 
 bool ReaderApp::Impl::render_body(std::size_t start) {
@@ -486,6 +595,7 @@ bool ReaderApp::Impl::render_body(std::size_t start) {
     }
 #endif
     offset = page.start;
+    draw_reading_header_bar();
     footer();
     links.clear();
     for (std::size_t i = 0; i < chapter.links.size(); ++i) {

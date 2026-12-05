@@ -146,7 +146,7 @@ void ReaderApp::Impl::back() {
         draw_refresh(); overlay(); return;
     }
     if (view == View::Help && !help_from_settings) { draw_library(); overlay(); return; }
-    if (view == View::Help || view == View::About || view == View::WifiSettings || view == View::PowerSettings || view == View::StorageSettings || view == View::InputSettings || view == View::LanguageSettings || view == View::ControlsSettings ||
+    if (view == View::Help || view == View::About || view == View::WifiSettings || view == View::PowerSettings || view == View::StorageSettings || view == View::InputSettings || view == View::LanguageSettings || view == View::ControlsSettings || view == View::StatusBarSettings ||
         view == View::SyncSettings || (view == View::Import && import_from_settings) ||
         (view == View::Refresh && refresh_from_settings)) {
         draw_settings(); overlay(); return;
@@ -1130,6 +1130,64 @@ void ReaderApp::Impl::control(int id, PageTurnOrigin turn_origin) {
         draw_controls_settings();
         break;
     }
+    case StatusBarSettings:
+        message.clear();
+        draw_status_bar_settings();
+        break;
+    case StatusBarReadingToggle:
+    case StatusBarHeaderMode:
+    case StatusBarHeaderClock:
+    case StatusBarFooterPosition:
+    case StatusBarFooterBattery:
+    case StatusBarProgressBar:
+    case StatusBarProgressThickness: {
+        if (view != View::StatusBarSettings) return;
+        ReaderSettings next = settings;
+        if (id == StatusBarReadingToggle) {
+            next.fullscreen_reading = !next.fullscreen_reading;
+        } else if (id == StatusBarHeaderMode) {
+            next.header_mode = next.header_mode == "chapter" ? "book" : next.header_mode == "book" ? "none" : "chapter";
+        } else if (id == StatusBarHeaderClock) {
+            next.header_clock = next.header_clock == "right" ? "left" : next.header_clock == "left" ? "none" : "right";
+        } else if (id == StatusBarFooterPosition) {
+            if (next.footer_position == "pages_percent") next.footer_position = "pages";
+            else if (next.footer_position == "pages") next.footer_position = "percent";
+            else if (next.footer_position == "percent") next.footer_position = "chapters";
+            else if (next.footer_position == "chapters") next.footer_position = "chapter_name";
+            else if (next.footer_position == "chapter_name") next.footer_position = "none";
+            else next.footer_position = "pages_percent";
+        } else if (id == StatusBarFooterBattery) {
+            if (next.footer_battery == "both") next.footer_battery = "icon";
+            else if (next.footer_battery == "icon") next.footer_battery = "percent";
+            else if (next.footer_battery == "percent") next.footer_battery = "clock";
+            else if (next.footer_battery == "clock") next.footer_battery = "none";
+            else next.footer_battery = "both";
+        } else if (id == StatusBarProgressBar) {
+            next.progress_bar = next.progress_bar == "book" ? "chapter" : next.progress_bar == "chapter" ? "none" : "book";
+        } else {
+            next.progress_bar_thickness = next.progress_bar_thickness == "thin" ? "normal"
+                : next.progress_bar_thickness == "normal" ? "thick" : "thin";
+        }
+        message.clear();
+        save_status_bar_settings(next);
+        draw_status_bar_settings();
+        break;
+    }
+    case StatusBarResetDefaults: {
+        if (view != View::StatusBarSettings) return;
+        ReaderSettings next = settings;
+        next.fullscreen_reading = false;
+        next.header_mode = "chapter";
+        next.header_clock = "right";
+        next.footer_position = "pages_percent";
+        next.footer_battery = "both";
+        next.progress_bar = "book";
+        next.progress_bar_thickness = "normal";
+        message = "Restored default header & footer";
+        save_status_bar_settings(next);
+        draw_status_bar_settings();
+        break;
+    }
     case InputSettings:
         message.clear();
         draw_input_settings();
@@ -1591,19 +1649,18 @@ void ReaderApp::Impl::input(const AppInput &input) {
                      (input.touch_bounds->min_x >= reading_footer::device_left) != device ||
                      (input.touch_bounds->max_x >= reading_footer::device_left) != device)) return;
                 if (device) {
-                    switch (footer_device) {
-                    case reading_footer::Device::Battery: footer_device = reading_footer::Device::Clock; break;
-                    case reading_footer::Device::Clock: footer_device = reading_footer::Device::Hidden; break;
-                    case reading_footer::Device::Hidden: footer_device = reading_footer::Device::Battery; break;
-                    }
+                    if (settings.footer_battery == "both") settings.footer_battery = "icon";
+                    else if (settings.footer_battery == "icon") settings.footer_battery = "percent";
+                    else if (settings.footer_battery == "percent") settings.footer_battery = "clock";
+                    else if (settings.footer_battery == "clock") settings.footer_battery = "none";
+                    else settings.footer_battery = "both";
                 } else {
-                    switch (footer_position) {
-                    case reading_footer::Position::Pages: footer_position = reading_footer::Position::Percent; break;
-                    case reading_footer::Position::Chapters: footer_position = reading_footer::Position::ChapterName; break;
-                    case reading_footer::Position::ChapterName: footer_position = reading_footer::Position::Hidden; break;
-                    case reading_footer::Position::Hidden: footer_position = reading_footer::Position::Pages; break;
-                    case reading_footer::Position::Percent: footer_position = reading_footer::Position::Chapters; break;
-                    }
+                    if (settings.footer_position == "pages_percent") settings.footer_position = "pages";
+                    else if (settings.footer_position == "pages") settings.footer_position = "percent";
+                    else if (settings.footer_position == "percent") settings.footer_position = "chapters";
+                    else if (settings.footer_position == "chapters") settings.footer_position = "chapter_name";
+                    else if (settings.footer_position == "chapter_name") settings.footer_position = "none";
+                    else settings.footer_position = "pages_percent";
                 }
                 footer();
                 display.present({{"ui", 0, 0, ++ui_sequence}, {}, FramePurpose::Overlay,

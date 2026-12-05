@@ -19,6 +19,13 @@ extern const EpdBoardDefinition epd_board_adapter;
 bool epd_board_adapter_tps_ok(void);
 
 /**
+ * @brief Measure panel optimal VCOM (mV, positive magnitude e.g. 1650 -> -1.65V)
+ *        using TPS65185 Kick-Back Voltage Measurement (Datasheet 8.3.7.1).
+ * @return true if measured value is valid within [EPD_VCOM_MIN_MV, EPD_VCOM_MAX_MV].
+ */
+bool epd_board_adapter_measure_panel_vcom(int* out_mv);
+
+/**
  * @brief TCA9555 是否已探测并配置成功
  */
 bool epd_board_adapter_ioexp_ok(void);

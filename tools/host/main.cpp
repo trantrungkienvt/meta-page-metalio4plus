@@ -348,6 +348,12 @@ int main(int argc, char **argv) {
         std::cerr << "Initialization failed: " << SDL_GetError() << "\n";
         return 1;
     }
+    {
+        int secs = 0, pct = -1;
+        const auto power = SDL_GetPowerInfo(&secs, &pct);
+        const bool charging = power == SDL_POWERSTATE_CHARGING;
+        host.app.set_battery(pct >= 0 && pct <= 100 ? pct : 84, charging, false);
+    }
     if (!book.empty() && (!host.app.open_book(book) || !host.flush())) {
         std::cerr << host.app.status() << "\n";
         return 1;

@@ -383,15 +383,21 @@ void ReaderApp::Impl::draw_settings() {
     std::uint64_t card_total = 0, card_free = 0;
     const bool measured = store.card_space(card_total, card_free);
     int y = 112;
+    const int row_pitch = 92;
     const auto row = [&](int id, const std::string& title, const std::string& value) {
-        settings_row(id, title, value, y, 12, settings_pitch);
-        y += settings_pitch;
+        settings_row(id, title, value, y, 12, row_pitch);
+        y += row_pitch;
     };
     const auto wifi = wifi_summary();
     row(Import, tr("网络与传输"), (wifi.rfind("Wi-Fi", 0) == 0 || wifi.rfind(tr("设备热点"), 0) == 0 ? wifi : "Wi-Fi " + wifi) + " · " +
         (std::time(nullptr) >= provision::clock_floor ? tr("时间已校准") : tr("时间未校准")));
     row(SyncSettings, tr("KOReader 同步"), configured ? server_name(account) + " · " + account.username : tr("未配置"));
     row(ControlsSettings, "Controls & Touch", "AI/Vol · Bottom keys · 3x3 touch");
+    const std::string sb_summary = values.fullscreen_reading
+        ? "Off (Fullscreen reading)"
+        : std::string(values.header_mode == "book" ? "Book" : values.header_mode == "chapter" ? "Chapter" : "No header") +
+          " · " + (values.progress_bar == "book" ? "Book bar" : values.progress_bar == "chapter" ? "Chapter bar" : "No bar");
+    row(StatusBarSettings, "Header & Footer", sb_summary);
     row(Refresh, tr("阅读"), trf("{font} {size} · 行距 {spacing} · {refresh}刷新",
         {{"font", font_name(values.font)}, {"size", std::to_string(values.font_size_px)},
          {"spacing", compact(values.line_height)}, {"refresh", refresh_name(values)}}));
@@ -405,11 +411,11 @@ void ReaderApp::Impl::draw_settings() {
     row(StorageSettings, tr("存储"), measured ? trf("可用 {size}", {{"size", file_size(card_free)}}) : tr("可用空间未知"));
     const auto minor = [&](int id, const std::string& title, const std::string& value, bool bold, int top) {
         const int value_width = std::min(260, text_width(value, 24));
-        text(title, 36, top + 21, 28, value.empty() ? 554 : 628 - value_width - 16 - 36);
-        if (!value.empty()) text(value, 628 - value_width, top + 24, 24, value_width, bold ? 1 : 3, bold);
-        text("›", 636, top + 20, 28, 24);
-        canvas.line(36, top + 81, 647, top + 81, 12, 2);
-        hits.push_back({24, top, 636, 82, id});
+        text(title, 36, top + 18, 28, value.empty() ? 554 : 628 - value_width - 16 - 36);
+        if (!value.empty()) text(value, 628 - value_width, top + 21, 24, value_width, bold ? 1 : 3, bold);
+        text("›", 636, top + 17, 28, 24);
+        canvas.line(36, top + 75, 647, top + 75, 12, 2);
+        hits.push_back({24, top, 636, 76, id});
     };
     const auto offer = update_offer();
     const bool newer = offer == update::Offer::Newer || offer == update::Offer::NewerSchema;
@@ -418,9 +424,9 @@ void ReaderApp::Impl::draw_settings() {
         : !update_state.manifest ? std::string(tr("检查更新"))
         : offer == update::Offer::Current || offer == update::Offer::Skipped ? std::string(tr("已是最新"))
         : offer == update::Offer::Development ? std::string(tr("开发构建")) : tr("新版本 ") + update_state.manifest->version;
-    minor(UpdateOpen, tr("固件更新"), status, newer && update_check.stage == CheckStage::None, y + 16);
-    minor(Help, tr("使用说明"), "", false, y + 98);
-    minor(About, tr("关于"), "", false, y + 180);
+    minor(UpdateOpen, tr("固件更新"), status, newer && update_check.stage == CheckStage::None, y + 10);
+    minor(Help, tr("使用说明"), "", false, y + 86);
+    minor(About, tr("关于"), "", false, y + 162);
     if (session.needs_save()) {
         footer_bar(tr("进度尚未保存 · 点此重试"));
         hits.push_back({0, footer_zone, 684, 96, SaveRetry});
@@ -544,6 +550,182 @@ void ReaderApp::Impl::draw_controls_settings() {
 
     button(ControlResetDefaults, "Reset to defaults", 36, 976, 612, 84, false, 26);
     footer_bar(message.empty() ? "Tap any button or grid cell to customize" : message);
+}
+
+bool ReaderApp::Impl::save_status_bar_settings(const ReaderSettings& values) {
+    const auto apply_mem = [&] {
+        settings.fullscreen_reading = values.fullscreen_reading;
+        settings.header_mode = values.header_mode;
+        settings.header_clock = values.header_clock;
+        settings.footer_position = values.footer_position;
+        settings.footer_battery = values.footer_battery;
+        settings.progress_bar = values.progress_bar;
+        settings.progress_bar_thickness = values.progress_bar_thickness;
+        clear_body_cache();
+        clear_prefetch();
+    };
+    if (!card_available) {
+        apply_mem();
+        return true;
+    }
+    const auto snapshot = store.settings_snapshot();
+    auto next = snapshot.config.settings;
+    next.fullscreen_reading = values.fullscreen_reading;
+    next.header_mode = values.header_mode;
+    next.header_clock = values.header_clock;
+    next.footer_position = values.footer_position;
+    next.footer_battery = values.footer_battery;
+    next.progress_bar = values.progress_bar;
+    next.progress_bar_thickness = values.progress_bar_thickness;
+    std::string detail;
+    if (store.apply_settings(snapshot, next, false, detail) != StoreStatus::Ok) {
+        message = "Could not save header & footer settings.";
+        return false;
+    }
+    apply_mem();
+    return true;
+}
+
+void ReaderApp::Impl::draw_status_bar_settings() {
+    view = View::StatusBarSettings;
+    hits.clear();
+    canvas.clear();
+    header("Header & Footer", Back, tr("设置"));
+
+    const auto header_label = [](const std::string& v) -> const char* {
+        if (v == "book") return "Book title";
+        if (v == "chapter") return "Chapter title";
+        return "Off";
+    };
+    const auto clock_label = [](const std::string& v) -> const char* {
+        if (v == "right") return "Right";
+        if (v == "left") return "Left";
+        return "Off";
+    };
+    const auto footer_pos_label = [](const std::string& v) -> const char* {
+        if (v == "pages_percent") return "Pages & %";
+        if (v == "pages") return "Pages";
+        if (v == "percent") return "Percent";
+        if (v == "chapters") return "Chapters";
+        if (v == "chapter_name") return "Chapter title";
+        return "Off";
+    };
+    const auto footer_bat_label = [](const std::string& v) -> const char* {
+        if (v == "both") return "Icon & %";
+        if (v == "icon") return "Icon only";
+        if (v == "percent") return "Percent only";
+        if (v == "clock") return "Clock";
+        return "Off";
+    };
+    const auto bar_label = [](const std::string& v) -> const char* {
+        if (v == "book") return "Book progress";
+        if (v == "chapter") return "Chapter progress";
+        return "Off";
+    };
+    const auto thick_label = [](const std::string& v) -> const char* {
+        if (v == "thin") return "Thin (3 px)";
+        if (v == "thick") return "Thick (10 px)";
+        return "Normal (6 px)";
+    };
+
+    const auto sb_row = [&](int id, const char* label, const char* value, int y) {
+        text(label, 36, y + 20, 26, 340, 1);
+        const int vw = std::min(260, text_width(value, 24));
+        text(value, 648 - vw, y + 22, 24, vw, 1, true);
+        canvas.line(36, y + 71, 647, y + 71, 12, 2);
+        hits.push_back({24, y, 636, 72, id});
+    };
+
+    int y = 112;
+    sb_row(StatusBarReadingToggle,    "Reading header & footer", settings.fullscreen_reading ? "Off (Fullscreen)" : "On", y); y += 72;
+    sb_row(StatusBarHeaderMode,       "Header title",            header_label(settings.header_mode), y); y += 72;
+    sb_row(StatusBarHeaderClock,      "Header clock",            clock_label(settings.header_clock), y); y += 72;
+    sb_row(StatusBarFooterPosition,   "Footer progress",         footer_pos_label(settings.footer_position), y); y += 72;
+    sb_row(StatusBarFooterBattery,    "Footer right",            footer_bat_label(settings.footer_battery), y); y += 72;
+    sb_row(StatusBarProgressBar,      "Progress bar",            bar_label(settings.progress_bar), y); y += 72;
+    sb_row(StatusBarProgressThickness,"Progress bar thickness",  thick_label(settings.progress_bar_thickness), y); y += 72;
+
+    // Live Reading Preview Box (y = 634..984)
+    text("Live Reading Preview", 36, 628, 22, 612, 3);
+    const int px = 36, py = 660, pw = 612, ph = 326;
+    outline(px, py, pw, ph, 2, 1);
+
+    if (settings.fullscreen_reading) {
+        text("A light rain began outside that morning.", px + 24, py + 40, 24, pw - 48, 1);
+        text("She moved her chair to the window and",    px + 24, py + 82, 24, pw - 48, 1);
+        text("opened her half-read book. Fullscreen",    px + 24, py + 124, 24, pw - 48, 1);
+        text("mode hides header, footer & progress bar.", px + 24, py + 166, 24, pw - 48, 3);
+    } else {
+        // Preview Header
+        int body_y = py + 18;
+        if (settings.header_mode != "none" || settings.header_clock != "none") {
+            const std::string clock_str = "14:30";
+            const int cw = text_width(clock_str, 20);
+            const int hy = top_for_middle(ui, 20, py + 17);
+            int title_left = px + 20, title_right = px + pw - 20;
+            if (settings.header_clock == "left") {
+                text(clock_str, px + 20, hy, 20, cw, 2);
+                title_left += cw + 16;
+            } else if (settings.header_clock == "right") {
+                text(clock_str, px + pw - 20 - cw, hy, 20, cw, 2);
+                title_right -= cw + 16;
+            }
+            if (settings.header_mode != "none" && title_right > title_left) {
+                const char* title = settings.header_mode == "book" ? "The Quiet Window" : "Chapter 4: Rain";
+                text(title, title_left, hy, 20, title_right - title_left, 2);
+            }
+            canvas.line(px + 16, py + 34, px + pw - 17, py + 34, 12, 1);
+            body_y = py + 46;
+        }
+        // Sample reading lines
+        text("A light rain began outside that morning.", px + 24, body_y,       24, pw - 48, 0);
+        text("She moved her chair to the window and",    px + 24, body_y + 40,  24, pw - 48, 0);
+        text("opened her half-read book.",               px + 24, body_y + 80,  24, pw - 48, 0);
+
+        // Preview Footer (snugly above progress bar)
+        const int bar_h = settings.progress_bar_thickness == "thin" ? 3 : settings.progress_bar_thickness == "thick" ? 10 : 6;
+        const int bar_y = py + ph - bar_h - 6;
+        const int footer_mid_y = settings.progress_bar != "none" ? (bar_y - 16) : (py + ph - 20);
+        const int fy = top_for_middle(ui, 22, footer_mid_y);
+        std::string pos_str;
+        if (settings.footer_position == "pages_percent") pos_str = "128 / 200 · 64%";
+        else if (settings.footer_position == "pages") pos_str = "128 / 200";
+        else if (settings.footer_position == "percent") pos_str = "64%";
+        else if (settings.footer_position == "chapters") pos_str = "Ch 4 / 10";
+        else if (settings.footer_position == "chapter_name") pos_str = "Chapter 4: Rain";
+        if (!pos_str.empty()) text(pos_str, px + 20, fy, 22, 340, 2);
+
+        if (settings.footer_battery == "clock") {
+            const int cw = text_width("14:30", 22);
+            text("14:30", px + pw - 20 - cw, fy, 22, cw, 2);
+        } else if (settings.footer_battery == "percent") {
+            const int bw = text_width("84%", 22);
+            text("84%", px + pw - 20 - bw, fy, 22, bw, 2);
+        } else if (settings.footer_battery == "icon") {
+            const auto saved_pct = battery_percent;
+            const auto saved_chg = battery_charging;
+            battery_percent = 84; battery_charging = false;
+            draw_battery_icon(px + pw - 38, footer_mid_y);
+            battery_percent = saved_pct; battery_charging = saved_chg;
+        } else if (settings.footer_battery == "both") {
+            const int bw = text_width("84%", 22);
+            text("84%", px + pw - 64 - bw, fy, 22, bw, 2);
+            const auto saved_pct = battery_percent;
+            const auto saved_chg = battery_charging;
+            battery_percent = 84; battery_charging = false;
+            draw_battery_icon(px + pw - 38, footer_mid_y);
+            battery_percent = saved_pct; battery_charging = saved_chg;
+        }
+
+        // Preview Progress Bar (at the very bottom of the frame)
+        if (settings.progress_bar != "none") {
+            const double frac = settings.progress_bar == "chapter" ? 0.42 : 0.64;
+            draw_progress_bar(px + 12, bar_y, pw - 24, bar_h, frac);
+        }
+    }
+
+    button(StatusBarResetDefaults, "Reset to defaults", 36, 1004, 612, 80, false, 26);
+    footer_bar(message.empty() ? "Tap any row to cycle · Preview updates live" : message);
 }
 
 void ReaderApp::Impl::draw_help_demo() {

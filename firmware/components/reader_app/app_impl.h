@@ -38,7 +38,7 @@
 namespace pico_page {
 namespace app_detail {
 using graphics::decode_utf8;
-inline constexpr int footer_top = 1128, toolbar_top = 1080;
+inline constexpr int footer_top = 1160, toolbar_top = 1080;
 inline constexpr int fullscreen_margin_y_px = 24;
 inline constexpr int fullscreen_notice_top = 1216 - fullscreen_margin_y_px + 2;
 inline constexpr std::size_t kSleepWaitFooterBytes = 342U * (1216U - footer_top);
@@ -173,6 +173,9 @@ enum Control {
     ControlTouchZone0, ControlTouchZone1, ControlTouchZone2,
     ControlTouchZone3, ControlTouchZone4, ControlTouchZone5,
     ControlTouchZone6, ControlTouchZone7, ControlTouchZone8,
+    StatusBarSettings, StatusBarReadingToggle, StatusBarHeaderMode, StatusBarHeaderClock,
+    StatusBarFooterPosition, StatusBarFooterBattery, StatusBarProgressBar,
+    StatusBarProgressThickness, StatusBarResetDefaults,
     EntryBase = 256,
     TocBase = 1000,
     TocToggleBase = 10000,
@@ -1647,8 +1650,8 @@ struct ReaderApp::Impl final : DisplayBackend {
         if (display.busy())
             return;
         if (view == View::Reading) {
-            canvas.fill_rect(0, footer_top, 684, 88, 15);
-            text(status, 36, 1156, 24, 612, 3);
+            canvas.fill_rect(0, footer_top, 684, 1216 - footer_top, 15);
+            text(status, 36, top_for_middle(ui, 22, footer_top + (1216 - footer_top) / 2), 22, 612, 3);
         } else footer_bar(status);
         deferred = std::move(work);
         overlay();
@@ -1656,7 +1659,10 @@ struct ReaderApp::Impl final : DisplayBackend {
     int page_bookmark_height() const { return settings.fullscreen_reading ? fullscreen_margin_y_px - 2 : 44; }
     int reading_touch_bottom() const { return settings.fullscreen_reading ? 1216 : footer_top; }
     int reading_status_top() const { return settings.fullscreen_reading ? fullscreen_notice_top : footer_top; }
-    static int reading_top(const ReaderSettings& cfg) { return cfg.fullscreen_reading ? fullscreen_margin_y_px : 64; }
+    static int reading_top(const ReaderSettings& cfg) {
+        if (cfg.fullscreen_reading) return fullscreen_margin_y_px;
+        return (cfg.header_mode != "none" || cfg.header_clock != "none") ? 44 : 20;
+    }
     graphics::LayoutSpec reading_layout(const ReaderSettings& cfg, bool return_bar = false) {
         const int bottom = cfg.fullscreen_reading ? 1216 - fullscreen_margin_y_px : footer_top;
         auto spec = layout(cfg, return_bar ? 144 : reading_top(cfg), bottom);
@@ -3001,6 +3007,10 @@ struct ReaderApp::Impl final : DisplayBackend {
     void draw_language_settings();
     void draw_controls_settings();
     bool save_controls_settings(const ReaderSettings& values);
+    void draw_status_bar_settings();
+    bool save_status_bar_settings(const ReaderSettings& values);
+    void draw_reading_header_bar();
+    void draw_progress_bar(int x, int y, int width, int height, double fraction);
     void execute_reading_action(const std::string& action, PageTurnOrigin origin) {
         if (action == "library") {
             control(Library);
@@ -3191,7 +3201,7 @@ struct ReaderApp::Impl final : DisplayBackend {
         sleep_wait_view = view;
         std::memcpy(sleep_wait_footer.get(), canvas.data() + 342 * footer_top, kSleepWaitFooterBytes);
         canvas.fill_rect(0, footer_top, 684, 1216 - footer_top, 15);
-        text(tr("正在准备休眠，按电源键取消"), 36, footer_top + 28, 24, 612, 1);
+        text(tr("正在准备休眠，按电源键取消"), 36, top_for_middle(ui, 22, footer_top + (1216 - footer_top) / 2), 22, 612, 1);
         present_sleep_wait_footer();
     }
     bool custom_prepare_due() const {

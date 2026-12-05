@@ -78,7 +78,7 @@ bool apply(toml_datum_t table, bool book, ReaderSettings& settings, ConfigDiagno
         return false;
     }
     if (!(book ? allowed_fields(table, {"schema_version", "reader", "display"}, "", diagnostic)
-               : allowed_fields(table, {"schema_version", "reader", "display", "library", "power", "frontlight", "controls", "network", "dictionary", "onboarding", "system", "statistics"}, "", diagnostic)) ||
+               : allowed_fields(table, {"schema_version", "reader", "display", "library", "power", "frontlight", "controls", "status_bar", "network", "dictionary", "onboarding", "system", "statistics"}, "", diagnostic)) ||
         !allowed_fields(toml_get(table, "reader"), {"font", "font_weight", "original_weight_adjustment", "font_size_px", "line_height", "margin_x_px", "paragraph_gap_lines", "indent_chars", "justify", "fullscreen_reading", "original_epub", "txt_reflow"}, "reader", diagnostic) ||
         !allowed_fields(toml_get(table, "display"), {"refresh_preset", "balanced_full_refresh_pages", "fast_full_refresh_pages"}, "display", diagnostic) ||
         !allowed_fields(toml_get(table, "library"), {"roots", "view", "sort", "folders"}, "library", diagnostic) ||
@@ -89,7 +89,8 @@ bool apply(toml_datum_t table, bool book, ReaderSettings& settings, ConfigDiagno
         !allowed_fields(toml_get(table, "network"), {"wifi_enabled"}, "network", diagnostic) ||
         !allowed_fields(toml_get(table, "power"), {"auto_sleep_minutes", "sleep_screen", "sleep_image", "sleep_overlay"}, "power", diagnostic) ||
      !allowed_fields(toml_get(table, "frontlight"), {"enabled", "brightness", "warmth"}, "frontlight", diagnostic) ||
-     !allowed_fields(toml_get(table, "controls"), {"key_vol_up", "key_ai", "key_vol_down", "touch_orange", "touch_left", "touch_right", "touch_zones"}, "controls", diagnostic)) return false;
+     !allowed_fields(toml_get(table, "controls"), {"key_vol_up", "key_ai", "key_vol_down", "touch_orange", "touch_left", "touch_right", "touch_zones"}, "controls", diagnostic) ||
+     !allowed_fields(toml_get(table, "status_bar"), {"header_mode", "header_clock", "footer_position", "footer_battery", "progress_bar", "progress_bar_thickness"}, "status_bar", diagnostic)) return false;
 
     auto value = toml_seek(table, "system.language");
     diagnostic.field = "system.language";
@@ -353,6 +354,53 @@ bool apply(toml_datum_t table, bool book, ReaderSettings& settings, ConfigDiagno
         if (idx != 9 || raw.find(',', pos) != std::string::npos) return false;
         settings.touch_zones = std::move(parsed);
     }
+    value = toml_seek(table, "status_bar.header_mode");
+    if (value.type != TOML_UNKNOWN) {
+        diagnostic.field = "status_bar.header_mode";
+        diagnostic.detail = "expected none, book or chapter";
+        if (!string_value(value, settings.header_mode) ||
+            (settings.header_mode != "none" && settings.header_mode != "book" && settings.header_mode != "chapter")) return false;
+    }
+    value = toml_seek(table, "status_bar.header_clock");
+    if (value.type != TOML_UNKNOWN) {
+        diagnostic.field = "status_bar.header_clock";
+        diagnostic.detail = "expected none, right or left";
+        if (!string_value(value, settings.header_clock) ||
+            (settings.header_clock != "none" && settings.header_clock != "right" && settings.header_clock != "left")) return false;
+    }
+    value = toml_seek(table, "status_bar.footer_position");
+    if (value.type != TOML_UNKNOWN) {
+        diagnostic.field = "status_bar.footer_position";
+        diagnostic.detail = "expected pages_percent, pages, percent, chapters, chapter_name or none";
+        if (!string_value(value, settings.footer_position) ||
+            (settings.footer_position != "pages_percent" && settings.footer_position != "pages" &&
+             settings.footer_position != "percent" && settings.footer_position != "chapters" &&
+             settings.footer_position != "chapter_name" && settings.footer_position != "none")) return false;
+    }
+    value = toml_seek(table, "status_bar.footer_battery");
+    if (value.type != TOML_UNKNOWN) {
+        diagnostic.field = "status_bar.footer_battery";
+        diagnostic.detail = "expected both, icon, percent, clock or none";
+        if (!string_value(value, settings.footer_battery) ||
+            (settings.footer_battery != "both" && settings.footer_battery != "icon" &&
+             settings.footer_battery != "percent" && settings.footer_battery != "clock" &&
+             settings.footer_battery != "none")) return false;
+    }
+    value = toml_seek(table, "status_bar.progress_bar");
+    if (value.type != TOML_UNKNOWN) {
+        diagnostic.field = "status_bar.progress_bar";
+        diagnostic.detail = "expected book, chapter or none";
+        if (!string_value(value, settings.progress_bar) ||
+            (settings.progress_bar != "book" && settings.progress_bar != "chapter" && settings.progress_bar != "none")) return false;
+    }
+    value = toml_seek(table, "status_bar.progress_bar_thickness");
+    if (value.type != TOML_UNKNOWN) {
+        diagnostic.field = "status_bar.progress_bar_thickness";
+        diagnostic.detail = "expected thin, normal or thick";
+        if (!string_value(value, settings.progress_bar_thickness) ||
+            (settings.progress_bar_thickness != "thin" && settings.progress_bar_thickness != "normal" &&
+             settings.progress_bar_thickness != "thick")) return false;
+    }
     value = toml_seek(table, "library.view");
     if (value.type != TOML_UNKNOWN) {
         diagnostic.field = "library.view";
@@ -504,6 +552,12 @@ SettingValues setting_values(const ReaderSettings& values, bool global = false) 
             zones += values.touch_zones[i];
         }
         fields.emplace_back("controls.touch_zones", quoted(zones));
+        fields.emplace_back("status_bar.header_mode", quoted(values.header_mode));
+        fields.emplace_back("status_bar.header_clock", quoted(values.header_clock));
+        fields.emplace_back("status_bar.footer_position", quoted(values.footer_position));
+        fields.emplace_back("status_bar.footer_battery", quoted(values.footer_battery));
+        fields.emplace_back("status_bar.progress_bar", quoted(values.progress_bar));
+        fields.emplace_back("status_bar.progress_bar_thickness", quoted(values.progress_bar_thickness));
     }
     return fields;
 }

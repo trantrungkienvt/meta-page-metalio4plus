@@ -1013,9 +1013,116 @@ static void epd_board_poweron(epd_ctrl_state_t* state) {
     esp_restart();
 }
 
+bool epd_board_adapter_measure_panel_vcom(int* out_mv) {
+    if (!s_ioexp_ok || out_mv == NULL) {
+        return false;
+    }
+    epd_ctrl_state_t state = {0};
+    epd_ctrl_state_t mask = {0};
+    bool ok = false;
+    int measured_mv = 0;
+
+    // 1) Wake TPS65185 into standby (PWRUP=0, VCOM_CTRL=0)
+    if (set_ctrl_with_tps(&state, &mask, CFG_P0_TPS_OUT_MASK, CFG_PIN_WAKEUP) != ESP_OK) {
+        goto cleanup;
+    }
+    esp_rom_delay_us(EPD_TPS_WAKEUP_DELAY_US);
+    if (tps_probe(s_ioexp_port) != ESP_OK) {
+        goto cleanup;
+    }
+    if (tps_write_register(s_ioexp_port, TPS_REG_UPSEQ0, 0xE4) != ESP_OK ||
+        tps_write_register(s_ioexp_port, TPS_REG_UPSEQ1, 0x55) != ESP_OK) {
+        goto cleanup;
+    }
+
+    // 2) Power up display rails with VCOM_CTRL kept LOW (Hi-Z) per Datasheet 8.3.7.1
+    if (set_ctrl_with_tps(&state, &mask, CFG_PIN_PWRUP | CFG_PIN_VCOM_CTRL, CFG_PIN_PWRUP) != ESP_OK) {
+        goto cleanup;
+    }
+    {
+        bool pg_gpio = false;
+        const int64_t deadline = esp_timer_get_time() + 200000;
+        while (esp_timer_get_time() < deadline) {
+            uint8_t p0 = 0;
+            if (pca9555_read_input_ex(s_ioexp_port, CFG_PORT_CTRL, &p0) == ESP_OK && (p0 & CFG_PIN_PWRGOOD)) {
+                pg_gpio = true;
+                break;
+            }
+            vTaskDelay(1);
+        }
+        if (!pg_gpio) {
+            ESP_LOGW(TAG, "VCOM measure: PWR_GOOD timeout");
+            goto cleanup;
+        }
+    }
+
+    // 3) Enable all power rails EXCEPT VCOM_EN (bit 4 = 0 -> 0x2F)
+    if (tps_write_register(s_ioexp_port, TPS_REG_ENABLE, 0x2F) != ESP_OK) {
+        goto cleanup;
+    }
+    {
+        int tries = 0;
+        while ((tps_read_register(s_ioexp_port, TPS_REG_PG) & 0xFA) != 0xFA) {
+            if (++tries >= 200) {
+                ESP_LOGW(TAG, "VCOM measure: TPS PG timeout");
+                goto cleanup;
+            }
+            vTaskDelay(1);
+        }
+    }
+
+    // 4) Clear INT1 and start Kick-Back VCOM acquisition: ACQ=1 (0x80) | HIZ=1 (0x20) | AVG=11b (0x18)
+    (void)tps_read_register(s_ioexp_port, TPS_REG_INT1);
+    if (tps_write_register(s_ioexp_port, TPS_REG_VCOM2, 0xB8) != ESP_OK) {
+        goto cleanup;
+    }
+
+    // 5) Wait for ACQC (bit 1 = 0x02) in INT1
+    {
+        bool ready = false;
+        for (int tries = 0; tries < 150; ++tries) {
+            uint8_t int1 = 0;
+            if (tps_read_register_ex(s_ioexp_port, TPS_REG_INT1, &int1) == ESP_OK && (int1 & 0x02)) {
+                ready = true;
+                break;
+            }
+            vTaskDelay(1);
+        }
+        if (ready) {
+            uint8_t lsb = 0, msb = 0;
+            if (tps_read_register_ex(s_ioexp_port, TPS_REG_VCOM1, &lsb) == ESP_OK &&
+                tps_read_register_ex(s_ioexp_port, TPS_REG_VCOM2, &msb) == ESP_OK) {
+                const uint16_t raw = (uint16_t)lsb | ((uint16_t)(msb & 0x01u) << 8);
+                measured_mv = (int)raw * 10;
+                if (measured_mv >= EPD_VCOM_MIN_MV && measured_mv <= EPD_VCOM_MAX_MV) {
+                    *out_mv = measured_mv;
+                    ok = true;
+                    ESP_LOGI(TAG, "TPS65185 kick-back VCOM measured: -%d.%02d V (%d mV)",
+                             measured_mv / 1000, (measured_mv % 1000) / 10, measured_mv);
+                } else {
+                    ESP_LOGW(TAG, "TPS65185 kick-back VCOM out of range: %d mV (valid %d..%d)",
+                             measured_mv, EPD_VCOM_MIN_MV, EPD_VCOM_MAX_MV);
+                }
+            }
+        } else {
+            ESP_LOGW(TAG, "TPS65185 kick-back VCOM ACQC timeout");
+        }
+    }
+
+cleanup:
+    (void)tps_write_register(s_ioexp_port, TPS_REG_VCOM2, 0x00);
+    (void)set_ctrl_with_tps(&state, &mask, CFG_PIN_VCOM_CTRL | CFG_PIN_PWRUP, 0);
+    vTaskDelay(1);
+    (void)set_ctrl_with_tps(&state, &mask, CFG_PIN_WAKEUP, 0);
+    return ok;
+}
+
 static void epd_board_measure_vcom(epd_ctrl_state_t* state) {
     (void)state;
-    ESP_LOGW(TAG, "measure_vcom not implemented");
+    int mv = 0;
+    if (epd_board_adapter_measure_panel_vcom(&mv)) {
+        vcom = mv;
+    }
 }
 
 static void epd_board_poweroff(epd_ctrl_state_t* state) {

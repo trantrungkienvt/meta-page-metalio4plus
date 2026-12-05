@@ -108,7 +108,7 @@ struct ReaderSettings {
     double paragraph_gap_lines = 0;
     int indent_chars = 2;
     bool justify = false;
-    bool fullscreen_reading = true;
+    bool fullscreen_reading = false;
     bool original_epub = true;
     bool txt_reflow = false;
     std::string refresh_preset = "balanced";
@@ -141,6 +141,12 @@ struct ReaderSettings {
         "next", "next",  "next",
         "next", "next",  "next",
     };  // Global only; 3x3 reading tap grid (next, prev, refresh or tools).
+    std::string header_mode = "chapter";            // Global only: none, book, chapter.
+    std::string header_clock = "right";             // Global only: none, right, left.
+    std::string footer_position = "pages_percent";  // Global only: pages_percent, pages, percent, chapters, chapter_name, none.
+    std::string footer_battery = "both";            // Global only: both, icon, percent, clock, none.
+    std::string progress_bar = "book";              // Global only: book, chapter, none.
+    std::string progress_bar_thickness = "normal";  // Global only: thin, normal, thick.
 };
 
 struct ConfigDiagnostic {
