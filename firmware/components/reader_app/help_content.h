@@ -13,40 +13,62 @@ struct HelpPage {
 };
 
 inline constexpr std::array<HelpPage, 13> kHelpPages{{
-    {"开始阅读", {{{"放入书籍", "将 EPUB 或 TXT 放入 TF 卡的 Books/。文章可放在 Books/Articles/；这是默认书库目录。TXT 支持 UTF-8、GB18030 和带 BOM 的 UTF-16，并从常见章节标题生成目录。"},
-                       {"打开与继续", "在书库点按一本书开始阅读，点按文件夹查看其中的书。再次打开同一本书会恢复已保存的位置；主页的「继续阅读」可打开上次阅读的书。"},
-                       {"调整排版与前光", "点正文顶部中央打开工具，选择「排版」调整字体、字号和间距，也可在工具栏直接开关并调节冷暖前光。点「应用到此书」只用于本书，「设为阅读默认」用于全局。"}}}},
-    {"按键与触摸", {{{"机身按键", "Vol+ / PREV（K1）上一页，Vol- / NEXT（K3）下一页；在书库、目录、书签和说明中用于翻屏。BOOT / HOME（K2）在所有可交互页面立即全刷。电源键短按休眠或唤醒，长按打开电源菜单。"},
-                         {"触摸正文", "正文按 3×3 网格划分：点顶部中央打开工具，点其余正文区域翻下一页。左右轻扫可前后翻页（书库、目录、书签和说明同样支持左右轻扫翻屏）。点页脚两侧可分别切换阅读位置和状态信息。"},
-                         {"长按查看", "在书库长按一本书查看详情。长按正文图片进入放大查看，点右上角切换对比度，点左上角返回原页；这不会改变阅读位置。"}}}},
-    {"触摸区域", {{{"", ""}, {"", ""}, {"", ""}}}},
-    {"满屏点按示例", {{{"", ""}, {"", ""}, {"", ""}}}},
-    {"书签与页脚", {{{"添加与删除书签", "点正文顶部中央打开工具，点右上角「加书签」标记当前页。当前页已有书签时，按钮变为「删书签」。每本书最多保存 100 个书签。"},
-                         {"查看与跳转", "在正文工具中点「目录」，再切换到「书签」，点一条记录跳转。书签只保存在本机，不随 KOReader 位置同步；移动书籍时也要保留同名的 .metapage/ 目录。"},
-                         {"切换页脚信息", "点正文页脚左侧，依次切换页码、百分比、章节序号、章节名、不显示；右侧依次切换电量、时钟、不显示。隐藏后点原位置恢复，两侧互不影响。"}}}},
-    {"全刷与阅读进度", {{{"手动全刷", "画面有残影时按 BOOT（K2）全刷当前画面。全刷不翻页、不关闭面板，也不确认、取消或退出传输；刷新过程中重复按会被忽略。"},
-                             {"自动全刷", "在「设置 → 阅读」选择清晰、均衡或快速模式。清晰模式每页全刷；均衡和快速可设为 0–30 页，0 表示不自动全刷。"},
-                             {"保存位置", "正文停留后保存已显示的位置；离开正文、休眠、USB 传输或同步前也会保存。显示「尚未保存」时请处理保存错误并重试，避免断电丢失位置。"}}}},
-    {"USB 传书与字体", {{{"开启 USB 传输", "连接电脑，在「设置 → 网络与传输」点「开启 USB 传输」。电脑挂载 TF 卡后可管理文件；传输期间设备暂停阅读和同步。"},
-                             {"安全退出", "先在电脑上安全弹出 TF 卡，等待完成，再在设备上退出并确认重启。电脑还在写文件时，不要拔线或重启设备。"},
-                             {"添加字体", "将 TTF 或 OTF 字体放入 TF 卡根目录 Fonts/，重新启动设备后在排版页选择；经 Wi-Fi 传书上传的字体不需要重启。部分字符无法显示时，可换用包含这些字符的字体。"}}}},
-    {"配网与 Wi-Fi 传书", {{{"按需使用 Wi-Fi", "Wi-Fi 默认打开，发起同步或传书时才连接，用完断开。连接方式默认自动：连接附近信号最强的已保存网络；也可指定只连一个网络。点「立即连接」后保持在线，直到断开或休眠。"},
-                               {"添加网络", "在「设置 → 网络与传输 → Wi-Fi 设置」点「添加网络」，从附近的网络中选择，用屏幕键盘输入密码。连接成功后才保存。只支持 2.4 GHz 网络，最多保存 5 个。键盘页 Vol+、Vol- 不起作用，BOOT 仍然全刷。"},
-                               {"无线传书", "可经设备热点传书，无需路由器。同一页面也可上传 TTF、OTF 字体和 PNG、JPEG 锁屏图片。保存 Wi-Fi 后也可经同一网络传书；手机需连着该网络。打开屏幕上的完整地址，逐本查看结果，完成后点「结束传书」。"}}}},
-    {"KOReader 位置接续", {{{"准备同一本书", "两端使用相同的原始 EPUB 和同一个同步账户。账户在「设置 → KOReader 同步」中填写，验证通过后保存。书籍按内容识别，页码因排版而不同；TXT 只保存本机进度，不支持 KOReader 接续。"},
-                               {"检查远端位置", "在正文工具中选择「同步」，点「检查远端位置」。两端位置不同时，点「留在这里」或「跳到这里」；不会自动改动本机或远端。"},
-                               {"上传本机位置", "先检查远端，再点「上传本机位置…」，在确认页核对两端位置后上传或替换。取消已发出的上传后，服务器仍可能收到更新，下一次应重新检查远端。"}}}},
-    {"休眠、唤醒与关机", {{{"休眠与唤醒", "短按电源键进入休眠，按电源键唤醒。Vol+、Vol-、BOOT（K1/K2/K3）不用于唤醒。自动休眠时间可在「设置 → 电源与休眠」调整；保存失败时不会进入休眠。"},
-                               {"休眠画面", "在电源与休眠中选好画面并保存。自定义图片可固定或轮播；准备休眠期间，仅再短按电源键取消；触摸和 Vol+、Vol-、BOOT 均忽略。长按电源键仍打开电源菜单。无可用图片时显示简洁屏保。"},
-                               {"关机与重启", "长按电源键打开菜单，或从电源与休眠设置进入。选择后保存本地进度并关机或重启；仅保存失败时可返回或明确继续。USB 传输须先安全退出，网络任务须先结束。"}}}},
-    {"固件更新", {{{"检查更新", "在「设置 → 固件更新」点「检查更新」。请先保存可用的 Wi-Fi，并打开 Wi-Fi 开关。检查失败时，按屏幕提示处理 Wi-Fi、互联网或更新服务器问题，再重试。"},
-                       {"下载与安装", "先结束同步、传书或书籍加载，请确认设备正在充电，或电量不低于 20%。下载和重启安装期间请保持供电，不要强制断电或重启。发现新版本后查看更新说明，点「下载并安装」；校验通过后，再点「重启并安装」。下载期间可在屏幕上取消。"},
-                       {"稍后安装与重试", "下载失败或取消可重试；点「稍后」不会切换固件，但关机或重启后需重新下载。不支持的设备分区会显示原因并阻止安装。"}}}},
-    {"阅读统计", {{{"查看时长", "在书库点「阅读统计」查看本机记录。点年度图中的月份，再点日期，可查看当天阅读的书和时长。长按书库中的书，点「本书统计」查看单书记录。"},
-                      {"有效阅读", "时长为估计值。默认在同一页累计满 5 秒后计入，最多计 120 秒；打开菜单暂停，回到同页继续。未校时的记录计入总时长，日期未知。"},
-                      {"管理记录", "在统计设置里可调整计时阈值，或关闭采集并保留历史。清除统计需要确认。备份时请保留 MetaPage/data/ 和原书旁的 .metapage/ 目录。"}}}},
-    {"文件与常见问题", {{{"保留阅读记录", "移动书籍时，一并移动原书旁同名的 .metapage/ 目录，它保存阅读进度和本书设置。备份时也保留 MetaPage/：配置在其根目录，上次打开、最近阅读和锁屏轮播记录在 data/；cache/ 是可重建缓存，不替代阅读进度。"},
-                             {"保存失败或配置无效", "检查 TF 卡是否插好、空间是否足够，修正设置文件后重新打开设置。不要用清理缓存代替修复保存错误；「清理全部缓存」不会删除原书和阅读进度。"},
-                             {"再次查看说明", "随时从「设置 → 使用说明」打开。本说明无需联网，可左右轻扫，或按 Vol+、Vol-、页脚翻屏，BOOT 全刷，左上角返回上一页。"}}}},
+    {"Getting Started", {{
+        {"Adding books", "Copy EPUB or TXT files into Books/ on the microSD card (subfolders supported). Library automatically reads each EPUB's Title and Author from metadata. TXT supports UTF-8 and UTF-16 with BOM."},
+        {"Opening & resuming", "Tap a book in Library to start reading, or tap a folder to browse inside. Reopening a book restores your last saved position; Continue Reading on top jumps straight back to your latest book."},
+        {"Layout & frontlight", "Tap the top-center zone while reading to open the toolbar. Adjust font, size, line spacing, and warm/cool frontlight directly from the toolbar. Built-in Literata (OFL 1.1) supports English and Vietnamese out of the box."}
+    }}},
+    {"Buttons & Touch", {{
+        {"Side & bottom keys", "Right side: AI (top) = Refresh, Vol+ = Prev, Vol- = Next, Power (bottom) = Sleep/Wake. Bottom chin touch keys: Orange dot = Refresh, Left pill = Prev, Right pill = Next. Customize all 6 keys independently in Settings > Controls & Touch."},
+        {"3x3 touch zones", "The reading screen is divided into a 3x3 touch grid. By default, top-center opens the toolbar and the other 8 zones turn to the next page. Swipe left/right to turn pages, or customize all 9 zones in Settings > Controls & Touch."},
+        {"Long-press actions", "Long-press a book in Library to view details, statistics, or reset/delete. Long-press an image while reading to zoom in (tap top-right for contrast, top-left to return). Long-press a word to look it up in installed StarDict dictionaries."}
+    }}},
+    {"Touch Zones", {{{"", ""}, {"", ""}, {"", ""}}}},
+    {"Full-Screen Touch Demo", {{{"", ""}, {"", ""}, {"", ""}}}},
+    {"Bookmarks & Footer", {{
+        {"Add or remove bookmarks", "Open the reading toolbar and tap Add Bookmark in the top-right to mark the current page. Tap again to remove it. Up to 100 bookmarks are stored per book."},
+        {"Jump to bookmarks", "Open Contents from the reading toolbar and switch to Bookmarks to jump to any saved mark. Bookmarks stay local on the microSD card inside the book's .metapage/ folder."},
+        {"Reading footer", "Tap the bottom-left footer to cycle page number, percentage, chapter number, chapter title, or hidden. Tap the bottom-right footer to cycle battery, clock, or hidden."}
+    }}},
+    {"Refresh & Progress", {{
+        {"Manual full refresh", "Press AI (top side button) anytime to run a full refresh and clear ghosting. You can also reassign AI, Vol+, or Vol- to Refresh in Settings > Controls & Touch."},
+        {"Automatic refresh", "In Settings > Reading, choose Clean (full refresh every page), Balanced (symmetric GL16 with customizable interval 0–30 pages), or Fast (0–30 pages)."},
+        {"Saving progress", "Reading progress saves automatically when you pause, exit a book, sleep, sync, or enter USB transfer. If an unsaved warning appears, check the microSD card and tap retry."}
+    }}},
+    {"USB Transfer & Fonts", {{
+        {"USB file transfer", "Connect to a computer and open Settings > Network & Transfer > Start USB Transfer. The microSD card mounts as Meta Page USB storage; reading and sync pause during transfer."},
+        {"Safe ejection", "Always safely eject the microSD drive on your computer first, then tap Exit & Restart on the device. Never unplug while the computer is still writing files."},
+        {"Custom fonts", "Copy extra TTF or OTF fonts into Fonts/ on the microSD card and restart (or upload via Wi-Fi Transfer without restarting), then select them in Layout."}
+    }}},
+    {"Wi-Fi & Wireless Transfer", {{
+        {"On-demand Wi-Fi", "Wi-Fi stays off while reading to save battery and connects only during Sync, Wi-Fi Transfer, or Firmware Update. Supports 2.4 GHz networks (up to 5 saved networks)."},
+        {"Adding a network", "Open Settings > Network & Transfer > Wi-Fi Settings > Add Network, choose your network, and enter the password on screen. The network is saved once connected."},
+        {"Wi-Fi file transfer", "Transfer EPUB, TXT, TTF/OTF fonts, and PNG/JPEG lock screens from your phone or PC browser via device hotspot (no router needed) or your local Wi-Fi network."}
+    }}},
+    {"KOReader Sync", {{
+        {"Matching EPUBs", "Use the exact same EPUB file and the same KOSync account on both devices. Configure your account in Settings > KOReader Sync. TXT files stay local only."},
+        {"Check remote position", "Open the reading toolbar > Sync > Check Remote. When positions differ, choose Stay Here or Jump There — Meta Page never overwrites or jumps automatically."},
+        {"Push local position", "Check remote first, then tap Push Local Position and confirm on screen to upload your current reading progress."}
+    }}},
+    {"Sleep, Wake & Power", {{
+        {"Sleep & wake", "Short-press Power (bottom side button) to sleep or wake. Side keys (AI, Vol+, Vol-) do not wake the device from sleep. Set idle auto-sleep in Settings > Power & Sleep."},
+        {"Sleep screen", "Choose Book Cover, Keep Reading, Simple, or Custom PNG/JPEG images from LockScreens/ (with rotation or transparent overlay). When sleeping from Library, the Metalio 4 Plus Meta Page cover is shown."},
+        {"Restart & shutdown", "Long-press Power (bottom side button) to open the power menu, or use Settings > Power & Sleep. Progress is saved automatically before restarting or shutting down."}
+    }}},
+    {"Firmware Update (OTA)", {{
+        {"Checking for updates", "Open Settings > Firmware Update > Check for Updates over Wi-Fi. Meta Page checks the official GitHub OTA manifest and displays release notes when a newer version is available."},
+        {"Safe dual-slot OTA", "Keep battery above 20% or connect USB power during download and installation. Meta Page writes to the inactive 7 MiB OTA slot, verifies SHA-256, and automatically rolls back if a new build fails to boot."},
+        {"Web Flasher", "For fresh installs or recovery from a PC, open trantrungkienvt.github.io/meta-page-metalio4plus in Chrome or Edge over USB."}
+    }}},
+    {"Reading Statistics", {{
+        {"Viewing reading time", "Open Statistics from Library to view daily, monthly, and yearly reading activity. Long-press a book in Library and choose Book Statistics for per-book totals."},
+        {"Active reading window", "Reading time counts pages viewed between the minimum (default 5s) and maximum (default 120s) dwell thresholds. Time pauses automatically when menus are open."},
+        {"Managing data", "Adjust thresholds, pause tracking, or clear history in Statistics settings. Back up MetaPage/data/ and each book's .metapage/ folder to preserve records."}
+    }}},
+    {"Files & Troubleshooting", {{
+        {"Backing up your card", "Keep MetaPage/ (settings, data, and rebuildable cache) and each book's matching <filename>.metapage/ folder when moving or backing up books."},
+        {"Storage & cache", "Use Settings > Storage > Clear Cache to free space safely without touching your books, settings, bookmarks, or reading progress."},
+        {"Reopening Help", "Open Settings > Help anytime offline. Swipe left/right or press Vol+ / Vol- to browse pages, AI to full-refresh, and tap top-left to go back."}
+    }}},
 }};
 }

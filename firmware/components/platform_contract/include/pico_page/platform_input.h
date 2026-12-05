@@ -6,7 +6,7 @@
 namespace pico_page::platform {
 
 /** K1/K2/K3 are logical auxiliary-key identities; the provider maps available controls to them. */
-enum class EventKind { None, K1, K2, K3, Touch, Power, SdRemoved, InputReset, PowerLong };
+enum class EventKind { None, K1, K2, K3, TouchOrange, TouchLeft, TouchRight, Touch, Power, SdRemoved, InputReset, PowerLong };
 enum class EventPhase { Begin, End, Cancel, Move };
 
 struct Event {

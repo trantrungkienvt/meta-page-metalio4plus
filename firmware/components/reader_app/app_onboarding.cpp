@@ -87,17 +87,23 @@ void ReaderApp::Impl::draw_onboarding() {
             text("‹ " + std::string(tr("使用说明")), 28, 32, 28, 220);
             hits.push_back({0, 0, 248, 104, Back});
         }
-        text(tr("欢迎使用"), 36, 260, 26, 612, 3);
-        text("Meta Page", 36, 316, 72, 612, 1, true);
-        title_lines(tr("花一分钟，学会翻页和打开工具。"), 36, 424, 612, 34, false, 2);
-        canvas.fill_rect(36, 640, 612, 3, 1);
-        for (int i = 0; i < 2; ++i) {
-            text(std::to_string(i + 1), 36, 668 + i * 96, 28, 64, 1, true);
-            text(i == 0 ? tr("翻页") : tr("打开工具"), 100, 668 + i * 96, 28, 548);
-            canvas.fill_rect(36, 736 + i * 96, 612, 2, 1);
+        text("Welcome to", 36, 224, 26, 612, 3);
+        text("Meta Page", 36, 276, 72, 612, 1, true);
+        text("Metalio E-Ink4-Plus · v" + firmware_version(), 36, 368, 24, 612, 3);
+        title_lines("Take a minute to learn page turns, side keys, and the reading toolbar.", 36, 430, 612, 30, false, 2);
+        canvas.fill_rect(36, 560, 612, 3, 1);
+        const char* items[] = {
+            "3x3 touch zones & swipe gestures",
+            "Side keys (AI, Vol+, Vol-) & bottom touch keys",
+            "Customize all keys & zones in Controls & Touch",
+        };
+        for (int i = 0; i < 3; ++i) {
+            text(std::to_string(i + 1), 36, 588 + i * 88, 26, 52, 1, true);
+            text(items[i], 96, 588 + i * 88, 24, 552);
+            canvas.fill_rect(36, 652 + i * 88, 612, 2, 12);
         }
-        primary(OnboardingStart, tr("开始"), 968);
-        link(onboarding_from_help ? finish : tr("跳过，直接进入书库"), 36, 1106, 612);
+        primary(OnboardingStart, "Start quick tour", 968);
+        link(onboarding_from_help ? finish : "Skip to Library", 36, 1106, 612);
         hits.push_back({36, 1080, 612, 88, OnboardingFinish});
         return;
     }
@@ -131,7 +137,7 @@ void ReaderApp::Impl::draw_onboarding() {
         title_lines(descriptions[i], 36 + label_width, y + (76 - text_height) / 2, 612 - label_width, 26);
         canvas.line(36, y + 75, 648, y + 75, 12);
     }
-    center(tr("更多操作见 设置 → 使用说明"), 36, 1016, 612, 24, 3);
+    center("Customize AI, Vol+, Vol- & 3x3 touch in Settings > Controls & Touch", 36, 1016, 612, 21, 3);
     primary(OnboardingFinish, finish, 1072);
 }
 
@@ -155,7 +161,7 @@ void ReaderApp::Impl::draw_practice(const std::string& finish) {
         break;
     case OnboardingTask::Previous:
         title = "Previous page";
-        hint = "Swipe right anywhere on the screen, or press Vol+ (top side button).";
+        hint = "Swipe right anywhere on the screen, or press Vol+ (volume up).";
         break;
     case OnboardingTask::OpenTools:
         title = "Open toolbar";
@@ -176,7 +182,7 @@ void ReaderApp::Impl::draw_practice(const std::string& finish) {
             // Previous page uses Swipe right or Vol+ (no tap zone on the 3x3 grid).
             outline(gx, gy + 72, gw, 168, 2, 1);
             center("Swipe right", gx, gy + 114, gw, 28, 1, true);
-            center("or press Vol+ (top side key)", gx, gy + 162, gw, 22, 3);
+            center("or press Vol+ (volume up)", gx, gy + 162, gw, 22, 3);
         } else {
             outline(gx, gy, gw, gh, 2, 1);
             const bool tools_hl = onboarding_task == OnboardingTask::OpenTools;
@@ -208,7 +214,7 @@ void ReaderApp::Impl::draw_practice(const std::string& finish) {
     else if (onboarding_task == OnboardingTask::Done) button(OnboardingNext, tr("下一步"), 36, 1088, 612, 96, true, 30, true);
     else {
         center(last ? tr("最后一页，再往后翻进入下一步") : trf("第 {page} / {total} 页", {{"page", std::to_string(onboarding_page + 1)}, {"total", std::to_string(kPracticePageCount)}}), 0, 1092, 684, 24, 3);
-        center("Vol+ Previous · BOOT Refresh · Vol- Next", 0, 1144, 684, 22, 3);
+        center("AI Refresh · Vol+ Prev · Vol- Next", 0, 1144, 684, 22, 3);
     }
 }
 

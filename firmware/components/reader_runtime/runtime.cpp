@@ -1015,6 +1015,9 @@ void pico_page::runtime::run() {
             if (tap.kind == EventKind::K1) input.event.input = pico_page::Input::K1;
             if (tap.kind == EventKind::K2) input.event.input = pico_page::Input::K2;
             if (tap.kind == EventKind::K3) input.event.input = pico_page::Input::K3;
+            if (tap.kind == EventKind::TouchOrange) input.event.input = pico_page::Input::TouchOrange;
+            if (tap.kind == EventKind::TouchLeft) input.event.input = pico_page::Input::TouchLeft;
+            if (tap.kind == EventKind::TouchRight) input.event.input = pico_page::Input::TouchRight;
 #ifdef CONFIG_PICO_PAGE_LEGACY_PERF_LOG
             const auto dispatched = esp_timer_get_time();
 #endif

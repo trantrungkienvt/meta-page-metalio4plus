@@ -415,9 +415,9 @@ bool init_ft6336() {
 EventKind classify_ft_point(int raw_x, int raw_y, int& lx, int& ly) {
     // Check Metalio cover-glass virtual keys first (Y ≈ 1600).
     if (std::abs(raw_y - TOUCH_VK_Y) <= TOUCH_VK_TOL) {
-        if (std::abs(raw_x - TOUCH_VK_PREV_X) <= TOUCH_VK_TOL) return EventKind::K1;
-        if (std::abs(raw_x - TOUCH_VK_HOME_X) <= TOUCH_VK_TOL) return EventKind::K2;
-        if (std::abs(raw_x - TOUCH_VK_NEXT_X) <= TOUCH_VK_TOL) return EventKind::K3;
+        if (std::abs(raw_x - TOUCH_VK_HOME_X) <= TOUCH_VK_TOL) return EventKind::TouchOrange;
+        if (std::abs(raw_x - TOUCH_VK_PREV_X) <= TOUCH_VK_TOL) return EventKind::TouchLeft;
+        if (std::abs(raw_x - TOUCH_VK_NEXT_X) <= TOUCH_VK_TOL) return EventKind::TouchRight;
         return EventKind::None;
     }
     int x = raw_x;

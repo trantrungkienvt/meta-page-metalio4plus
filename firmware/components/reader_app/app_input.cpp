@@ -146,7 +146,7 @@ void ReaderApp::Impl::back() {
         draw_refresh(); overlay(); return;
     }
     if (view == View::Help && !help_from_settings) { draw_library(); overlay(); return; }
-    if (view == View::Help || view == View::About || view == View::WifiSettings || view == View::PowerSettings || view == View::StorageSettings || view == View::InputSettings || view == View::LanguageSettings ||
+    if (view == View::Help || view == View::About || view == View::WifiSettings || view == View::PowerSettings || view == View::StorageSettings || view == View::InputSettings || view == View::LanguageSettings || view == View::ControlsSettings ||
         view == View::SyncSettings || (view == View::Import && import_from_settings) ||
         (view == View::Refresh && refresh_from_settings)) {
         draw_settings(); overlay(); return;
@@ -1045,6 +1045,91 @@ void ReaderApp::Impl::control(int id, PageTurnOrigin turn_origin) {
     case ClearCache:
         begin_storage(true);
         return;
+    case ControlsSettings:
+        message.clear();
+        draw_controls_settings();
+        break;
+    case ControlKeyVolUp:
+    case ControlKeyAi:
+    case ControlKeyVolDown:
+    case ControlTouchOrange:
+    case ControlTouchLeft:
+    case ControlTouchRight: {
+        if (view != View::ControlsSettings) return;
+        const auto cycle_btn = [](const std::string& cur) -> std::string {
+            if (cur == "next") return "prev";
+            if (cur == "prev") return "refresh";
+            if (cur == "refresh") return "tools";
+            return "next";
+        };
+        const auto cycle_orange = [](const std::string& cur) -> std::string {
+            if (cur == "refresh") return "library";
+            if (cur == "library") return "tools";
+            if (cur == "tools") return "next";
+            if (cur == "next") return "prev";
+            return "refresh";
+        };
+        ReaderSettings next = settings;
+        if (id == ControlKeyVolUp) next.key_vol_up = cycle_btn(next.key_vol_up);
+        else if (id == ControlKeyAi) next.key_ai = cycle_btn(next.key_ai);
+        else if (id == ControlKeyVolDown) next.key_vol_down = cycle_btn(next.key_vol_down);
+        else if (id == ControlTouchOrange) next.touch_orange = cycle_orange(next.touch_orange);
+        else if (id == ControlTouchLeft) next.touch_left = cycle_btn(next.touch_left);
+        else next.touch_right = cycle_btn(next.touch_right);
+        message.clear();
+        save_controls_settings(next);
+        draw_controls_settings();
+        break;
+    }
+    case ControlResetDefaults: {
+        if (view != View::ControlsSettings) return;
+        ReaderSettings next = settings;
+        next.key_vol_up = "prev";
+        next.key_ai = "refresh";
+        next.key_vol_down = "next";
+        next.touch_orange = "refresh";
+        next.touch_left = "prev";
+        next.touch_right = "next";
+        next.touch_zones = {"next", "tools", "next", "next", "next", "next", "next", "next", "next"};
+        message = "Restored default controls";
+        save_controls_settings(next);
+        draw_controls_settings();
+        break;
+    }
+    case ControlTouchZone0:
+    case ControlTouchZone1:
+    case ControlTouchZone2:
+    case ControlTouchZone3:
+    case ControlTouchZone4:
+    case ControlTouchZone5:
+    case ControlTouchZone6:
+    case ControlTouchZone7:
+    case ControlTouchZone8: {
+        if (view != View::ControlsSettings) return;
+        const auto idx = static_cast<std::size_t>(id - ControlTouchZone0);
+        const auto cycle_zone = [](const std::string& cur) -> std::string {
+            if (cur == "next") return "prev";
+            if (cur == "prev") return "refresh";
+            if (cur == "refresh") return "tools";
+            return "next";
+        };
+        ReaderSettings next = settings;
+        const std::string candidate = cycle_zone(next.touch_zones[idx]);
+        if (next.touch_zones[idx] == "tools" && candidate != "tools") {
+            int tools_count = 0;
+            for (const auto& z : next.touch_zones) if (z == "tools") ++tools_count;
+            if (tools_count <= 1) {
+                message = "Keep at least one Tools zone.";
+                draw_controls_settings();
+                break;
+            }
+        }
+        next.touch_zones[idx] = candidate;
+        message.clear();
+        save_controls_settings(next);
+        draw_controls_settings();
+        break;
+    }
     case InputSettings:
         message.clear();
         draw_input_settings();
@@ -1334,6 +1419,64 @@ void ReaderApp::Impl::input(const AppInput &input) {
     if (!accepted || display.busy() || view == View::Sleeping || view == View::PowerOff)
         return;
     if (view == View::Onboarding) { onboarding_input(input); return; }
+    if (!input.touch && !input.queued && input.event.input == Input::TouchOrange &&
+        settings.touch_orange == "library" && !content_loading && !usb_prepared &&
+        view != View::Portal &&
+        !(view == View::Update && update_page != UpdatePage::Home && update_page != UpdatePage::Failed) &&
+        !(view == View::WifiSettings && (portal_live || wifi_page == WifiPage::Joining ||
+                                         wifi_page == WifiPage::JoinFailed || wifi_page == WifiPage::Joined))) {
+        if (view == View::TextEntry) entry = {};
+        if (view == View::PowerMenu) {
+            power_return_canvas = {};
+            power_return_hits.clear();
+            power_selected = PowerAction::None;
+        }
+        if (view == View::Sync || view == View::Confirmation) {
+            if (clock_running()) { clock_from_sync = false; network::release(wifi_hold); }
+            cancel_sync();
+        }
+        if (view == View::WifiSettings) {
+            network::release(wifi_hold);
+            if (wifi_worker && wifi_kind == WifiOperation::Kind::Scan) {
+                wifi_worker = 0;
+                wifi_request.reset();
+            }
+            wifi_page = wifi_entry_page = WifiPage::Home;
+        }
+        if (view == View::SyncSettings) {
+            cancel_account();
+            std::fill(account.password.begin(), account.password.end(), '\0');
+            account.password.clear();
+        }
+        image_viewing = false;
+        font_picker_open = false;
+        reset_contents_jump();
+        if (view == View::Library) {
+            if (!folder.empty()) {
+                folder.clear();
+                library_page = 0;
+                scan_library(LibraryScanMode::Navigate);
+                draw_library();
+                overlay();
+            }
+            return;
+        }
+        const bool from_reading = view == View::Reading || view == View::Tools ||
+            view == View::Contents || view == View::Typography ||
+            view == View::Dictionary || (view == View::Refresh && !refresh_from_settings);
+        if (from_reading && has_book()) {
+            control(Library);
+        } else {
+            if (!folder.empty()) {
+                folder.clear();
+                library_page = 0;
+                scan_library(LibraryScanMode::Navigate);
+            }
+            draw_library();
+            overlay();
+        }
+        return;
+    }
     if (view == View::Statistics) {
         if (input.queued) return;
         if (!input.touch) {
@@ -1480,12 +1623,10 @@ void ReaderApp::Impl::input(const AppInput &input) {
                     begin_image_viewer(*box);
                     return;
                 }
-            if (is_menu_zone(input.x, input.y)) {
-                draw_tools();
-                overlay();
-            } else {
-                turn(true, turn_origin());
-            }
+            const int col = std::clamp(input.x * 3 / 684, 0, 2);
+            const int row = std::clamp(input.y * 3 / std::max(1, footer_top), 0, 2);
+            const auto zone = static_cast<std::size_t>(row * 3 + col);
+            execute_reading_action(settings.touch_zones[zone], turn_origin());
         } else {
             for (const auto &hit : hits)
                 if (hit.contains(input.x, input.y)) {
@@ -1507,6 +1648,14 @@ void ReaderApp::Impl::input(const AppInput &input) {
                 }
         }
         return;
+    }
+    if (view == View::Reading) {
+        if (input.event.input == Input::K1) { execute_reading_action(settings.key_vol_up, turn_origin()); return; }
+        if (input.event.input == Input::K2) { execute_reading_action(settings.key_ai, turn_origin()); return; }
+        if (input.event.input == Input::K3) { execute_reading_action(settings.key_vol_down, turn_origin()); return; }
+        if (input.event.input == Input::TouchOrange) { execute_reading_action(settings.touch_orange, turn_origin()); return; }
+        if (input.event.input == Input::TouchLeft) { execute_reading_action(settings.touch_left, turn_origin()); return; }
+        if (input.event.input == Input::TouchRight) { execute_reading_action(settings.touch_right, turn_origin()); return; }
     }
     const auto action = map_input(context(), input.event.input);
     if (action == Action::ForceRefresh)

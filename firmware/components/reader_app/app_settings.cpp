@@ -391,7 +391,7 @@ void ReaderApp::Impl::draw_settings() {
     row(Import, tr("网络与传输"), (wifi.rfind("Wi-Fi", 0) == 0 || wifi.rfind(tr("设备热点"), 0) == 0 ? wifi : "Wi-Fi " + wifi) + " · " +
         (std::time(nullptr) >= provision::clock_floor ? tr("时间已校准") : tr("时间未校准")));
     row(SyncSettings, tr("KOReader 同步"), configured ? server_name(account) + " · " + account.username : tr("未配置"));
-    row(LanguageSettings, tr("语言"), i18n::language_name(settings.language));
+    row(ControlsSettings, "Controls & Touch", "AI/Vol · Bottom keys · 3x3 touch");
     row(Refresh, tr("阅读"), trf("{font} {size} · 行距 {spacing} · {refresh}刷新",
         {{"font", font_name(values.font)}, {"size", std::to_string(values.font_size_px)},
          {"spacing", compact(values.line_height)}, {"refresh", refresh_name(values)}}));
@@ -451,6 +451,101 @@ void ReaderApp::Impl::draw_language_settings() {
     footer_bar(notice());
 }
 
+bool ReaderApp::Impl::save_controls_settings(const ReaderSettings& values) {
+    if (!card_available) {
+        settings.key_vol_up = values.key_vol_up;
+        settings.key_ai = values.key_ai;
+        settings.key_vol_down = values.key_vol_down;
+        settings.touch_orange = values.touch_orange;
+        settings.touch_left = values.touch_left;
+        settings.touch_right = values.touch_right;
+        settings.touch_zones = values.touch_zones;
+        return true;
+    }
+    const auto snapshot = store.settings_snapshot();
+    auto next = snapshot.config.settings;
+    next.key_vol_up = values.key_vol_up;
+    next.key_ai = values.key_ai;
+    next.key_vol_down = values.key_vol_down;
+    next.touch_orange = values.touch_orange;
+    next.touch_left = values.touch_left;
+    next.touch_right = values.touch_right;
+    next.touch_zones = values.touch_zones;
+    std::string detail;
+    if (store.apply_settings(snapshot, next, false, detail) != StoreStatus::Ok) {
+        message = "Could not save control settings.";
+        return false;
+    }
+    settings.key_vol_up = next.key_vol_up;
+    settings.key_ai = next.key_ai;
+    settings.key_vol_down = next.key_vol_down;
+    settings.touch_orange = next.touch_orange;
+    settings.touch_left = next.touch_left;
+    settings.touch_right = next.touch_right;
+    settings.touch_zones = next.touch_zones;
+    return true;
+}
+
+void ReaderApp::Impl::draw_controls_settings() {
+    view = View::ControlsSettings;
+    hits.clear();
+    canvas.clear();
+    header("Controls & Touch", Back, tr("设置"));
+
+    const auto action_label = [](const std::string& a) -> const char* {
+        if (a == "prev") return "Prev";
+        if (a == "refresh") return "Refresh";
+        if (a == "tools") return "Tools";
+        if (a == "library") return "Library";
+        return "Next";
+    };
+    const auto key_card = [&](int id, const char* name, const std::string& act, int x, int y, int w, int h) {
+        const bool is_tools = act == "tools";
+        if (is_tools) canvas.fill_rect(x, y, w, h, 1);
+        outline(x, y, w, h, 2, 1);
+        center(name, x, y + 12, w, 20, is_tools ? 15 : 3);
+        center(action_label(act), x, y + 40, w, 26, is_tools ? 15 : 1, true);
+        hits.push_back({x, y, w, h, id});
+    };
+
+    text("Side Hardware Buttons (Reading)", 36, 118, 22, 612, 3);
+    key_card(ControlKeyAi,      "AI (Top)",   settings.key_ai,       36,  150, 196, 80);
+    key_card(ControlKeyVolUp,   "Vol+",       settings.key_vol_up,   244, 150, 196, 80);
+    key_card(ControlKeyVolDown, "Vol-",       settings.key_vol_down, 452, 150, 196, 80);
+
+    text("Bottom Touch Keys (Reading)", 36, 250, 22, 612, 3);
+    key_card(ControlTouchOrange, "Orange dot", settings.touch_orange, 36,  282, 196, 80);
+    key_card(ControlTouchLeft,   "Left pill",  settings.touch_left,   244, 282, 196, 80);
+    key_card(ControlTouchRight,  "Right pill", settings.touch_right,  452, 282, 196, 80);
+
+    text("Reading Touch Zones (3x3)", 36, 384, 22, 612, 3);
+    text("Tap any button or cell to cycle: Next · Prev · Refresh · Tools", 36, 414, 21, 612, 3);
+
+    const int gx = 72, gy = 456, gw = 540, gh = 468;
+    outline(gx, gy, gw, gh, 2, 1);
+    for (int r = 0; r < 3; ++r) {
+        for (int c = 0; c < 3; ++c) {
+            const int idx = r * 3 + c;
+            const int cx = gx + gw * c / 3;
+            const int cy = gy + gh * r / 3;
+            const int cw = gw * (c + 1) / 3 - gw * c / 3;
+            const int ch = gh * (r + 1) / 3 - gh * r / 3;
+            const auto& act = settings.touch_zones[static_cast<std::size_t>(idx)];
+            const bool is_tools = act == "tools";
+            if (is_tools) canvas.fill_rect(cx + 2, cy + 2, cw - 3, ch - 3, 1);
+            center(action_label(act), cx, cy + ch / 2 - 14, cw, 28, is_tools ? 15 : 1, is_tools || act == "refresh");
+            hits.push_back({cx, cy, cw, ch, ControlTouchZone0 + idx});
+        }
+    }
+    for (int i = 1; i < 3; ++i) {
+        canvas.line(gx + gw * i / 3, gy, gx + gw * i / 3, gy + gh - 1, 10, 2);
+        canvas.line(gx, gy + gh * i / 3, gx + gw - 1, gy + gh * i / 3, 10, 2);
+    }
+
+    button(ControlResetDefaults, "Reset to defaults", 36, 976, 612, 84, false, 26);
+    footer_bar(message.empty() ? "Tap any button or grid cell to customize" : message);
+}
+
 void ReaderApp::Impl::draw_help_demo() {
     const bool full = help_page == 3;
     if (full) {
@@ -461,17 +556,17 @@ void ReaderApp::Impl::draw_help_demo() {
         help_regions(0, 0, 684, 1216);
         const auto tools_ink = help_zone == HelpTools ? 15 : 1;
         const auto next_ink = (help_zone == HelpNext || help_zone == HelpPrevious) ? 15 : 1;
-        center(tr("打开工具"), 228, 186, 228, 28, tools_ink, true);
-        center(tr("下一页"), 0, 186, 228, 26, next_ink, true);
-        center(tr("下一页"), 456, 186, 228, 26, next_ink, true);
-        center(tr("下一页"), 0, 486, 684, 28, next_ink, true);
-        center(tr("Vol+ 上一屏"), 0, 1024, 228, 22, next_ink);
-        center(tr("BOOT 全刷"), 228, 1024, 228, 22, next_ink);
-        center(tr("Vol- 下一屏"), 456, 1024, 228, 22, next_ink);
+        center("Toolbar", 228, 186, 228, 28, tools_ink, true);
+        center("Next", 0, 186, 228, 26, next_ink, true);
+        center("Next", 456, 186, 228, 26, next_ink, true);
+        center("Next page", 0, 486, 684, 28, next_ink, true);
+        center("Vol+ Prev", 0, 1024, 228, 22, next_ink);
+        center("AI Refresh", 228, 1024, 228, 22, next_ink);
+        center("Vol- Next", 456, 1024, 228, 22, next_ink);
         canvas.fill_rect(24, 620, 636, 196, 15); outline(24, 620, 636, 196);
-        center(tr("点按示例 · 不改变阅读位置"), 36, 646, 612, 26, 1, true);
-        center(tr("点顶部中央打开工具，其余区域翻下一页"), 36, 700, 612, 24);
-        center(tr("按 Vol+ / Vol- 或左右轻扫离开"), 36, 754, 612, 24);
+        center("Interactive Demo · Reading position unchanged", 36, 646, 612, 24, 1, true);
+        center("Default: top-center opens tools, rest turns next", 36, 700, 612, 22);
+        center("Customize all 9 zones in Settings > Controls & Touch", 36, 754, 612, 22);
         const char* positions[] = {tr("第 12 / 340 页"), "3.53%", tr("第 2 / 10 章"), tr("第一章 从一页开始"), ""};
         text(positions[help_position], 36, 1154, 24, 476, help_zone == HelpPosition ? 15 : 1);
         const char* devices[] = {"84%", "12:00", ""};
@@ -479,7 +574,7 @@ void ReaderApp::Impl::draw_help_demo() {
         return;
     }
     help_regions(36, 276, 274, 486);
-    const char* labels[] = {tr("顶部中央：打开工具"), tr("其余正文区：下一页"), tr("左右轻扫：前后翻页"), tr("页脚左：切换位置"), tr("页脚右：切换状态")};
+    const char* labels[] = {"Top-center: Open tools", "Other 8 zones: Next page", "Swipe L/R: Prev / Next", "Footer left: Position", "Footer right: Status"};
     const int ids[] = {HelpTools, HelpNext, HelpPrevious, HelpPosition, HelpDevice};
     for (int i = 0; i < 5; ++i) {
         const int id = ids[i], y = 290 + i * 88;
@@ -488,8 +583,8 @@ void ReaderApp::Impl::draw_help_demo() {
         text(labels[i], 342, y + 22, 24, 306, active ? 15 : 1);
         hits.push_back({330, y, 330, 88, id});
     }
-    text(tr("点示意图或说明，查看对应区域"), 36, 786, 24, 612, 3);
-    const char* key_labels[] = {"Vol+ (K1)", "BOOT (K2)", "Vol- (K3)"};
+    text("Tap diagram or row to inspect · Customize in Controls & Touch", 36, 786, 22, 612, 3);
+    const char* key_labels[] = {"Vol+ (Up)", "AI (Top)", "Vol- (Down)"};
     for (int i = 0; i < 3; ++i) {
         const int x = 24 + i * 212;
         const bool selected = help_key == HelpKey1 + i;
@@ -500,11 +595,13 @@ void ReaderApp::Impl::draw_help_demo() {
     outline(24, 842, 636, 88);
     canvas.fill_rect(236, 842, 2, 88, 1);
     canvas.fill_rect(448, 842, 2, 88, 1);
-    const char* description = help_key == HelpKey2 ? tr("BOOT / HOME：所有可交互页面立即全刷。") :
-        help_key == HelpKey1 ? tr("Vol+ / PREV：正文上一页；书库、目录、书签、说明上一屏。") :
-                               tr("Vol- / NEXT：正文下一页；书库、目录、书签、说明下一屏。");
+    const char* description = help_key == HelpKey2
+        ? "AI (top side) & Orange dot (bottom-left): Default Full Refresh. Independently customizable in Controls & Touch."
+        : help_key == HelpKey1
+        ? "Vol+ & Left pill (bottom): Default Previous page while reading; previous screen in lists."
+        : "Vol- & Right pill (bottom): Default Next page while reading; next screen in lists.";
     wrapped(description, 36, 942, 612, 24);
-    title_lines(help_key == HelpKey2 ? tr("休眠准备时忽略 BOOT，不全刷。") : tr("工具、排版和键盘中不翻动正文。"), 36, 1030, 612, 24, false, 2, 3);
+    title_lines("Customize AI, Vol+, Vol-, Orange dot, Left/Right pills & 3x3 touch in Settings > Controls & Touch.", 36, 1030, 612, 22, false, 2, 3);
     footer_bar("", help_page, kHelpPages.size());
 }
 

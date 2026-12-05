@@ -215,6 +215,7 @@ ReaderApp::Impl::Origin ReaderApp::Impl::origin_for(View source) const {
         return import_from_settings ? Origin::Settings : Origin::Library;
     case View::Settings: case View::WifiSettings: case View::PowerSettings: case View::StorageSettings:
     case View::LanguageSettings:
+    case View::ControlsSettings:
     case View::InputSettings: case View::SyncSettings: case View::TextEntry: case View::LockScreens:
     case View::About: case View::Update: case View::LockScreenPreview:
         return Origin::Settings;

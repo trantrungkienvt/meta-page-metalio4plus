@@ -5,12 +5,12 @@ namespace pico_page {
 
 Action map_input(Context context, Input input) {
     if (context == Context::Sleeping) return Action::None;
-    if (input == Input::K2) return Action::ForceRefresh;
+    if (input == Input::K2 || input == Input::TouchOrange) return Action::ForceRefresh;
     if (context == Context::Reading && input == Input::TouchCenter) return Action::OpenTools;
     if (context == Context::Reading || context == Context::Contents || context == Context::Library ||
         context == Context::LibraryRoot || context == Context::Transfer) {
-        if (input == Input::K1 || input == Input::Previous) return Action::PreviousPage;
-        if (input == Input::K3 || input == Input::Next) return Action::NextPage;
+        if (input == Input::K1 || input == Input::TouchLeft || input == Input::Previous) return Action::PreviousPage;
+        if (input == Input::K3 || input == Input::TouchRight || input == Input::Next) return Action::NextPage;
     }
     return Action::None;
 }

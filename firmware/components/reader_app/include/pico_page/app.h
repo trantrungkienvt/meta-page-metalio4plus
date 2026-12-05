@@ -50,6 +50,7 @@ enum class View {
     Dictionary,
     DictionarySettings,
     LanguageSettings,
+    ControlsSettings,
     Statistics
 };
 enum class PageEffect { Off, Ripple, Diagonal, TouchPosition };

@@ -168,7 +168,12 @@ enum Control {
     BookmarkToggle,
     ContentsToc,
     ContentsBookmarks,
-    EntryBase = 128,
+    ControlsSettings, ControlKeyVolUp, ControlKeyAi, ControlKeyVolDown,
+    ControlTouchOrange, ControlTouchLeft, ControlTouchRight, ControlResetDefaults,
+    ControlTouchZone0, ControlTouchZone1, ControlTouchZone2,
+    ControlTouchZone3, ControlTouchZone4, ControlTouchZone5,
+    ControlTouchZone6, ControlTouchZone7, ControlTouchZone8,
+    EntryBase = 256,
     TocBase = 1000,
     TocToggleBase = 10000,
     LinkBase = 20000,
@@ -2994,6 +2999,22 @@ struct ReaderApp::Impl final : DisplayBackend {
     }
     void draw_settings();
     void draw_language_settings();
+    void draw_controls_settings();
+    bool save_controls_settings(const ReaderSettings& values);
+    void execute_reading_action(const std::string& action, PageTurnOrigin origin) {
+        if (action == "library") {
+            control(Library);
+        } else if (action == "tools") {
+            draw_tools();
+            overlay();
+        } else if (action == "refresh") {
+            force_refresh();
+        } else if (action == "prev") {
+            turn(false, origin);
+        } else {
+            turn(true, origin);
+        }
+    }
     bool save_language(const SettingsSnapshot& snapshot, i18n::Language language, bool onboarding_pending = false);
     void draw_about() {
         view = View::About;

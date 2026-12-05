@@ -4,6 +4,7 @@
 #include "pico_page/i18n.h"
 #include "pico_page/statistics_store.h"
 
+#include <array>
 #include <ctime>
 #include <optional>
 #include <functional>
@@ -129,6 +130,17 @@ struct ReaderSettings {
     bool frontlight_enabled = false;  // Global only; dual-channel frontlight switch.
     int frontlight_brightness = 40;  // Global only; 0..100.
     int frontlight_warmth = 50;  // Global only; 0 (cool) .. 100 (warm).
+    std::string key_vol_up = "prev";       // Global only: prev, next, refresh or tools (K1 / Vol+).
+    std::string key_ai = "refresh";        // Global only: refresh, next, prev or tools (K2 / AI top side).
+    std::string key_vol_down = "next";     // Global only: next, prev, refresh or tools (K3 / Vol-).
+    std::string touch_orange = "refresh";  // Global only: bottom-left orange dot capacitive key.
+    std::string touch_left = "prev";       // Global only: bottom-right left pill capacitive key.
+    std::string touch_right = "next";      // Global only: bottom-right right pill capacitive key.
+    std::array<std::string, 9> touch_zones = {
+        "next", "tools", "next",
+        "next", "next",  "next",
+        "next", "next",  "next",
+    };  // Global only; 3x3 reading tap grid (next, prev, refresh or tools).
 };
 
 struct ConfigDiagnostic {

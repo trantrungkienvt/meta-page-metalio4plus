@@ -78,7 +78,7 @@ bool apply(toml_datum_t table, bool book, ReaderSettings& settings, ConfigDiagno
         return false;
     }
     if (!(book ? allowed_fields(table, {"schema_version", "reader", "display"}, "", diagnostic)
-               : allowed_fields(table, {"schema_version", "reader", "display", "library", "power", "frontlight", "network", "dictionary", "onboarding", "system", "statistics"}, "", diagnostic)) ||
+               : allowed_fields(table, {"schema_version", "reader", "display", "library", "power", "frontlight", "controls", "network", "dictionary", "onboarding", "system", "statistics"}, "", diagnostic)) ||
         !allowed_fields(toml_get(table, "reader"), {"font", "font_weight", "original_weight_adjustment", "font_size_px", "line_height", "margin_x_px", "paragraph_gap_lines", "indent_chars", "justify", "fullscreen_reading", "original_epub", "txt_reflow"}, "reader", diagnostic) ||
         !allowed_fields(toml_get(table, "display"), {"refresh_preset", "balanced_full_refresh_pages", "fast_full_refresh_pages"}, "display", diagnostic) ||
         !allowed_fields(toml_get(table, "library"), {"roots", "view", "sort", "folders"}, "library", diagnostic) ||
@@ -88,7 +88,8 @@ bool apply(toml_datum_t table, bool book, ReaderSettings& settings, ConfigDiagno
         !allowed_fields(toml_get(table, "statistics"), {"enabled", "minimum_seconds", "maximum_seconds", "language"}, "statistics", diagnostic) ||
         !allowed_fields(toml_get(table, "network"), {"wifi_enabled"}, "network", diagnostic) ||
         !allowed_fields(toml_get(table, "power"), {"auto_sleep_minutes", "sleep_screen", "sleep_image", "sleep_overlay"}, "power", diagnostic) ||
-     !allowed_fields(toml_get(table, "frontlight"), {"enabled", "brightness", "warmth"}, "frontlight", diagnostic)) return false;
+     !allowed_fields(toml_get(table, "frontlight"), {"enabled", "brightness", "warmth"}, "frontlight", diagnostic) ||
+     !allowed_fields(toml_get(table, "controls"), {"key_vol_up", "key_ai", "key_vol_down", "touch_orange", "touch_left", "touch_right", "touch_zones"}, "controls", diagnostic)) return false;
 
     auto value = toml_seek(table, "system.language");
     diagnostic.field = "system.language";
@@ -293,6 +294,65 @@ bool apply(toml_datum_t table, bool book, ReaderSettings& settings, ConfigDiagno
         if (value.type != TOML_INT64 || value.u.int64 < 0 || value.u.int64 > 100) return false;
         settings.frontlight_warmth = static_cast<int>(value.u.int64);
     }
+    const auto valid_zone_action = [](const std::string& a) {
+        return a == "next" || a == "prev" || a == "refresh" || a == "tools";
+    };
+    value = toml_seek(table, "controls.key_vol_up");
+    if (value.type != TOML_UNKNOWN) {
+        diagnostic.field = "controls.key_vol_up";
+        diagnostic.detail = "expected next, prev, refresh or tools";
+        if (!string_value(value, settings.key_vol_up) || !valid_zone_action(settings.key_vol_up)) return false;
+    }
+    value = toml_seek(table, "controls.key_ai");
+    if (value.type != TOML_UNKNOWN) {
+        diagnostic.field = "controls.key_ai";
+        diagnostic.detail = "expected next, prev, refresh or tools";
+        if (!string_value(value, settings.key_ai) || !valid_zone_action(settings.key_ai)) return false;
+    }
+    value = toml_seek(table, "controls.key_vol_down");
+    if (value.type != TOML_UNKNOWN) {
+        diagnostic.field = "controls.key_vol_down";
+        diagnostic.detail = "expected next, prev, refresh or tools";
+        if (!string_value(value, settings.key_vol_down) || !valid_zone_action(settings.key_vol_down)) return false;
+    }
+    value = toml_seek(table, "controls.touch_orange");
+    if (value.type != TOML_UNKNOWN) {
+        diagnostic.field = "controls.touch_orange";
+        diagnostic.detail = "expected next, prev, refresh, tools or library";
+        if (!string_value(value, settings.touch_orange) ||
+            (!valid_zone_action(settings.touch_orange) && settings.touch_orange != "library")) return false;
+    }
+    value = toml_seek(table, "controls.touch_left");
+    if (value.type != TOML_UNKNOWN) {
+        diagnostic.field = "controls.touch_left";
+        diagnostic.detail = "expected next, prev, refresh or tools";
+        if (!string_value(value, settings.touch_left) || !valid_zone_action(settings.touch_left)) return false;
+    }
+    value = toml_seek(table, "controls.touch_right");
+    if (value.type != TOML_UNKNOWN) {
+        diagnostic.field = "controls.touch_right";
+        diagnostic.detail = "expected next, prev, refresh or tools";
+        if (!string_value(value, settings.touch_right) || !valid_zone_action(settings.touch_right)) return false;
+    }
+    value = toml_seek(table, "controls.touch_zones");
+    if (value.type != TOML_UNKNOWN) {
+        diagnostic.field = "controls.touch_zones";
+        diagnostic.detail = "expected 9 comma-separated actions (next, prev, refresh, tools)";
+        std::string raw;
+        if (!string_value(value, raw)) return false;
+        std::array<std::string, 9> parsed{};
+        std::size_t pos = 0, idx = 0;
+        while (idx < 9) {
+            const auto comma = raw.find(',', pos);
+            const auto token = comma == std::string::npos ? raw.substr(pos) : raw.substr(pos, comma - pos);
+            if (!valid_zone_action(token)) return false;
+            parsed[idx++] = token;
+            if (comma == std::string::npos) break;
+            pos = comma + 1;
+        }
+        if (idx != 9 || raw.find(',', pos) != std::string::npos) return false;
+        settings.touch_zones = std::move(parsed);
+    }
     value = toml_seek(table, "library.view");
     if (value.type != TOML_UNKNOWN) {
         diagnostic.field = "library.view";
@@ -432,6 +492,18 @@ SettingValues setting_values(const ReaderSettings& values, bool global = false) 
         fields.emplace_back("frontlight.enabled", values.frontlight_enabled ? "true" : "false");
         fields.emplace_back("frontlight.brightness", std::to_string(values.frontlight_brightness));
         fields.emplace_back("frontlight.warmth", std::to_string(values.frontlight_warmth));
+        fields.emplace_back("controls.key_vol_up", quoted(values.key_vol_up));
+        fields.emplace_back("controls.key_ai", quoted(values.key_ai));
+        fields.emplace_back("controls.key_vol_down", quoted(values.key_vol_down));
+        fields.emplace_back("controls.touch_orange", quoted(values.touch_orange));
+        fields.emplace_back("controls.touch_left", quoted(values.touch_left));
+        fields.emplace_back("controls.touch_right", quoted(values.touch_right));
+        std::string zones;
+        for (std::size_t i = 0; i < values.touch_zones.size(); ++i) {
+            if (i) zones += ',';
+            zones += values.touch_zones[i];
+        }
+        fields.emplace_back("controls.touch_zones", quoted(zones));
     }
     return fields;
 }

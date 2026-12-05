@@ -4,6 +4,7 @@ on:
   push:
     tags:
       - 'v*'
+      - '[0-9]*.[0-9]*.[0-9]*'
   workflow_dispatch:
     inputs:
       notes:
@@ -119,4 +120,24 @@ jobs:
           else
             git commit -m "Release Meta Page OTA $VERSION"
             git push origin gh-pages
+          fi
+
+      - name: Create GitHub Release (if not already created)
+        if: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/') }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          VERSION=$(python3 -c "import json; print(json.load(open('build/ota-release/manifest.json'))['version'])")
+          MERGED="build/ota-release/meta-page-${VERSION}-metalio_e_ink4_plus-merged.bin"
+          cp build/metalio4plus/meta_page_metalio4plus_merged.bin "$MERGED"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "GitHub Release $TAG already exists, skipping auto-creation."
+          else
+            gh release create "$TAG" \
+              "build/ota-release/meta-page-${VERSION}-metalio_e_ink4_plus.bin" \
+              "$MERGED" \
+              "build/ota-release/manifest.json" \
+              --title "Meta Page ${VERSION}" \
+              --generate-notes
           fi
