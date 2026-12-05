@@ -308,12 +308,12 @@ static void IRAM_ATTR render_thread(void* arg) {
 }
 
 void epd_clear_area(EpdRect area) {
-    epd_clear_area_cycles(area, 3, clear_cycle_time);     //  3 --->   1  20251124 test
+    epd_clear_area_cycles(area, 1, clear_cycle_time);
 }
 
 enum EpdDrawError epd_clear_checked(void) {
     render_context.error = EPD_DRAW_SUCCESS;
-    epd_clear_area_cycles(epd_full_screen(), 3, clear_cycle_time);
+    epd_clear_area_cycles(epd_full_screen(), 1, clear_cycle_time);
     return render_context.error;
 }
 

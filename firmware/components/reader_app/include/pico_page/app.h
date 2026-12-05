@@ -192,6 +192,9 @@ class ReaderApp {
     void set_firmware_version(const std::string& version);
     /** Supplies the platform's flash layout check before initialize(). */
     void set_firmware_layout_supported(bool supported);
+    using FrontlightApply = std::function<void(bool enabled, int brightness, int warmth)>;
+    /** Configures optional dual-channel frontlight hardware control. */
+    void set_frontlight_handler(bool supported, FrontlightApply apply);
     void input(const AppInput &event);
     /** True when a held touch can select reading text, open an image or open a library book's details here. */
     bool can_long_press_at(int x, int y) const;

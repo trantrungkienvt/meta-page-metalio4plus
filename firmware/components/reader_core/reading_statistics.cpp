@@ -6,7 +6,7 @@ namespace pico_page {
 namespace {
 
 constexpr std::uint64_t day_ms = 86400000;
-constexpr std::uint64_t utc_offset_seconds = 8 * 3600;
+constexpr std::uint64_t utc_offset_seconds = 7 * 3600;
 constexpr std::uint64_t max_local_ms = statistics_day_limit * day_ms - 1;
 
 std::optional<std::uint64_t> local_milliseconds(StatisticsClock clock) {

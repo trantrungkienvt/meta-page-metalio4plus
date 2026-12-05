@@ -1,17 +1,17 @@
 ---
-name: release-pico-page
-description: Prepare, package, publish, or verify a Pico Page firmware release for Read Pico. Use for release candidates, release notes, GitHub Release attachments, and checking the resulting website and OTA deployment.
+name: release-meta-page
+description: Prepare, package, publish, or verify a Meta Page firmware release for Read Pico. Use for release candidates, release notes, GitHub Release attachments, and checking the resulting website and OTA deployment.
 ---
 
-# 发布 Pico Page
+# 发布 Meta Page
 
-在 Pico Page 仓库根目录工作。按 `docs/development/versioning.md` 确认当前版本、四个附件和发布范围。按 `docs/development/environment.md` 准备固定的 ESP-IDF、链接脚本补丁和 SBOM 工具。
+在 Meta Page 仓库根目录工作。按 `docs/development/versioning.md` 确认当前版本、四个附件和发布范围。按 `docs/development/environment.md` 准备固定的 ESP-IDF、链接脚本补丁和 SBOM 工具。
 
 ## 准备候选
 
 1. 核对工作区、最近已发布标签和本次变更。更新 `firmware/version.txt`、`docs/releases/<版本>.md` 及 `docs/releases/zh-Hant/`、`docs/releases/en/` 下的同名译文。按 Keep a Changelog 2.0.0 选择有内容的分组，记录读者可感知的变化和必要的迁移步骤。三份说明同时供 GitHub、官网和设备更新清单使用。
 2. 在提交对应的干净 `v<版本>` 标签上运行 `python3 tools/setup_fonts.py` 和 `python3 tools/package_release.py`。使用 `build/release/<版本>/` 里的四个附件。按 `docs/development/versioning.md` 的布局校验命令复核完整发布附件。核对资料包中的源码入口可公开访问，按实际分发组件复核许可与 NOTICE。
-3. 用 `verify-pico-page` 选择本次变更需要的检查。分别记录构建、安装、OTA 与回滚的结果。准备发布说明或本地附件时，到候选交付为止。推送、公开发布、部署和刷写按仓库授权边界执行。
+3. 用 `verify-meta-page` 选择本次变更需要的检查。分别记录构建、安装、OTA 与回滚的结果。准备发布说明或本地附件时，到候选交付为止。推送、公开发布、部署和刷写按仓库授权边界执行。
 
 ## 发布并读回
 

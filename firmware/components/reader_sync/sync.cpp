@@ -59,13 +59,13 @@ bool valid_config(const Config& config) {
 bool load_config(const std::string& card_root, Config& config, std::string& error) {
     config = {};
     std::string bytes;
-    if (store_internal::read_file(card_root, "PicoPage/sync.toml", 8192, bytes) != StoreStatus::Ok) {
-        error = "PicoPage/sync.toml is unavailable or invalid"; return false;
+    if (store_internal::read_file(card_root, "MetaPage/sync.toml", 8192, bytes) != StoreStatus::Ok) {
+        error = "MetaPage/sync.toml is unavailable or invalid"; return false;
     }
     if (bytes.find('\0') != std::string::npos) { error = "Invalid sync configuration"; return false; }
     store_internal::configure_toml();
     auto parsed = toml_parse(bytes.data(), static_cast<int>(bytes.size()));
-    if (!parsed.ok) { toml_free(parsed); error = "Invalid TOML in PicoPage/sync.toml"; return false; }
+    if (!parsed.ok) { toml_free(parsed); error = "Invalid TOML in MetaPage/sync.toml"; return false; }
     Config candidate;
     const auto schema = toml_get(parsed.toptab, "schema_version");
     const auto version = toml_get(parsed.toptab, "dom_version");
@@ -124,7 +124,7 @@ bool build_put_request(const Config& config, const std::string& partial_md5,
     if (!json || !cJSON_AddStringToObject(json.get(), "document", partial_md5.c_str()) ||
         !cJSON_AddStringToObject(json.get(), "progress", xpointer.c_str()) ||
         !cJSON_AddNumberToObject(json.get(), "percentage", progress_fraction) ||
-        !cJSON_AddStringToObject(json.get(), "device", "Pico Page") ||
+        !cJSON_AddStringToObject(json.get(), "device", "Meta Page") ||
         !cJSON_AddStringToObject(json.get(), "device_id", config.device_id.c_str())) {
         request = {}; error = "Cannot allocate sync request"; return false;
     }

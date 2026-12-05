@@ -39,11 +39,9 @@ void ReaderApp::Impl::load_fonts(const ReaderSettings *preview) {
     builtin_body = false;
     const std::string path = root + "/" + resolved;
     if (!body.open(path)) {
-        if (!body.open(root + "/Fonts/LXGWWenKai-Regular.ttf")) {
-            body.open_fallback();
-            builtin_body = true;
-        }
-        font_fallback = true;
+        body.open_fallback();
+        builtin_body = true;
+        font_fallback = resolved != "Fonts/Literata.ttf";
     }
     effective_font = resolved;
     effective_weight = weight;
@@ -281,10 +279,16 @@ void ReaderApp::Impl::draw_typography(bool prepare_images) {
     if (spec.original_epub) {
         margin_card(left, row + pitch);
         toggle_card(right, row + pitch, card_width, FullscreenToggle, tr("全屏阅读"), fullscreen);
-        const int adjustment = draft.original_weight_adjustment;
+        const int adjustment = std::clamp(draft.original_weight_adjustment, -1, 3);
+        const char* orig_weight_label =
+            adjustment < 0 ? tr("稍细") :
+            adjustment == 0 ? tr("按原书") :
+            adjustment == 1 ? tr("稍粗") :
+            adjustment == 2 ? (settings.language == i18n::Language::English ? "Bold" : "更粗") :
+                              (settings.language == i18n::Language::English ? "Heavy" : "特粗");
         stepper_card(left, row + 2 * pitch, tr("字重"),
-                     adjustment < 0 ? tr("稍细") : adjustment > 0 ? tr("稍粗") : tr("按原书"),
-                     OriginalWeightLess, OriginalWeightMore, adjustment > -1, adjustment < 1);
+                     orig_weight_label,
+                     OriginalWeightLess, OriginalWeightMore, adjustment > -1, adjustment < 3);
         text(tr("行距、段距和首行缩进按原书"), 36, top_for_middle(ui, 24, 1098), 24, 612, 3);
     } else {
         stepper_card(left, row + pitch, tr("字重"), weight_name(draft.font_weight), FontWeightLess, FontWeightMore,
@@ -451,21 +455,23 @@ void ReaderApp::Impl::draw_help_demo() {
     const bool full = help_page == 3;
     if (full) {
         hits.clear();
-        hits.push_back({0, 1016, 205, 112, Prev});
-        hits.push_back({205, 1016, 274, 112, FullRefresh});
-        hits.push_back({479, 1016, 205, 112, Next});
+        hits.push_back({0, 1016, 228, 112, Prev});
+        hits.push_back({228, 1016, 228, 112, FullRefresh});
+        hits.push_back({456, 1016, 228, 112, Next});
         help_regions(0, 0, 684, 1216);
-        const std::array<const char*, 3> names{{tr("上一页"), tr("打开工具"), tr("下一页")}};
-        for (int i = 0; i < 3; ++i) {
-            const int x = i == 0 ? 0 : i == 1 ? 205 : 479, w = i == 1 ? 274 : 205;
-            const auto ink = help_zone == HelpPrevious + i ? 15 : 1;
-            center(names[i], x, 370, w, 28, ink, true);
-            center(i == 1 ? tr("K2 全刷") : i == 0 ? tr("K1 上一屏") : tr("K3 下一屏"), x, 1024, w, 22, ink);
-        }
+        const auto tools_ink = help_zone == HelpTools ? 15 : 1;
+        const auto next_ink = (help_zone == HelpNext || help_zone == HelpPrevious) ? 15 : 1;
+        center(tr("打开工具"), 228, 186, 228, 28, tools_ink, true);
+        center(tr("下一页"), 0, 186, 228, 26, next_ink, true);
+        center(tr("下一页"), 456, 186, 228, 26, next_ink, true);
+        center(tr("下一页"), 0, 486, 684, 28, next_ink, true);
+        center(tr("Vol+ 上一屏"), 0, 1024, 228, 22, next_ink);
+        center(tr("BOOT 全刷"), 228, 1024, 228, 22, next_ink);
+        center(tr("Vol- 下一屏"), 456, 1024, 228, 22, next_ink);
         canvas.fill_rect(24, 620, 636, 196, 15); outline(24, 620, 636, 196);
         center(tr("点按示例 · 不改变阅读位置"), 36, 646, 612, 26, 1, true);
-        center(tr("点任一区域，查看对应操作"), 36, 700, 612, 24);
-        center(tr("按 K1 / K3 或左右轻扫离开"), 36, 754, 612, 24);
+        center(tr("点顶部中央打开工具，其余区域翻下一页"), 36, 700, 612, 24);
+        center(tr("按 Vol+ / Vol- 或左右轻扫离开"), 36, 754, 612, 24);
         const char* positions[] = {tr("第 12 / 340 页"), "3.53%", tr("第 2 / 10 章"), tr("第一章 从一页开始"), ""};
         text(positions[help_position], 36, 1154, 24, 476, help_zone == HelpPosition ? 15 : 1);
         const char* devices[] = {"84%", "12:00", ""};
@@ -473,28 +479,32 @@ void ReaderApp::Impl::draw_help_demo() {
         return;
     }
     help_regions(36, 276, 274, 486);
-    const char* labels[] = {tr("左侧：上一页"), tr("中部：打开工具"), tr("右侧：下一页"), tr("页脚左：切换位置"), tr("页脚右：切换状态")};
+    const char* labels[] = {tr("顶部中央：打开工具"), tr("其余正文区：下一页"), tr("左右轻扫：前后翻页"), tr("页脚左：切换位置"), tr("页脚右：切换状态")};
+    const int ids[] = {HelpTools, HelpNext, HelpPrevious, HelpPosition, HelpDevice};
     for (int i = 0; i < 5; ++i) {
-        const int id = HelpPrevious + i, y = 290 + i * 88;
-        if (help_zone == id) canvas.fill_rect(330, y, 330, 72, 1);
-        text(labels[i], 342, y + 22, 24, 306, help_zone == id ? 15 : 1);
+        const int id = ids[i], y = 290 + i * 88;
+        const bool active = help_zone == id;
+        if (active) canvas.fill_rect(330, y, 330, 72, 1);
+        text(labels[i], 342, y + 22, 24, 306, active ? 15 : 1);
         hits.push_back({330, y, 330, 88, id});
     }
     text(tr("点示意图或说明，查看对应区域"), 36, 786, 24, 612, 3);
+    const char* key_labels[] = {"Vol+ (K1)", "BOOT (K2)", "Vol- (K3)"};
     for (int i = 0; i < 3; ++i) {
         const int x = 24 + i * 212;
         const bool selected = help_key == HelpKey1 + i;
         if (selected) canvas.fill_rect(x, 842, 212, 88, 1);
-        center("K" + std::to_string(i + 1), x, 869, 212, 28, selected ? 15 : 1, selected);
+        center(key_labels[i], x, 869, 212, 24, selected ? 15 : 1, selected);
         hits.push_back({x, 842, 212, 88, HelpKey1 + i});
     }
     outline(24, 842, 636, 88);
     canvas.fill_rect(236, 842, 2, 88, 1);
     canvas.fill_rect(448, 842, 2, 88, 1);
-    const char* description = help_key == HelpKey2 ? tr("所有可交互页面：立即全刷。") :
-        help_key == HelpKey1 ? tr("正文：上一页。书库、目录、书签、说明：上一屏。") : tr("正文：下一页。书库、目录、书签、说明：下一屏。");
+    const char* description = help_key == HelpKey2 ? tr("BOOT / HOME：所有可交互页面立即全刷。") :
+        help_key == HelpKey1 ? tr("Vol+ / PREV：正文上一页；书库、目录、书签、说明上一屏。") :
+                               tr("Vol- / NEXT：正文下一页；书库、目录、书签、说明下一屏。");
     wrapped(description, 36, 942, 612, 24);
-    title_lines(help_key == HelpKey2 ? tr("休眠准备时忽略 K2，不全刷。") : tr("工具、排版和键盘中不翻动正文。"), 36, 1030, 612, 24, false, 2, 3);
+    title_lines(help_key == HelpKey2 ? tr("休眠准备时忽略 BOOT，不全刷。") : tr("工具、排版和键盘中不翻动正文。"), 36, 1030, 612, 24, false, 2, 3);
     footer_bar("", help_page, kHelpPages.size());
 }
 
@@ -531,9 +541,9 @@ void ReaderApp::Impl::draw_storage() {
     text(tr("文件位置"), 36, 402, 22, 612, 3);
     value_row(0, tr("书籍与文章"), "", roots.size() == 1 ? roots.front() + "/" : tr("多个目录（见设置文件）"), 438, 70);
     value_row(0, tr("自行添加的字体"), "", "Fonts/", 508, 70);
-    value_row(0, tr("设备设置"), "", "PicoPage/settings.toml", 578, 70);
-    value_row(0, tr("阅读进度"), "", tr("原书旁的 .picopage/"), 648, 70);
-    const std::string notes[] = {notice().empty() ? tr("文章可放扫描目录下的 Articles/；保留 PicoPage/。") : message,
+    value_row(0, tr("设备设置"), "", "MetaPage/settings.toml", 578, 70);
+    value_row(0, tr("阅读进度"), "", tr("原书旁的 .metapage/"), 648, 70);
+    const std::string notes[] = {notice().empty() ? tr("文章可放扫描目录下的 Articles/；保留 MetaPage/。") : message,
         tr("保留书籍、设置和阅读进度。"), tr("清理后首次开书或查词可能较慢。")};
     int notes_height = 0;
     for (const auto& value : notes) notes_height += std::max(38, wrapped(value, 36, 0, 612, 24, false));

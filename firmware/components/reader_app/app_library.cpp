@@ -33,7 +33,7 @@ ReaderApp::Impl::LibraryProblem ReaderApp::Impl::library_problem() const {
     case LibraryScan::Missing:
         if (!folder.empty()) return {tr("文件夹已不存在"), trf("{path} 可能已被移动或删除。", {{"path", path}}), {}, Back, tr("返回上一级")};
         return {tr("找不到书库目录"), trf("设置文件指定的 {path} 不存在。", {{"path", path}}),
-                {tr("在电脑上创建这个文件夹，或修改 PicoPage/settings.toml 中的 library.roots")}, UsbStart, tr("USB 连接电脑")};
+                {tr("在电脑上创建这个文件夹，或修改 MetaPage/settings.toml 中的 library.roots")}, UsbStart, tr("USB 连接电脑")};
     case LibraryScan::NotDirectory:
         return {tr("无法打开书库目录"), trf("{path} 是一个文件，不是文件夹。", {{"path", path.substr(0, path.size() - 1)}}),
                 {tr("在电脑上重命名或移走这个文件")}, UsbStart, tr("USB 连接电脑")};
@@ -167,6 +167,9 @@ bool ReaderApp::Impl::poll_library_scan(bool input_pending) {
     cover_job = std::make_unique<ContentJob>(std::move(request));
     if (!cover_job->start()) {
         const auto failure = cover_job->start_failure();
+#ifdef ESP_PLATFORM
+        ESP_LOGW("app_library", "cover_job start failed: failure=%d", static_cast<int>(failure));
+#endif
         cover_job.reset();
         if (library_listing_refresh == LibraryListingRefresh::ReorderVisible) {
             library_listing_dirty = false;
@@ -188,6 +191,45 @@ ContentJob::CoverSource& ReaderApp::Impl::request_library_item(const std::string
                                     [&](const auto& item) { return item.path == path; });
     if (found != visible_requests.end()) return *found;
     return visible_requests.emplace_back(ContentJob::CoverSource{path, false});
+}
+
+void ReaderApp::Impl::load_metadata(Entry &entry) {
+    if (entry.directory || txt_name(entry.path) || entry.metadata_loaded) return;
+    if (const auto found = book_metadata.find(entry.path); found != book_metadata.end()) {
+        entry.title = found->second.title;
+        entry.author = found->second.author;
+        entry.metadata_loaded = true;
+        return;
+    }
+    if (async_content) {
+        const bool sd_idle = !save_job && !bookmark_job && !foreground_job && !counting_job && !cover_job;
+        if (sd_idle) {
+            struct stat info{};
+            if (safe_existing(root, entry.path, &info) && S_ISREG(info.st_mode)) {
+                std::string title, author;
+                if (read_library_metadata(store, root, entry.path, info, title, author, false)) {
+                    cache_book_metadata(entry.path, title, author);
+                    entry.title = std::move(title);
+                    entry.author = std::move(author);
+                    entry.metadata_loaded = true;
+                    return;
+                }
+            }
+        }
+        if (cover_attempts < kCoverAttempts) request_library_item(entry.path).metadata = true;
+        else entry.metadata_loaded = true;
+        return;
+    }
+    struct stat info{};
+    if (safe_existing(root, entry.path, &info) && S_ISREG(info.st_mode)) {
+        std::string title, author;
+        if (read_library_metadata(store, root, entry.path, info, title, author, true)) {
+            cache_book_metadata(entry.path, title, author);
+            entry.title = std::move(title);
+            entry.author = std::move(author);
+        }
+    }
+    entry.metadata_loaded = true;
 }
 
 void ReaderApp::Impl::describe(Entry &entry) {
@@ -217,9 +259,25 @@ ReaderApp::Impl::Cover ReaderApp::Impl::draw_cover(const Entry &entry, int x, in
     });
     if (async_content) {
         if (found == covers.end()) {
-            if (cover_attempts >= kCoverAttempts) return Cover::None;
-            request_library_item(entry.path).cover = true;
-            return Cover::Undecoded;
+            const bool sd_idle = !save_job && !bookmark_job && !foreground_job && !counting_job && !cover_job;
+            if (sd_idle) {
+                struct stat info{};
+                if (safe_existing(root, entry.path, &info) && S_ISREG(info.st_mode)) {
+                    const auto cached = cover_entry(entry.path, info, kLibraryCoverWidth, kLibraryCoverHeight, true);
+                    std::vector<std::uint8_t> pixels;
+                    if (cached_cover(cached, pixels)) {
+                        if (std::all_of(pixels.begin(), pixels.end(), [](auto byte) { return byte == 0xff; })) pixels = {};
+                        if (covers.size() == kCoverSlots) covers.erase(covers.begin());
+                        covers.push_back({entry.path, info.st_size, info.st_mtime, std::move(pixels)});
+                        found = covers.end() - 1;
+                    }
+                }
+            }
+            if (found == covers.end()) {
+                if (cover_attempts >= kCoverAttempts) return Cover::None;
+                request_library_item(entry.path).cover = true;
+                return Cover::Undecoded;
+            }
         }
     } else {
         struct stat info{};
@@ -318,7 +376,16 @@ void ReaderApp::Impl::draw_library(bool decode, bool keep_cover_attempts) {
         if (cover == Cover::Drawn) outline(47, 183, kContinueCoverWidth + 2, kContinueCoverHeight + 2);
         const int left = cover == Cover::Drawn ? 168 : 48;
         const int width = cover == Cover::Drawn ? 420 : 540;
-        title_lines(font, has_book() ? document.metadata().title : basename(last_book), left, 182, width, 30, true);
+        Entry resume_entry{recent, basename(recent), false};
+        if (has_book() && !document.metadata().title.empty()) {
+            resume_entry.title = document.metadata().title;
+            resume_entry.author = document.metadata().author;
+            resume_entry.metadata_loaded = true;
+        } else {
+            load_metadata(resume_entry);
+        }
+        const auto resume_title = entry_title(resume_entry);
+        title_lines(font, resume_title, left, 182, width, 30, true);
         const auto date = library_listing.recent ? recent_date(library_listing.resume_opened_at) : "";
         if (!date.empty()) position += (position.empty() ? "" : " · ") + date;
         text(position.empty() ? ui : font, position.empty() ? tr("打开后恢复已保存的位置") : position, left, 288, 22, width, 3);
@@ -372,9 +439,43 @@ void ReaderApp::Impl::draw_library(bool decode, bool keep_cover_attempts) {
     constexpr int controls_button_height = 60;
     const int controls_button_top = controls_middle - controls_button_height / 2;
     const auto controls_begin = hits.size();
-    const char* sort_label = library_sort == "recent" ? (library_listing.recent ? tr("最近阅读 ⇅") : tr("书名（回退）")) :
-        library_sort == "name_desc" ? tr("书名 ↓") : tr("书名 ↑");
-    button(LibrarySort, sort_label, 300, controls_button_top, 164, controls_button_height, false, controls_label_size);
+    const bool sort_recent = library_sort == "recent" && library_listing.recent;
+    const bool sort_desc = library_sort == "name_desc";
+    const char* sort_text = sort_recent ? "Recent" : (library_sort == "recent" ? "Title" : "Title");
+    {
+        const int bx = 300, by = controls_button_top, bw = 164, bh = controls_button_height;
+        outline(bx, by, bw, bh, 2);
+        hits.push_back({bx, by, bw, bh, LibrarySort});
+        const int tw = text_width(sort_text, controls_label_size);
+        const int icon_w = sort_recent ? 18 : 12;
+        const int gap = 10;
+        const int sx = bx + (bw - (tw + gap + icon_w)) / 2;
+        const int mid_y = by + bh / 2;
+        text(sort_text, sx, top_for_middle(ui, controls_label_size, mid_y), controls_label_size, tw + 4);
+        const int ix = sx + tw + gap;
+        if (sort_recent) {
+            // Up arrow on left, down arrow on right (⇅)
+            const int x1 = ix + 4, x2 = ix + 13;
+            canvas.line(x1, mid_y - 8, x1, mid_y + 8, 1, 2);
+            canvas.line(x1 - 4, mid_y - 4, x1, mid_y - 8, 1, 2);
+            canvas.line(x1 + 4, mid_y - 4, x1, mid_y - 8, 1, 2);
+            canvas.line(x2, mid_y - 8, x2, mid_y + 8, 1, 2);
+            canvas.line(x2 - 4, mid_y + 4, x2, mid_y + 8, 1, 2);
+            canvas.line(x2 + 4, mid_y + 4, x2, mid_y + 8, 1, 2);
+        } else if (sort_desc) {
+            // Down arrow (↓)
+            const int x1 = ix + 6;
+            canvas.line(x1, mid_y - 8, x1, mid_y + 8, 1, 2);
+            canvas.line(x1 - 5, mid_y + 3, x1, mid_y + 8, 1, 2);
+            canvas.line(x1 + 5, mid_y + 3, x1, mid_y + 8, 1, 2);
+        } else {
+            // Up arrow (↑)
+            const int x1 = ix + 6;
+            canvas.line(x1, mid_y - 8, x1, mid_y + 8, 1, 2);
+            canvas.line(x1 - 5, mid_y - 3, x1, mid_y - 8, 1, 2);
+            canvas.line(x1 + 5, mid_y - 3, x1, mid_y - 8, 1, 2);
+        }
+    }
     button(LibraryList, tr("列表"), 476, controls_button_top, 92, controls_button_height, !library_grid, controls_label_size);
     button(LibraryGrid, tr("卡片"), 568, controls_button_top, 92, controls_button_height, library_grid, controls_label_size);
     for (auto i = controls_begin; i < hits.size(); ++i) {
@@ -385,6 +486,7 @@ void ReaderApp::Impl::draw_library(bool decode, bool keep_cover_attempts) {
     for (std::size_t i = begin; i < end; ++i) {
         auto &entry = library_listing.entries[i];
         describe(entry);
+        load_metadata(entry);
         const auto label = entry_title(entry);
         if (library_grid) {
             const int x = 36 + static_cast<int>((i - begin) % 3) * 214;
@@ -424,9 +526,14 @@ void ReaderApp::Impl::draw_library(bool decode, bool keep_cover_attempts) {
             const int status_width = std::min(text_width(status, status_size), 200);
             const int date_width = std::min(text_width(date, 22), 200);
             const int title_width = content_right - 20 - left - std::max(status_width, date_width);
-            const int single_line_top = top_for_middle(font, 28, row_middle);
-            const int title_top = text_width(font, label, 28) <= title_width ? single_line_top : single_line_top - 18;
-            title_lines(font, label, left, title_top, title_width, 28);
+            if (!entry.directory && !entry.author.empty()) {
+                text(font, label, left, top_for_middle(font, 26, row_middle - 17), 26, title_width, 1);
+                text(font, entry.author, left, top_for_middle(font, 21, row_middle + 19), 21, title_width, 3);
+            } else {
+                const int single_line_top = top_for_middle(font, 28, row_middle);
+                const int title_top = text_width(font, label, 28) <= title_width ? single_line_top : single_line_top - 18;
+                title_lines(font, label, left, title_top, title_width, 28);
+            }
             if (!date.empty()) {
                 text(date, content_right - date_width, top_for_middle(ui, 22, row_middle - 18), 22, date_width, 3);
             }

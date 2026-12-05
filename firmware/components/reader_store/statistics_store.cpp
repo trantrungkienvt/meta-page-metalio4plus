@@ -9,7 +9,7 @@
 namespace pico_page {
 namespace {
 
-constexpr char directory[] = "PicoPage/data/statistics/";
+constexpr char directory[] = "MetaPage/data/statistics/";
 constexpr unsigned days_per_segment = 256;
 constexpr unsigned segment_count = statistics_day_limit / days_per_segment;
 static_assert(segment_count <= 256 && segment_count * days_per_segment == statistics_day_limit);
@@ -179,7 +179,7 @@ std::string book_directory(std::uint64_t id) {
     return std::string(directory) + "books/" + std::to_string(static_cast<std::uint32_t>(id)) + "/";
 }
 
-std::string marker(const std::string& book) { return book + ".picopage/statistics-id"; }
+std::string marker(const std::string& book) { return book + ".metapage/statistics-id"; }
 
 struct Segment {
     unsigned index = 0, slot = 0;

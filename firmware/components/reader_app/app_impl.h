@@ -42,7 +42,7 @@ inline constexpr int footer_top = 1128, toolbar_top = 1080;
 inline constexpr int fullscreen_margin_y_px = 24;
 inline constexpr int fullscreen_notice_top = 1216 - fullscreen_margin_y_px + 2;
 inline constexpr std::size_t kSleepWaitFooterBytes = 342U * (1216U - footer_top);
-inline constexpr char kProjectHome[] = "picopage.wulu.zone";
+inline constexpr char kProjectHome[] = "trantrungkienvt.github.io/meta-page-metalio4plus";
 inline constexpr int viewer_left = 24, viewer_top = 104, viewer_width = 636, viewer_height = 1088;
 inline constexpr int viewer_toolbar_height = 96, viewer_action_left = 456;
 inline constexpr int viewer_contrast_levels = 3;
@@ -188,6 +188,9 @@ enum Control {
     FontEntryBase = 54000, FontAccept = 54300, FontCancel,
     DictionaryOpen = 55000, DictionaryScan, DictionaryClose, DictionaryExpand, DictionaryRetry,
     DictionarySources, DictionaryNextEntry, DictionaryStart = 55008, DictionaryEnd, DictionaryManage,
+    FrontlightToggle = 56000, FrontlightBrightDown, FrontlightBrightUp,
+    FrontlightWarmDown, FrontlightWarmUp,
+    FrontlightCoolPreset, FrontlightNeutralPreset, FrontlightWarmPreset,
     DictionaryPreviousSource, DictionaryNextSource,
     DictionaryStartPrevious, DictionaryStartNext, DictionaryEndPrevious, DictionaryEndNext,
     DictionaryToggleBase = 56000, DictionaryUpBase = 56100, DictionaryDownBase = 56200, DictionarySourceBase = 56400,
@@ -257,8 +260,46 @@ struct ReaderApp::Impl final : DisplayBackend {
     std::string root, writer, book_path, folder, message, last_book;
     FileStore store;
     bool controlled_storage = false;
-    struct VerifiedFile { off_t size; time_t modified; ino_t inode; DocumentMetadata identity; };
+    struct VerifiedFile {
+        off_t size;
+        time_t modified;
+        ino_t inode;
+        DocumentMetadata identity;
+        EpubDocument::VerifiedIndex book_index;
+        std::uint64_t touched = 0;
+    };
+    static constexpr std::size_t kIdentityCacheSlots = 32;
+#ifdef CONFIG_IDF_TARGET_ESP32S31
+    static constexpr std::size_t kBookIndexCacheSlots = 8;
+#else
+    static constexpr std::size_t kBookIndexCacheSlots = 4;
+#endif
+    static constexpr std::size_t kBookIndexMaxEntries = 1024;
+    std::uint64_t identity_touch = 0;
     std::map<std::string, VerifiedFile> identities;
+    void cache_verified_file(const std::string& path, off_t size, time_t modified, ino_t inode,
+                             const EpubDocument& loaded) {
+        auto index = loaded.spine().size() + loaded.toc().size() <= kBookIndexMaxEntries
+            ? loaded.verified_epub_index() : EpubDocument::VerifiedIndex{};
+        if (identities.size() >= kIdentityCacheSlots && !identities.count(path)) {
+            auto oldest = std::min_element(identities.begin(), identities.end(),
+                [](const auto& a, const auto& b) { return a.second.touched < b.second.touched; });
+            if (oldest != identities.end()) identities.erase(oldest);
+        }
+        identities[path] = {size, modified, inode, loaded.metadata(), std::move(index), ++identity_touch};
+        std::size_t retained_indexes = 0;
+        for (const auto& item : identities) if (item.second.book_index) ++retained_indexes;
+        while (retained_indexes > kBookIndexCacheSlots) {
+            auto oldest = identities.end();
+            for (auto it = identities.begin(); it != identities.end(); ++it) {
+                if (!it->second.book_index) continue;
+                if (oldest == identities.end() || it->second.touched < oldest->second.touched) oldest = it;
+            }
+            if (oldest == identities.end()) break;
+            oldest->second.book_index.reset();
+            --retained_indexes;
+        }
+    }
     bool open_document(const std::string& path, std::string& error) {
         struct stat before{}, after{};
         const auto full = root + "/" + path;
@@ -267,14 +308,14 @@ struct ReaderApp::Impl final : DisplayBackend {
         const bool reuse = controlled_storage && stat_ok && found != identities.end() &&
             found->second.size == before.st_size && found->second.modified == before.st_mtime &&
             found->second.inode == before.st_ino;
-        const bool opened = reuse ? document.open_verified(full, found->second.identity, error, {},
-            path == book_path ? verified_reader_index() : EpubDocument::VerifiedIndex{}) :
+        auto cached_index = reuse && found->second.book_index ? found->second.book_index :
+            (path == book_path ? verified_reader_index() : EpubDocument::VerifiedIndex{});
+        const bool opened = reuse ? document.open_verified(full, found->second.identity, error, {}, std::move(cached_index)) :
             document.open(full, error, {}, path == book_path ? document.book_index() : EpubDocument::VerifiedIndex{});
         if (!opened) { identities.erase(path); return false; }
         if (controlled_storage && stat_ok && stat(full.c_str(), &after) == 0 &&
             before.st_size == after.st_size && before.st_mtime == after.st_mtime && before.st_ino == after.st_ino) {
-            if (identities.size() >= 8 && found == identities.end()) identities.erase(identities.begin());
-            identities[path] = {after.st_size, after.st_mtime, after.st_ino, document.metadata()};
+            cache_verified_file(path, after.st_size, after.st_mtime, after.st_ino, document);
         }
         return true;
     }
@@ -563,7 +604,11 @@ struct ReaderApp::Impl final : DisplayBackend {
         time_t modified;
         std::vector<std::uint8_t> pixels;
     };
-    static constexpr std::size_t kCoverSlots = 8;
+#ifdef CONFIG_IDF_TARGET_ESP32S31
+    static constexpr std::size_t kCoverSlots = 96;
+#else
+    static constexpr std::size_t kCoverSlots = 64;
+#endif
     std::vector<CoverThumbnail> covers;
     std::unique_ptr<ContentJob> cover_job;
     std::optional<ContentJob::Request> pending_covers;
@@ -577,9 +622,16 @@ struct ReaderApp::Impl final : DisplayBackend {
             entry.status.clear();
         }
     }
+    struct CachedBookMeta { std::string title, author; };
+    std::map<std::string, CachedBookMeta> book_metadata;
+    void cache_book_metadata(const std::string& path, const std::string& title, const std::string& author) {
+        if (book_metadata.size() >= 128 && !book_metadata.count(path)) book_metadata.erase(book_metadata.begin());
+        book_metadata[path] = {title, author};
+    }
     void invalidate_library_metadata() {
         cancel_covers();
         covers.clear();
+        book_metadata.clear();
         library_resume_position.reset();
     }
     std::uint64_t cover_generation = 0;
@@ -832,8 +884,7 @@ struct ReaderApp::Impl final : DisplayBackend {
     std::shared_ptr<FileDigest> font_scan;
     bool font_scan_turn = true, pages_cache_disabled = false;
     std::string body_font_path() const {
-        return builtin_body ? "" : root + "/" +
-            (font_fallback ? "Fonts/LXGWWenKai-Regular.ttf" : effective_font);
+        return builtin_body ? "" : root + "/" + effective_font;
     }
     Chapter counting_chapter;
     bool async_content = false;
@@ -969,6 +1020,7 @@ struct ReaderApp::Impl final : DisplayBackend {
         loading_origin = origin_for(view);
         const bool panel = view == View::Tools || view == View::Contents || view == View::Typography ||
                            view == View::Refresh || view == View::Sync || view == View::Confirmation;
+        const bool footer_only = !panel && view != View::Error;
         if (panel && body_canvas) canvas = *body_canvas;
         else if (panel || view == View::Error) canvas.fill_rect(0, 104, 684, 1112, 15);
         const int top = view == View::StorageSettings ? 1080 :
@@ -981,7 +1033,10 @@ struct ReaderApp::Impl final : DisplayBackend {
         text(status, 36, 1156, 24, 400, 3);
         button(Dismiss, tr("取消"), 488, 1140, 160, 64, false, 24);
         loading_cancel = hits.back();
-        overlay();
+        if (footer_only)
+            display.present({{"ui", 0, 0, ++ui_sequence}, {}, FramePurpose::Overlay, RefreshIntent::Content,
+                             RefreshRegion{0, top, 684, 1216 - top}});
+        else overlay();
     }
     void close_image_viewer() {
         viewer_original.reset();
@@ -1059,7 +1114,10 @@ struct ReaderApp::Impl final : DisplayBackend {
         if (controlled_storage && found != identities.end() && stat(request.path.c_str(), &info) == 0 &&
             found->second.size == info.st_size && found->second.modified == info.st_mtime && found->second.inode == info.st_ino) {
             request.identity = found->second.identity;
-            if (kind == ContentJob::Kind::Open && path == book_path) request.book_index = verified_reader_index();
+            if (kind == ContentJob::Kind::Open) {
+                if (found->second.book_index) request.book_index = found->second.book_index;
+                else if (path == book_path) request.book_index = verified_reader_index();
+            }
         } else if (kind == ContentJob::Kind::Open && path == book_path) {
             request.book_index = document.book_index();
         }
@@ -1071,7 +1129,11 @@ struct ReaderApp::Impl final : DisplayBackend {
         }
         pending_content = std::move(request);
         clear_prefetch(); covers.clear();
-        loading(tr("正在准备书籍…"));
+        if (kind == ContentJob::Kind::Open && view == View::Library) {
+            loading_origin = Origin::Library;
+            content_loading = true; view = View::Loading; hits.clear(); loading_cancel = {};
+            chapter_feedback_after = std::chrono::steady_clock::now() + std::chrono::milliseconds(350);
+        } else loading(tr("正在准备书籍…"));
         if (kind == ContentJob::Kind::Open) { clear_body_cache(); release_author_fonts(); release(chapter); page = {}; }
         return true;
     }
@@ -1635,6 +1697,8 @@ struct ReaderApp::Impl final : DisplayBackend {
             closedir(dir);
             std::sort(fonts.begin(), fonts.end());
         }
+        if (std::find(fonts.begin(), fonts.end(), "Fonts/Literata.ttf") == fonts.end())
+            fonts.insert(fonts.begin(), "Fonts/Literata.ttf");
         if (std::find(fonts.begin(), fonts.end(), settings.font) == fonts.end())
             fonts.push_back(settings.font);
     }
@@ -1645,6 +1709,7 @@ struct ReaderApp::Impl final : DisplayBackend {
         if (!ui.open_fallback()) return false;
         const auto configuration = store.load_settings();
         settings = configuration.settings;
+        apply_frontlight();
         if (!configuration.diagnostics.empty()) settings.statistics.enabled = false;
         adopt_statistics_options(settings.statistics);
         library_grid = settings.library_view == "grid";
@@ -1689,18 +1754,20 @@ struct ReaderApp::Impl final : DisplayBackend {
     std::string recent_date(std::int64_t utc) const {
         const auto now = static_cast<std::int64_t>(std::time(nullptr));
         if (now < provision::clock_floor || utc < provision::clock_floor || utc > now) return "";
-        const auto days = (now + 8 * 3600) / 86400 - (utc + 8 * 3600) / 86400;
+        const auto days = (now + 7 * 3600) / 86400 - (utc + 7 * 3600) / 86400;
         if (days == 0) return tr("今天");
         if (days == 1) return tr("昨天");
         if (days < 30) return trf("{count} 天前", {{"count", std::to_string(days)}});
-        const auto shifted = static_cast<std::time_t>(utc + 8 * 3600);
+        const auto shifted = static_cast<std::time_t>(utc + 7 * 3600);
         std::tm date{};
         if (!gmtime_r(&shifted, &date)) return "";
         char value[12]; std::strftime(value, sizeof(value), "%m-%d", &date); return value;
     }
     static std::string entry_title(const Entry &entry) {
+        if (!entry.directory && !entry.title.empty()) return entry.title;
         return entry.directory ? entry.name : entry.name.substr(0, entry.name.size() - (txt_name(entry.name) ? 4 : 5));
     }
+    void load_metadata(Entry &entry);
     struct PendingPosition {
         std::string name, bytes, book_id;
         Anchor anchor;
@@ -1803,8 +1870,7 @@ struct ReaderApp::Impl final : DisplayBackend {
         settings_row(WifiUpload, tr("Wi-Fi 传书"), tr("经设备热点，手机扫码上传，不需要路由器"), 420, 1);
         settings_row(0, tr("直接放入 TF 卡"), direct_copy_hint(), 552, 1);
         button(Help, tr("查看使用说明"), 24, 684 + kSectionGap, 636, 96, false, 30);
-        wrapped(std::string(tr("内置字体只含 3,500 个常用字，生僻字会显示为方框。官网 ")) + kProjectHome +
-                tr(" 可下载完整的文楷字体，放入 TF 卡 Fonts/，重启后在「排版」中选择。"), 36, 684 + kSectionGap + 96 + 40, 612, 22, true, 3);
+        wrapped("Built-in Literata (OFL 1.1) supports English and Vietnamese out of the box. You can also place extra TTF or OTF fonts in Fonts/ on the microSD card and select them in Layout.", 36, 684 + kSectionGap + 96 + 40, 612, 22, true, 3);
     }
     void draw_library(bool decode = false, bool keep_cover_attempts = false);
     bool open(std::string path);
@@ -2043,7 +2109,11 @@ struct ReaderApp::Impl final : DisplayBackend {
         if (!write_page_cache(store, pages_name, pages_header, chapter_pages, counted)) pages_cache_disabled = true;
         pages_dirty = false;
     }
+#ifdef CONFIG_IDF_TARGET_ESP32S31
+    static constexpr std::size_t cache_target = 8U * 1024 * 1024;
+#else
     static constexpr std::size_t cache_target = 4U * 1024 * 1024;
+#endif
     std::uint64_t cache_evictions = 0;
     CacheUsage cache_usage(std::size_t page_index_size) const {
         CacheUsage usage;
@@ -2210,6 +2280,7 @@ struct ReaderApp::Impl final : DisplayBackend {
     static constexpr const char* kToolbarLabels[] = {"目录", "排版", "同步", "刷新模式", "全刷"};
     void draw_toolbar();
     void draw_tools();
+    void draw_frontlight_bar();
     std::size_t current_toc() const {
         const auto &toc = document.toc();
         std::size_t current = toc.size();
@@ -2315,7 +2386,8 @@ struct ReaderApp::Impl final : DisplayBackend {
         return values.font_size_px >= 34 && (weight_font(light) != values.font || values.font.find("-Light.") != std::string::npos);
     }
     std::string font_name(const std::string &font) const {
-        return font.find("WenKai") != std::string::npos     ? tr("文楷")
+        return font == "Fonts/Literata.ttf"                 ? "Literata"
+               : font.find("WenKai") != std::string::npos   ? tr("文楷")
                : font.find("NotoSans") != std::string::npos ? tr("思源黑体")
                                                             : basename(font);
     }
@@ -2346,11 +2418,8 @@ struct ReaderApp::Impl final : DisplayBackend {
     }
 
     int draw_language_choices() {
-        const i18n::Language languages[] = {i18n::Language::SimplifiedChinese, i18n::Language::TraditionalChinese, i18n::Language::English};
-        const int actions[] = {LanguageSimplified, LanguageTraditional, LanguageEnglish};
-        for (int index = 0; index < 3; ++index)
-            choice(actions[index], i18n::language_name(languages[index]), "", 160 + index * 136, settings.language == languages[index]);
-        return 576 + wrapped(tr("只更改界面语言，书籍正文、书名和文件名保持原文。"), 36, 576, 612, 24);
+        choice(LanguageEnglish, i18n::language_name(i18n::Language::English), "", 160, true);
+        return 312 + wrapped(tr("只更改界面语言，书籍正文、书名和文件名保持原文。"), 36, 312, 612, 24);
     }
     void choice_mark(int cx, int cy, bool selected, std::uint8_t gray = 1) {
         for (int row = -18; row <= 18; ++row)
@@ -2555,7 +2624,7 @@ struct ReaderApp::Impl final : DisplayBackend {
         std::optional<provision::SavedWifi> pinned;
         std::string detail;
         if (!provision::load_networks(root, saved, detail) || !provision::load_selected_network(root, pinned, detail))
-            problem = tr("网络配置无效，请检查 PicoPage/network.toml。");
+            problem = tr("网络配置无效，请检查 MetaPage/network.toml。");
         else if (saved.empty()) problem = tr("还没有保存 Wi-Fi 网络，请先在 Wi-Fi 设置中添加。");
         else if (pinned && !automatic) targets.networks.push_back(*pinned);
         else {
@@ -2707,6 +2776,23 @@ struct ReaderApp::Impl final : DisplayBackend {
     std::uint64_t update_sequence = 0, update_request_id = 0, update_worker_id = 0;
     bool update_cancelling = false, update_ready = false, update_rolled_back = false, battery_charging = false;
     bool update_layout_supported = true;
+    bool frontlight_supported = false;
+    ReaderApp::FrontlightApply frontlight_apply;
+    void apply_frontlight() const {
+        if (frontlight_supported && frontlight_apply) {
+            frontlight_apply(settings.frontlight_enabled, settings.frontlight_brightness, settings.frontlight_warmth);
+        }
+    }
+    void save_frontlight() {
+        if (!card_available) return;
+        const auto snapshot = store.settings_snapshot();
+        auto values = snapshot.config.settings;
+        values.frontlight_enabled = settings.frontlight_enabled;
+        values.frontlight_brightness = settings.frontlight_brightness;
+        values.frontlight_warmth = settings.frontlight_warmth;
+        std::string detail;
+        store.apply_settings(snapshot, values, false, detail);
+    }
     bool update_fresh = false;
     bool update_confirming = false;
     UpdateFailure update_failure = UpdateFailure::None;
@@ -2780,7 +2866,7 @@ struct ReaderApp::Impl final : DisplayBackend {
     }
     std::string update_checked() const {
         const auto day = recent_date(update_state.checked_at);
-        const auto shifted = static_cast<std::time_t>(update_state.checked_at + 8 * 3600);
+        const auto shifted = static_cast<std::time_t>(update_state.checked_at + 7 * 3600);
         std::tm time{};
         if (day.empty() || !gmtime_r(&shifted, &time)) return tr("上次检查时间未知");
         char value[8];
@@ -2912,12 +2998,12 @@ struct ReaderApp::Impl final : DisplayBackend {
     void draw_about() {
         view = View::About;
         hits.clear(); canvas.clear(); header(tr("关于"), Back, tr("设置"));
-        text("Pico Page", 36, 144, 44, 612, 1, true);
-        text(tr("Read Pico 墨水屏阅读固件"), 36, 206, 22, 612, 3);
+        text("Meta Page", 36, 144, 44, 612, 1, true);
+        text("Reading firmware for Metalio 4 Plus", 36, 206, 22, 612, 3);
         canvas.line(24, 256, 660, 256, 1, 2);
         value_row(0, tr("版本"), "", firmware_version(), 256, 70);
         value_row(0, tr("硬件"), "", hardware_name(), 326, 70);
-        value_row(0, tr("作者"), "", "wulu", 396, 70);
+        value_row(0, tr("作者"), "", "kientran", 396, 70);
         value_row(0, tr("项目主页"), "", kProjectHome, 466, 70);
         graphics::draw_qr(canvas, std::string("https://") + kProjectHome, 36, 572, 224);
         text(tr("扫码打开项目主页"), 284, 594, 28, 364, 1, true);
@@ -2930,12 +3016,21 @@ struct ReaderApp::Impl final : DisplayBackend {
         footer_bar(notice());
     }
     void help_regions(int x, int y, int width, int height) {
-        const int left = width * 205 / 684, right = width * 479 / 684, foot = height * footer_top / 1216;
+        const int col1 = width * 228 / 684, col2 = width * 456 / 684;
+        const int menu_h = height * 405 / 1216, foot = height * footer_top / 1216;
         const int device = width * reading_footer::device_left / 684;
-        const std::array<Hit, 5> zones{{{x, y, left, foot, HelpPrevious},
-            {x + left, y, right - left, foot, HelpTools}, {x + right, y, width - right, foot, HelpNext},
-            {x, y + foot, device, height - foot, HelpPosition}, {x + device, y + foot, width - device, height - foot, HelpDevice}}};
-        draw_turn_regions(x, y, width, foot, help_zone, 9);
+        const bool next_selected = help_zone == HelpNext || help_zone == HelpPrevious;
+        canvas.fill_rect(x, y, width, foot, next_selected ? 1 : 15);
+        canvas.fill_rect(x + col1, y, col2 - col1, menu_h, help_zone == HelpTools ? 1 : 15);
+        canvas.line(x + col1, y, x + col1, y + menu_h, 9, 2);
+        canvas.line(x + col2, y, x + col2, y + menu_h, 9, 2);
+        canvas.line(x + col1, y + menu_h, x + col2, y + menu_h, 9, 2);
+        const std::array<Hit, 6> zones{{{x + col1, y, col2 - col1, menu_h, HelpTools},
+            {x, y, col1, menu_h, HelpNext},
+            {x + col2, y, width - col2, menu_h, HelpNext},
+            {x, y + menu_h, width, foot - menu_h, HelpNext},
+            {x, y + foot, device, height - foot, HelpPosition},
+            {x + device, y + foot, width - device, height - foot, HelpDevice}}};
         for (const auto& zone : zones) {
             const bool hidden = help_page == 3 && ((zone.id == HelpPosition && help_position == 4) ||
                 (zone.id == HelpDevice && help_device == 2));
@@ -2954,7 +3049,7 @@ struct ReaderApp::Impl final : DisplayBackend {
         const auto& page = kHelpPages[help_page];
         if (help_page == 3) { draw_help_demo(); return; }
         text(tr(page.title), 36, 144, 34, 612, 1, true);
-        text("Pico Page · " + firmware_version(), 36, 204, 22, 612, 3);
+        text("Meta Page · " + firmware_version(), 36, 204, 22, 612, 3);
         if (help_page == 2) { draw_help_demo(); return; }
         int body_height = 0;
         for (const auto& section : page.sections) body_height += wrapped(tr(section.body), 36, 0, 612, 26, false);
@@ -3099,7 +3194,7 @@ struct ReaderApp::Impl final : DisplayBackend {
     }
     const char *hardware_name() const {
 #ifdef ESP_PLATFORM
-        return "Read Pico";
+        return "Metalio 4 Plus";
 #else
         return tr("桌面预览");
 #endif

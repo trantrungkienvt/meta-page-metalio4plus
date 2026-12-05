@@ -11,7 +11,7 @@ def main():
     card = ROOT / '.local/card'
     (card / 'Books').mkdir(parents=True, exist_ok=True)
     (card / 'Fonts').mkdir(exist_ok=True)
-    (card / 'PicoPage').mkdir(exist_ok=True)
+    (card / 'MetaPage').mkdir(exist_ok=True)
     path = card / 'Books/Pico Page 演示.epub'
     if not path.exists():
         paragraphs = [
@@ -28,7 +28,7 @@ def main():
                 + '</body></html>'
             )
         write_fixture(path, entries)
-    settings = card / 'PicoPage/settings.toml'
+    settings = card / 'MetaPage/settings.toml'
     if not settings.exists():
         settings.write_text(
             'schema_version = 1\n[reader]\nfont = "Fonts/LXGWWenKai-Regular.ttf"\n'

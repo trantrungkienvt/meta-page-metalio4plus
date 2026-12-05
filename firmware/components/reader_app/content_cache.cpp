@@ -26,6 +26,12 @@ bool room(std::size_t bytes) {
 #endif
     return admitted;
 }
+constexpr bool kLittleEndian =
+#if defined(_WIN32) || (defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__)
+    true;
+#else
+    false;
+#endif
 struct Writer {
     std::string bytes;
     std::size_t size = 0;
@@ -33,8 +39,24 @@ struct Writer {
     void word(std::uint32_t n) {
         if (!okay || size > limit - 4) { okay = false; return; }
         size += 4;
-        if (!measuring)
-            for (unsigned i = 0; i < 4; ++i) bytes.push_back(static_cast<char>(n >> (8 * i)));
+        if (!measuring) {
+            if constexpr (kLittleEndian) bytes.append(reinterpret_cast<const char*>(&n), 4);
+            else for (unsigned i = 0; i < 4; ++i) bytes.push_back(static_cast<char>(n >> (8 * i)));
+        }
+    }
+    template<class Word>
+    void words(const Word* data, std::size_t count) {
+        static_assert(sizeof(Word) == 4);
+        if (!okay || count > (limit - size) / 4) { okay = false; return; }
+        const std::size_t byte_count = count * 4;
+        size += byte_count;
+        if (!measuring && byte_count) {
+            if constexpr (kLittleEndian) bytes.append(reinterpret_cast<const char*>(data), byte_count);
+            else for (std::size_t j = 0; j < count; ++j) {
+                const auto n = static_cast<std::uint32_t>(data[j]);
+                for (unsigned i = 0; i < 4; ++i) bytes.push_back(static_cast<char>(n >> (8 * i)));
+            }
+        }
     }
     void str(const std::string& s) {
         if (!okay || s.size() > limit - size || limit - size - s.size() < 4) { okay = false; return; }
@@ -56,7 +78,12 @@ struct Reader {
     std::uint32_t word() {
         if (bytes.size() - at < 4) { okay = false; return 0; }
         std::uint32_t n = 0;
-        for (unsigned i = 0; i < 4; ++i) n |= std::uint32_t(static_cast<unsigned char>(bytes[at++])) << (8 * i);
+        if constexpr (kLittleEndian) {
+            std::memcpy(&n, bytes.data() + at, 4);
+            at += 4;
+        } else {
+            for (unsigned i = 0; i < 4; ++i) n |= std::uint32_t(static_cast<unsigned char>(bytes[at++])) << (8 * i);
+        }
         return n;
     }
     std::uint32_t count(std::size_t max) {
@@ -159,9 +186,11 @@ void encode(Writer& w, const EpubDocument& doc, const Chapter& c, bool original,
     if (original) encode_author(w, c, stop);
     else w.word(c.starts_in_paragraph);
     w.word(static_cast<std::uint32_t>(c.text.size()));
-    for (auto cp : c.text) { if (stop && stop()) return; w.word(cp); }
+    w.words(c.text.data(), c.text.size());
+    if (stop && stop()) return;
     w.word(static_cast<std::uint32_t>(c.txt_soft_breaks.size()));
-    for (auto offset : c.txt_soft_breaks) { if (stop && stop()) return; w.word(offset); }
+    w.words(c.txt_soft_breaks.data(), c.txt_soft_breaks.size());
+    if (stop && stop()) return;
     w.word(static_cast<std::uint32_t>(c.blocks.size()));
     for (const auto& b : c.blocks) {
         if (stop && stop()) return;
@@ -220,24 +249,34 @@ bool decode(std::string_view bytes, const std::string& book_id, const std::strin
         if (!decode_author(r, v, stop)) return false;
     } else v.starts_in_paragraph = r.flag();
     auto n = r.count(2U * kChapterPartScalars + 1);
-    if (!r.okay || !room(n * sizeof(char32_t))) return false;
-    v.text.reserve(n);
+    if (!r.okay || r.bytes.size() - r.at < std::size_t(n) * 4 || !room(n * sizeof(char32_t))) return false;
+    v.text.resize(n);
+    if constexpr (kLittleEndian) {
+        if (n) std::memcpy(v.text.data(), r.bytes.data() + r.at, std::size_t(n) * 4);
+        r.at += std::size_t(n) * 4;
+    } else {
+        for (std::uint32_t j = 0; j < n; ++j) v.text[j] = r.word();
+    }
     for (std::uint32_t j = 0; j < n; ++j) {
-        if (j % 256 == 0 && stop && stop()) return false;
-        const auto cp = r.word();
+        if (j % 4096 == 0 && stop && stop()) return false;
+        const auto cp = v.text[j];
         if (cp > 0x10ffff || (cp >= 0xd800 && cp <= 0xdfff)) return false;
-        v.text.push_back(cp);
     }
     n = r.count(!original && resource == "text" ? v.text.size() / kTxtReflowMinLineScalars : 0);
-    if (!r.okay || !room(n * sizeof(std::uint32_t))) return false;
-    v.txt_soft_breaks.reserve(n);
+    if (!r.okay || r.bytes.size() - r.at < std::size_t(n) * 4 || !room(n * sizeof(std::uint32_t))) return false;
+    v.txt_soft_breaks.resize(n);
+    if constexpr (kLittleEndian) {
+        if (n) std::memcpy(v.txt_soft_breaks.data(), r.bytes.data() + r.at, std::size_t(n) * 4);
+        r.at += std::size_t(n) * 4;
+    } else {
+        for (std::uint32_t j = 0; j < n; ++j) v.txt_soft_breaks[j] = r.word();
+    }
     for (std::uint32_t j = 0; j < n; ++j) {
-        if (j % 64 == 0 && stop && stop()) return false;
-        const auto offset = r.word();
-        if (!r.okay || offset >= v.text.size() || (!v.txt_soft_breaks.empty() && offset <= v.txt_soft_breaks.back())) return false;
+        if (j % 256 == 0 && stop && stop()) return false;
+        const auto offset = v.txt_soft_breaks[j];
+        if (offset >= v.text.size() || (j && offset <= v.txt_soft_breaks[j - 1])) return false;
         const auto scalar = v.text[offset];
         if (scalar != U'\r' && (scalar != U'\n' || (offset && v.text[offset - 1] == U'\r'))) return false;
-        v.txt_soft_breaks.push_back(offset);
     }
     n = r.count(8192);
     if (!r.okay || !room(n * sizeof(TextBlock))) return false;

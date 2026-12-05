@@ -28,7 +28,7 @@ void ReaderApp::Impl::draw_import() {
         entry_row(WifiUpload, tr("经设备热点传书"), tr("不需要路由器，手机暂时无法访问互联网"), "", y + 316, 120);
     } else {
         const int height = readable ? 104 : 120;
-        entry_row(WifiSettings, tr("Wi-Fi 设置"), readable ? "" : tr("PicoPage/network.toml 无效"),
+        entry_row(WifiSettings, tr("Wi-Fi 设置"), readable ? "" : tr("MetaPage/network.toml 无效"),
                   readable ? tr("未添加网络") : "", y, height);
         entry_row(WifiUpload, tr("Wi-Fi 传书"), tr("经设备热点，不需要路由器"), "", y + height, 120);
         wrapped(tr("添加 Wi-Fi 后，也可以经已保存的网络传书，手机传书时仍能上网。"), 36, y + height + 140, 612, 24, true, 3);

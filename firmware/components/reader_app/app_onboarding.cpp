@@ -1,5 +1,4 @@
 #include "app_impl.h"
-#include "onboarding_font.h"
 
 namespace pico_page {
 
@@ -18,7 +17,8 @@ constexpr const char* kToolPurposes[] = {
 void ReaderApp::Impl::start_onboarding(bool from_help) {
     onboarding_from_help = from_help;
     message.clear();
-    onboarding_step = OnboardingStep::Language;
+    settings.language = i18n::Language::English;
+    onboarding_step = OnboardingStep::Welcome;
     ui.open_fallback();
     draw_onboarding();
 }
@@ -83,14 +83,13 @@ void ReaderApp::Impl::draw_onboarding() {
         return;
     }
     if (welcome) {
-        text("‹ " + std::string(tr("语言")), 28, 32, 28, 200);
-        hits.push_back({0, 0, 228, 104, Back});
+        if (onboarding_from_help) {
+            text("‹ " + std::string(tr("使用说明")), 28, 32, 28, 220);
+            hits.push_back({0, 0, 248, 104, Back});
+        }
         text(tr("欢迎使用"), 36, 260, 26, 612, 3);
-        text("Pico Page", 36, 316, 72, 612, 1, true);
-        graphics::Font subtitle;
-        if (subtitle.open_memory(kOnboardingFont, sizeof(kOnboardingFont)))
-            title_lines(subtitle, tr("花一分钟，学会翻页和打开工具。"), 36, 424, 612, 34, false, 2);
-        else title_lines(tr("花一分钟，学会翻页和打开工具。"), 36, 424, 612, 34, false, 2);
+        text("Meta Page", 36, 316, 72, 612, 1, true);
+        title_lines(tr("花一分钟，学会翻页和打开工具。"), 36, 424, 612, 34, false, 2);
         canvas.fill_rect(36, 640, 612, 3, 1);
         for (int i = 0; i < 2; ++i) {
             text(std::to_string(i + 1), 36, 668 + i * 96, 28, 64, 1, true);
@@ -108,9 +107,9 @@ void ReaderApp::Impl::draw_onboarding() {
         draw_practice(finish);
         return;
     }
-    text(tr("最后一步"), 648 - text_width(tr("最后一步"), 26), 32, 26, 200, 5);
-    text(tr("工具栏里有什么"), 36, 144, 34, 612, 1, true);
-    title_lines(tr("阅读时点屏幕中间打开工具栏，点工具栏以外的地方收起。"), 36, 200, 612, 26, false, 3, 3);
+    text("Last step", 648 - text_width("Last step", 26), 32, 26, 200, 5);
+    text("What's in the toolbar", 36, 144, 34, 612, 1, true);
+    title_lines("Tap top-center while reading to open the toolbar; tap outside to close.", 36, 200, 612, 26, false, 3, 3);
     const int ids[] = {Contents, Typography, Sync, Refresh, FullRefresh};
     const char* names[] = {tr("目录"), tr("排版"), tr("同步"), tr("刷新模式"), tr("全刷")};
     outline(36, 360, 612, 136, 3);
@@ -150,22 +149,57 @@ void ReaderApp::Impl::draw_practice(const std::string& finish) {
     } else if (onboarding_tools_open) {
         title = tr("收起工具栏"); hint = tr("点工具栏以外的任意位置。");
     } else switch (onboarding_task) {
-    case OnboardingTask::Next: title = tr("翻到下一页"); hint = tr("点屏幕右侧、向左滑，或按 K3。"); break;
-    case OnboardingTask::Previous: title = tr("翻回上一页"); hint = tr("点屏幕左侧、向右滑，或按 K1。"); break;
-    case OnboardingTask::OpenTools: title = tr("打开工具栏"); hint = tr("点屏幕中间。目录、排版和同步都在工具栏里。"); break;
-    default: title = tr("练习完成"); hint = tr("可以继续练习，或点「下一步」。"); break;
+    case OnboardingTask::Next:
+        title = "Next page";
+        hint = "Tap any shaded zone (anywhere except top-center), swipe left, or press Vol-.";
+        break;
+    case OnboardingTask::Previous:
+        title = "Previous page";
+        hint = "Swipe right anywhere on the screen, or press Vol+ (top side button).";
+        break;
+    case OnboardingTask::OpenTools:
+        title = "Open toolbar";
+        hint = "Tap the top-center zone. Contents, layout, frontlight, and sync are inside.";
+        break;
+    default:
+        title = "Practice complete";
+        hint = "Keep testing the controls, or tap Next to continue.";
+        break;
     }
     text(title, 36, 128, 34, 612, 1, true);
     title_lines(hint, 36, 184, 612, 26, false, 2, 3);
     canvas.line(0, 264, 683, 264, 1, 2);
-    wrapped("\u3000\u3000" + std::string(tr(kPracticePages[onboarding_page])), 36, 304, 612, 30);
+    wrapped(tr(kPracticePages[onboarding_page]), 36, 304, 612, 30);
     if (onboarding_task <= OnboardingTask::OpenTools && !onboarding_tools_open) {
-        const int edges[] = {0, 205, 479, 684};
-        const char* names[] = {tr("‹ 上一页"), tr("工具栏"), tr("下一页 ›")};
-        const int active = onboarding_task == OnboardingTask::Next ? 2 : onboarding_task == OnboardingTask::Previous ? 0 : 1;
-        for (int i = 0; i < 3; ++i) {
-            if (i) canvas.line(edges[i], 760, edges[i], 1063, 12, 2);
-            center(names[i], edges[i], 980, edges[i + 1] - edges[i], 24, i == active ? 1 : 5, i == active);
+        const int gx = 162, gy = 688, gw = 360, gh = 336;
+        if (onboarding_task == OnboardingTask::Previous) {
+            // Previous page uses Swipe right or Vol+ (no tap zone on the 3x3 grid).
+            outline(gx, gy + 72, gw, 168, 2, 1);
+            center("Swipe right", gx, gy + 114, gw, 28, 1, true);
+            center("or press Vol+ (top side key)", gx, gy + 162, gw, 22, 3);
+        } else {
+            outline(gx, gy, gw, gh, 2, 1);
+            const bool tools_hl = onboarding_task == OnboardingTask::OpenTools;
+            const bool next_hl = onboarding_task == OnboardingTask::Next;
+            for (int r = 0; r < 3; ++r) {
+                for (int c = 0; c < 3; ++c) {
+                    const int cx = gx + gw * c / 3;
+                    const int cy = gy + gh * r / 3;
+                    const int cw = gw * (c + 1) / 3 - gw * c / 3;
+                    const int ch = gh * (r + 1) / 3 - gh * r / 3;
+                    const bool is_tools = (r == 0 && c == 1);
+                    const bool hl = is_tools ? tools_hl : next_hl;
+                    if (hl) canvas.fill_rect(cx + 2, cy + 2, cw - 3, ch - 3, 1);
+                    if (is_tools)
+                        center("Toolbar", cx, cy + ch / 2 - 12, cw, 22, hl ? 15 : 3, hl);
+                    else if (r == 1 && c == 1)
+                        center("Next ›", cx, cy + ch / 2 - 12, cw, 22, hl ? 15 : 5, hl);
+                }
+            }
+            for (int i = 1; i < 3; ++i) {
+                canvas.line(gx + gw * i / 3, gy, gx + gw * i / 3, gy + gh - 1, 10, 2);
+                canvas.line(gx, gy + gh * i / 3, gx + gw - 1, gy + gh * i / 3, 10, 2);
+            }
         }
     }
     canvas.line(0, 1064, 683, 1064, 1, 3);
@@ -174,7 +208,7 @@ void ReaderApp::Impl::draw_practice(const std::string& finish) {
     else if (onboarding_task == OnboardingTask::Done) button(OnboardingNext, tr("下一步"), 36, 1088, 612, 96, true, 30, true);
     else {
         center(last ? tr("最后一页，再往后翻进入下一步") : trf("第 {page} / {total} 页", {{"page", std::to_string(onboarding_page + 1)}, {"total", std::to_string(kPracticePageCount)}}), 0, 1092, 684, 24, 3);
-        center(tr("K1 上一页　K2 全刷　K3 下一页"), 0, 1144, 684, 22, 3);
+        center("Vol+ Previous · BOOT Refresh · Vol- Next", 0, 1144, 684, 22, 3);
     }
 }
 
@@ -200,7 +234,7 @@ void ReaderApp::Impl::onboarding_input(const AppInput& input) {
         message.clear();
         onboarding_step = OnboardingStep::Welcome;
     } else if (onboarding_step == OnboardingStep::Welcome) {
-        if (hit_id == Back || action == Action::PreviousPage) onboarding_step = OnboardingStep::Language;
+        if (onboarding_from_help && hit_id == Back) { finish_onboarding(); return; }
         else if (hit_id == OnboardingStart || action == Action::NextPage) start_practice();
         else return;
     } else if (onboarding_step == OnboardingStep::Tools) {
@@ -217,8 +251,13 @@ void ReaderApp::Impl::onboarding_input(const AppInput& input) {
         }
     } else {
         auto turn = action;
-        if (input.touch && input.y >= 104)
-            turn = input.x < 205 ? Action::PreviousPage : input.x >= 479 ? Action::NextPage : Action::OpenTools;
+        if (input.touch && input.y >= 104) {
+            const bool top_center = input.x >= 205 && input.x < 479 && input.y < 460;
+            const bool diagram_tools = onboarding_task != OnboardingTask::Previous &&
+                                       input.x >= 282 && input.x < 402 && input.y >= 688 && input.y < 800;
+            if (top_center || diagram_tools) turn = Action::OpenTools;
+            else turn = Action::NextPage;
+        }
         if (turn == Action::OpenTools) {
             onboarding_tools_open = true;
             if (onboarding_task == OnboardingTask::OpenTools) onboarding_task = OnboardingTask::CloseTools;

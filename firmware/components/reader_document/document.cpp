@@ -174,6 +174,53 @@ std::string trim(const std::string& value) {
     if (first == std::string::npos) return {};
     return value.substr(first, value.find_last_not_of(" \r\n\t") - first + 1);
 }
+bool valid_utf8(const char* data, std::size_t size) {
+    for (std::size_t i = 0; i < size;) {
+        const auto c = static_cast<unsigned char>(data[i++]);
+        if (c < 0x80) continue;
+        unsigned extra = 0; char32_t cp = c;
+        if (c >= 0xc2 && c <= 0xdf) { extra = 1; cp = c & 31; }
+        else if (c >= 0xe0 && c <= 0xef) { extra = 2; cp = c & 15; }
+        else if (c >= 0xf0 && c <= 0xf4) { extra = 3; cp = c & 7; }
+        else return false;
+        if (i + extra > size) return false;
+        for (unsigned j = 0; j < extra; ++j) {
+            const auto next = static_cast<unsigned char>(data[i++]);
+            if ((next & 0xc0) != 0x80) return false;
+            cp = (cp << 6) | (next & 63);
+        }
+        if ((extra == 1 && cp < 0x80) || (extra == 2 && cp < 0x800) ||
+            (extra == 3 && cp < 0x10000) || cp > 0x10ffff || (cp >= 0xd800 && cp <= 0xdfff)) return false;
+    }
+    return true;
+}
+bool is_canonical_zip_path(std::string_view name) {
+    if (name.empty() || name.front() == '/') return false;
+    const bool directory = name.back() == '/';
+    if (directory) name.remove_suffix(1);
+    if (name.empty() || name.size() > 511) return false;
+    std::size_t start = 0;
+    for (std::size_t i = 0; i <= name.size(); ++i) {
+        if (i < name.size()) {
+            const char c = name[i];
+            if (c == '\\' || c == ':' || c == '\0') return false;
+            if (c != '/') continue;
+        }
+        const std::size_t len = i - start;
+        if (len == 0 || (len == 1 && name[start] == '.') ||
+            (len == 2 && name[start] == '.' && name[start + 1] == '.')) return false;
+        start = i + 1;
+    }
+    return valid_utf8(name.data(), name.size());
+}
+std::uint32_t fnv1a_32(const char* data, std::size_t size) {
+    std::uint32_t hash = 2166136261U;
+    for (std::size_t i = 0; i < size; ++i) {
+        hash ^= static_cast<unsigned char>(data[i]);
+        hash *= 16777619U;
+    }
+    return hash;
+}
 bool decode(const char* data, std::size_t size, std::u32string& out) {
     out.clear();
     for (std::size_t i = 0; i < size;) {
@@ -389,8 +436,7 @@ bool unescape(const std::string& value, std::string& out) {
         if (c < 32 || c == 127 || c == '\\') return false;
         out.push_back(static_cast<char>(c));
     }
-    std::u32string valid;
-    return decode(out.data(), out.size(), valid);
+    return valid_utf8(out.data(), out.size());
 }
 bool path_parts(const std::string& path, std::string& result) {
     if (path.empty() || path.front() == '/' || path.find_first_of("\\:\0", 0, 3) != std::string::npos) return false;
@@ -1554,6 +1600,8 @@ struct EpubDocument::BookIndex {
 
 struct EpubDocument::Impl {
     FILE* file = nullptr;
+    std::uint64_t file_pos = 0;
+    bool file_pos_valid = false;
     std::unique_ptr<ChapterStream> chapter_stream;
     std::uint64_t source_read_bytes = 0, xml_feed_bytes = 0;
     bool txt = false;
@@ -1586,8 +1634,8 @@ struct EpubDocument::Impl {
         static const BookIndex empty;
         return index ? *index : empty;
     }
-    struct ZipEntry { std::uint32_t member, bytes; };
-    static_assert(sizeof(ZipEntry) == 8);
+    struct ZipEntry { std::uint32_t member, bytes, name_hash; };
+    static_assert(sizeof(ZipEntry) == 12);
     std::unique_ptr<ZipEntry, decltype(&std::free)> zip_index{nullptr, &std::free};
     std::size_t zip_entries = 0;
     // Names remain owned by miniz; the index is valid until this archive is closed.
@@ -1595,16 +1643,17 @@ struct EpubDocument::Impl {
         if (!zip_index) return nullptr;
         const auto* begin = zip_index.get();
         const auto* end = begin + zip_entries;
-        char name[512];
-        const auto* found = std::lower_bound(begin, end, path, [&](const ZipEntry& entry, const std::string& target) {
-            mz_zip_reader_get_filename(&zip, entry.member, name, sizeof(name));
-            PP_HOST_WORK(host_work::add(host_work::ZipComparisons);)
-            return std::strcmp(name, target.c_str()) < 0;
+        const auto target_hash = fnv1a_32(path.data(), path.size());
+        const auto* found = std::lower_bound(begin, end, target_hash, [](const ZipEntry& entry, std::uint32_t hash) {
+            return entry.name_hash < hash;
         });
-        if (found == end) return nullptr;
-        mz_zip_reader_get_filename(&zip, found->member, name, sizeof(name));
-        PP_HOST_WORK(host_work::add(host_work::ZipComparisons);)
-        return path == name ? found : nullptr;
+        char name[512];
+        for (; found != end && found->name_hash == target_hash; ++found) {
+            mz_zip_reader_get_filename(&zip, found->member, name, sizeof(name));
+            PP_HOST_WORK(host_work::add(host_work::ZipComparisons);)
+            if (path == name) return found;
+        }
+        return nullptr;
     }
     std::vector<std::uint32_t> html_repair_offsets;
     std::string cover, cover_page;
@@ -1616,8 +1665,19 @@ struct EpubDocument::Impl {
 #ifdef CONFIG_PICO_PAGE_LEGACY_PERF_LOG
         const auto started = ZipTiming::Clock::now();
 #endif
-        const auto count = offset <= kMaxBook && std::fseek(self->file, static_cast<long>(offset), SEEK_SET) == 0
-            ? std::fread(buffer, 1, size, self->file) : 0;
+        std::size_t count = 0;
+        if (offset <= kMaxBook) {
+            bool positioned = self->file_pos_valid && self->file_pos == offset;
+            if (!positioned) {
+                positioned = std::fseek(self->file, static_cast<long>(offset), SEEK_SET) == 0;
+                self->file_pos = offset;
+                self->file_pos_valid = positioned;
+            }
+            if (positioned) {
+                count = std::fread(buffer, 1, size, self->file);
+                self->file_pos += count;
+            }
+        }
 #ifdef CONFIG_PICO_PAGE_LEGACY_PERF_LOG
         if (self->read_timing) {
             const auto us = ZipTiming::elapsed(started);
@@ -2052,21 +2112,41 @@ bool EpubDocument::open_impl(const std::string& path, std::string& error, OpenMo
     std::unique_ptr<Impl> next(new Impl);
     next->file = std::fopen(path.c_str(), "rb");
     if (!next->file) return fail(error, "Cannot open EPUB", ContentFailureKind::IoError);
+    std::setvbuf(next->file, nullptr, _IOFBF, 8192);
     if (std::fseek(next->file, 0, SEEK_END) != 0) return fail(error, "Cannot seek EPUB", ContentFailureKind::IoError);
     const auto length = std::ftell(next->file);
     if (length < 0) return fail(error, "Cannot seek EPUB", ContentFailureKind::IoError);
     if (length < 22 || static_cast<std::uint64_t>(length) > kMaxBook) return fail(error, "EPUB file size is invalid or exceeds 256 MiB");
-    std::vector<unsigned char> tail(static_cast<std::size_t>(std::min<long>(length, 65557)));
-    if (Impl::read(next.get(), length - tail.size(), tail.data(), tail.size()) != tail.size()) return fail(error, "Cannot read ZIP directory", ContentFailureKind::IoError);
-    bool directory_ok = false;
-    for (std::size_t i = tail.size() - 22;; --i) {
-        const auto* p = tail.data() + i;
-        if (le32(p) == 0x06054b50 && i + 22 + le16(p + 20) == tail.size()) {
-            const auto entries = le16(p + 10); const auto directory_size = le32(p + 12), directory_offset = le32(p + 16);
-            directory_ok = !(i >= 20 && le32(p - 20) == 0x07064b50) && le16(p + 4) == 0 && le16(p + 6) == 0 && le16(p + 8) == entries && entries > 0 && entries <= 4096 && directory_size <= 1024 * 1024 && std::uint64_t(directory_offset) + directory_size <= std::uint64_t(length) - 22;
-            break;
+    const auto scan_eocd = [&](const unsigned char* data, std::size_t size, bool& found) {
+        found = false;
+        for (std::size_t i = size - 22;; --i) {
+            const auto* p = data + i;
+            if (le32(p) == 0x06054b50 && i + 22 + le16(p + 20) == size) {
+                found = true;
+                const auto entries = le16(p + 10);
+                const auto directory_size = le32(p + 12), directory_offset = le32(p + 16);
+                return !(i >= 20 && le32(p - 20) == 0x07064b50) && le16(p + 4) == 0 && le16(p + 6) == 0 &&
+                    le16(p + 8) == entries && entries > 0 && entries <= 4096 && directory_size <= 1024 * 1024 &&
+                    std::uint64_t(directory_offset) + directory_size <= std::uint64_t(length) - 22;
+            }
+            if (i == 0) break;
         }
-        if (i == 0) break;
+        return false;
+    };
+    bool directory_ok = false;
+    {
+        std::array<unsigned char, 512> fast_tail{};
+        const auto fast_size = static_cast<std::size_t>(std::min<long>(length, static_cast<long>(fast_tail.size())));
+        if (Impl::read(next.get(), length - fast_size, fast_tail.data(), fast_size) != fast_size)
+            return fail(error, "Cannot read ZIP directory", ContentFailureKind::IoError);
+        bool found = false;
+        directory_ok = scan_eocd(fast_tail.data(), fast_size, found);
+        if (!found && static_cast<std::size_t>(length) > fast_size) {
+            std::vector<unsigned char> tail(static_cast<std::size_t>(std::min<long>(length, 65557)));
+            if (Impl::read(next.get(), length - tail.size(), tail.data(), tail.size()) != tail.size())
+                return fail(error, "Cannot read ZIP directory", ContentFailureKind::IoError);
+            directory_ok = scan_eocd(tail.data(), tail.size(), found);
+        }
     }
     if (!directory_ok) return fail(error, "Unsupported or oversized ZIP directory");
     next->zip.m_pRead = Impl::read; next->zip.m_pIO_opaque = next.get();
@@ -2090,15 +2170,14 @@ bool EpubDocument::open_impl(const std::string& path, std::string& error, OpenMo
             if (!mz_zip_reader_file_stat(&next->zip, i, &stat)) return fail(error, "Invalid ZIP entry");
             const auto name_bytes = mz_zip_reader_get_filename(&next->zip, i, nullptr, 0);
             if (name_bytes > 512) return fail(error, "ZIP path exceeds limit");
-            const std::string name = stat.m_filename; std::string canonical; std::u32string unicode;
-            if (name_bytes != name.size() + 1) return fail(error, "Unsafe or duplicate ZIP path");
-            const bool directory = !name.empty() && name.back() == '/';
-            if (!decode(name.data(), name.size(), unicode) || !path_parts(name, canonical) || canonical != (directory ? name.substr(0, name.size() - 1) : name)) return fail(error, "Unsafe or duplicate ZIP path");
+            const std::size_t name_len = std::strlen(stat.m_filename);
+            if (name_bytes != name_len + 1) return fail(error, "Unsafe or duplicate ZIP path");
+            if (!is_canonical_zip_path({stat.m_filename, name_len})) return fail(error, "Unsafe or duplicate ZIP path");
             const auto file_type = (stat.m_external_attr >> 16) & 0170000;
             if ((stat.m_bit_flag & 1) || (stat.m_method != 0 && stat.m_method != 8) || file_type == 0120000) return fail(error, "Encrypted, linked or unsupported ZIP entry");
             total += stat.m_uncomp_size;
             if (stat.m_uncomp_size > 32 * 1024 * 1024 || total > 512ULL * 1024 * 1024 || (stat.m_uncomp_size > 4096 && stat.m_uncomp_size > std::max<mz_uint64>(1, stat.m_comp_size) * 1000)) return fail(error, "ZIP expansion limit exceeded");
-            next->zip_index.get()[i] = {i, static_cast<std::uint32_t>(stat.m_uncomp_size)};
+            next->zip_index.get()[i] = {i, static_cast<std::uint32_t>(stat.m_uncomp_size), fnv1a_32(stat.m_filename, name_len)};
         }
         const auto compare = [&](const Impl::ZipEntry& a, const Impl::ZipEntry& b) {
             char left[512], right[512];
@@ -2108,21 +2187,25 @@ bool EpubDocument::open_impl(const std::string& path, std::string& error, OpenMo
             return std::strcmp(left, right);
         };
         auto* entries = next->zip_index.get();
-        std::sort(entries, entries + next->zip_entries, [&](const auto& a, const auto& b) { return compare(a, b) < 0; });
+        std::sort(entries, entries + next->zip_entries, [&](const auto& a, const auto& b) {
+            if (a.name_hash != b.name_hash) return a.name_hash < b.name_hash;
+            return compare(a, b) < 0;
+        });
         for (std::size_t i = 1; i < next->zip_entries; ++i) {
             if (stop && stop()) return fail(error, "EPUB open cancelled", ContentFailureKind::Cancelled);
-            if (compare(entries[i - 1], entries[i]) == 0) return fail(error, "Unsafe or duplicate ZIP path");
+            if (entries[i - 1].name_hash == entries[i].name_hash && compare(entries[i - 1], entries[i]) == 0)
+                return fail(error, "Unsafe or duplicate ZIP path");
         }
     }
     if (next->find_member("META-INF/encryption.xml")) return fail(error, "Encrypted or obfuscated EPUB is unsupported");
     char mime[64]{};
     mz_zip_archive_file_stat mime_stat{};
-    const int mime_index = mz_zip_reader_locate_file(&next->zip, "mimetype", nullptr, 0);
-    if (mime_index < 0) return fail(error, "Missing EPUB mimetype");
-    if (!mz_zip_reader_file_stat(&next->zip, mime_index, &mime_stat)) return fail(error, "Cannot read EPUB mimetype", zip_failure_kind(next->zip));
+    const auto* mime_entry = next->find_member("mimetype");
+    if (!mime_entry) return fail(error, "Missing EPUB mimetype");
+    if (!mz_zip_reader_file_stat(&next->zip, mime_entry->member, &mime_stat)) return fail(error, "Cannot read EPUB mimetype", zip_failure_kind(next->zip));
     if (mime_stat.m_is_directory) return fail(error, "Invalid EPUB mimetype");
     if (mime_stat.m_uncomp_size > sizeof(mime)) return fail(error, "EPUB mimetype exceeds limit");
-    if (!mz_zip_reader_extract_to_mem(&next->zip, mime_index, mime, sizeof(mime), 0)) return fail(error, "Cannot read EPUB mimetype", zip_failure_kind(next->zip));
+    if (!mz_zip_reader_extract_to_mem(&next->zip, mime_entry->member, mime, sizeof(mime), 0)) return fail(error, "Cannot read EPUB mimetype", zip_failure_kind(next->zip));
     if (trim(std::string(mime, static_cast<std::size_t>(mime_stat.m_uncomp_size))) != "application/epub+zip")
         return fail(error, "Invalid EPUB mimetype");
     if (mode == OpenMode::Resources) {
@@ -2135,19 +2218,67 @@ bool EpubDocument::open_impl(const std::string& path, std::string& error, OpenMo
     } else if (mode == OpenMode::Book) {
         identity_scans.fetch_add(1, std::memory_order_relaxed);
         const StageTimer timer{"identity_read_hash", 0};
-        Hash sha(false), md5(true); std::array<unsigned char, 8192> buffer{};
+        Hash sha(false), md5(true);
+        constexpr std::size_t kHashBufferBytes = 32 * 1024;
+        std::array<unsigned char, 8192> fallback_buffer{};
+        unsigned char* read_buffer = fallback_buffer.data();
+        std::size_t read_buffer_bytes = fallback_buffer.size();
+        bool free_dma = false, free_heap = false;
+#ifdef ESP_PLATFORM
+        if (auto* dma = static_cast<unsigned char*>(heap_caps_aligned_alloc(64, kHashBufferBytes, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL))) {
+            read_buffer = dma; read_buffer_bytes = kHashBufferBytes; free_dma = true;
+        } else if (auto* heap = static_cast<unsigned char*>(std::malloc(kHashBufferBytes))) {
+            read_buffer = heap; read_buffer_bytes = kHashBufferBytes; free_heap = true;
+        }
+#else
+        if (auto* heap = static_cast<unsigned char*>(std::malloc(kHashBufferBytes))) {
+            read_buffer = heap; read_buffer_bytes = kHashBufferBytes; free_heap = true;
+        }
+#endif
+        struct HashBufferGuard {
+            unsigned char* ptr; bool dma, heap;
+            ~HashBufferGuard() {
+#ifdef ESP_PLATFORM
+                if (dma) heap_caps_free(ptr);
+                else
+#endif
+                if (heap) std::free(ptr);
+            }
+        } guard{read_buffer, free_dma, free_heap};
+        next->file_pos_valid = false;
         if (std::fseek(next->file, 0, SEEK_SET) != 0) return fail(error, "Cannot hash EPUB");
+#ifdef ESP_PLATFORM
+        auto yielded_at = xTaskGetTickCount();
+#endif
+        std::uint64_t position = 0;
+        std::uint64_t md5_sample_offset = 0;
         for (;;) {
+#ifdef ESP_PLATFORM
+            if (xTaskGetTickCount() - yielded_at >= pdMS_TO_TICKS(20)) {
+                vTaskDelay(1); yielded_at = xTaskGetTickCount();
+            }
+#endif
             if (stop && stop()) return fail(error, "EPUB open cancelled", ContentFailureKind::Cancelled);
-            const auto size = std::fread(buffer.data(), 1, buffer.size(), next->file);
-            if (size && !sha.update(buffer.data(), size)) return fail(error, "SHA-256 failed");
-            if (size < buffer.size()) { if (std::ferror(next->file)) return fail(error, "Cannot hash EPUB"); break; }
+            const auto size = std::fread(read_buffer, 1, read_buffer_bytes, next->file);
+            if (size) {
+                if (!sha.update(read_buffer, size)) return fail(error, "SHA-256 failed");
+                const std::uint64_t block_end = position + size;
+                while (md5_sample_offset < block_end && md5_sample_offset <= 1073741824ULL) {
+                    const std::uint64_t sample_end = std::min<std::uint64_t>(md5_sample_offset + 1024, static_cast<std::uint64_t>(length));
+                    const std::uint64_t chunk_begin = std::max<std::uint64_t>(position, md5_sample_offset);
+                    const std::uint64_t chunk_end = std::min<std::uint64_t>(block_end, sample_end);
+                    if (chunk_end > chunk_begin &&
+                        !md5.update(read_buffer + (chunk_begin - position), static_cast<std::size_t>(chunk_end - chunk_begin)))
+                        return fail(error, "Partial MD5 failed");
+                    if (chunk_end < sample_end) break;
+                    md5_sample_offset = md5_sample_offset == 0 ? 1024 : md5_sample_offset * 4;
+                }
+                position = block_end;
+            }
+            if (size < read_buffer_bytes) { if (std::ferror(next->file)) return fail(error, "Cannot hash EPUB"); break; }
         }
-        for (std::uint64_t offset = 0;; offset = offset == 0 ? 1024 : offset * 4) {
-            if (offset >= static_cast<std::uint64_t>(length) || offset > 1073741824ULL) break;
-            const auto size = static_cast<std::size_t>(std::min<std::uint64_t>(1024, length - offset));
-            if (Impl::read(next.get(), offset, buffer.data(), size) != size || !md5.update(buffer.data(), size)) return fail(error, "Partial MD5 failed");
-        }
+        next->file_pos = position;
+        next->file_pos_valid = true;
         if (!sha.finish(parsed->metadata.book_id) || !md5.finish(parsed->metadata.partial_md5)) return fail(error, "EPUB identity hash failed");
         if (stop && stop()) return fail(error, "EPUB open cancelled", ContentFailureKind::Cancelled);
         if (previous_index && !previous_index->txt && previous_index->source_path == path &&
@@ -2365,6 +2496,18 @@ bool EpubDocument::open_impl(const std::string& path, std::string& error, OpenMo
     if (parsed->toc.empty()) for (const auto& item : parsed->spine) parsed->toc.push_back({item.id, item.resource, "", 0});
     next->index = std::move(parsed);
     impl_ = std::move(next);
+    return true;
+}
+
+bool EpubDocument::read_metadata(const std::string& path, std::string& title, std::string& author,
+                                 const std::function<bool()>& stop) {
+    title.clear(); author.clear();
+    if (txt_path(path)) return false;
+    EpubDocument doc;
+    std::string ignored;
+    if (!doc.open_impl(path, ignored, OpenMode::Cover, nullptr, stop)) return false;
+    title = doc.metadata().title;
+    author = doc.metadata().author;
     return true;
 }
 

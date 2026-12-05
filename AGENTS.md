@@ -1,6 +1,6 @@
-# Pico Page — repository instructions
+# Meta Page — repository instructions
 
-**Pico Page** 是 Read Pico 硬件上的个人阅读固件；仓库目录为 `pico-page`，构建标识为 `pico_page`，板级名称为 `read_pico`。
+**Meta Page** 是 Read Pico 硬件上的个人阅读固件；仓库目录为 `pico-page`，构建标识为 `pico_page`，板级名称为 `read_pico`。
 
 ## 核心开发原则
 
@@ -62,7 +62,7 @@
 
 ## 工作方式与安全边界
 
-Codex 非平凡开发任务使用已安装的 `pstack:poteto-mode`，验证使用 `verify-pico-page`。按[接入说明](docs/development/agent-workflow.md)读取安装包内的 Codex 适配，保留本仓库的产品、验证与授权边界。
+Codex 非平凡开发任务使用已安装的 `pstack:poteto-mode`，验证使用 `verify-meta-page`。按[接入说明](docs/development/agent-workflow.md)读取安装包内的 Codex 适配，保留本仓库的产品、验证与授权边界。
 
 先检查已有文件与 Git 差异，保护未提交的改动。实现或修复限于约定范围，包含配套文档、本地构建、测试及本次改动引入的失败修正。审计或讨论请求只交付结论；要求先审阅或暂不提交时，遵守该边界。
 

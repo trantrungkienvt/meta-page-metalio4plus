@@ -1,0 +1,122 @@
+name: Build & Publish Meta Page OTA
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      notes:
+        description: 'Release notes shown on the device (Markdown)'
+        required: false
+        default: 'Firmware update for Metalio E-Ink4-Plus.'
+        type: string
+      publish_ota:
+        description: 'Automatically push manifest.json and .bin to gh-pages branch'
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: write
+
+concurrency:
+  group: metalio4plus-ota-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-ota:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    container:
+      image: espressif/idf:v6.1@sha256:81893c71bb5e570088901f21def8684c25cd2a9020281bd01b843a7655edb18c
+    defaults:
+      run:
+        shell: bash
+    env:
+      IDF_CCACHE_ENABLE: '1'
+      CCACHE_COMPILERCHECK: content
+      CCACHE_MAXSIZE: 256Mi
+      PICO_PAGE_CLEAN_VERSION: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Configure git and caches
+        run: |
+          git config --global --add safe.directory "$PWD"
+          echo "CCACHE_DIR=$PWD/.local/firmware-ccache" >> "$GITHUB_ENV"
+          echo "IDF_COMPONENT_CACHE_PATH=$PWD/.local/idf-component-cache" >> "$GITHUB_ENV"
+
+      - name: Cache dependency inputs
+        uses: actions/cache@v4
+        with:
+          path: |
+            .local/downloads/freetype.tar.gz
+            .local/idf-component-cache
+          key: metalio-inputs-${{ runner.arch }}-${{ hashFiles('tools/setup_fonts.py', 'firmware/dependencies.lock', 'firmware/**/idf_component.yml') }}
+
+      - name: Cache compiler outputs
+        uses: actions/cache@v4
+        with:
+          path: .local/firmware-ccache
+          key: metalio-ccache-${{ runner.arch }}-${{ hashFiles('firmware/board_metalio_e_ink4_plus/**', 'firmware/dependencies.lock') }}
+          restore-keys: |
+            metalio-ccache-${{ runner.arch }}-
+
+      - name: Prepare FreeType dependency
+        run: python3 tools/setup_fonts.py --freetype-only
+
+      - name: Build Metalio E-Ink4-Plus firmware
+        run: |
+          source "$IDF_PATH/export.sh"
+          idf.py -C firmware -B "$PWD/build/metalio4plus" \
+            -D "PICO_PAGE_BOARD=metalio_e_ink4_plus" \
+            -D "SDKCONFIG_DEFAULTS=board_metalio_e_ink4_plus/sdkconfig.defaults" \
+            build merge-bin -o meta_page_metalio4plus_merged.bin
+
+      - name: Package OTA manifest and binary
+        env:
+          INPUT_NOTES: ${{ github.event.inputs.notes }}
+        run: |
+          NOTES="${INPUT_NOTES:-Firmware update for Metalio E-Ink4-Plus.}"
+          python3 tools/metalio_ota_manifest.py \
+            --image "$PWD/build/metalio4plus/meta_page_ota7.bin" \
+            --out "$PWD/build/ota-release" \
+            --notes "$NOTES"
+          cat "$PWD/build/ota-release/manifest.json"
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: meta-page-ota-release
+          path: |
+            build/ota-release/manifest.json
+            build/ota-release/meta-page-*-metalio_e_ink4_plus.bin
+            build/metalio4plus/meta_page_metalio4plus_merged.bin
+
+      - name: Publish OTA to gh-pages branch
+        if: ${{ github.event_name == 'push' || inputs.publish_ota }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          VERSION=$(python3 -c "import json; print(json.load(open('build/ota-release/manifest.json'))['version'])")
+          git clone --branch gh-pages --single-branch "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" /tmp/ota-pages
+          rm -f /tmp/ota-pages/*-metalio_e_ink4_plus.bin
+          cp build/ota-release/manifest.json /tmp/ota-pages/manifest.json
+          cp build/ota-release/meta-page-*-metalio_e_ink4_plus.bin /tmp/ota-pages/
+          cp build/metalio4plus/bootloader/bootloader.bin /tmp/ota-pages/flash/bootloader.bin
+          cp build/metalio4plus/partition_table/partition-table.bin /tmp/ota-pages/flash/partition-table.bin
+          cp build/metalio4plus/ota_data_initial.bin /tmp/ota-pages/flash/ota_data_initial.bin
+          cd /tmp/ota-pages
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "gh-pages already up to date for version $VERSION"
+          else
+            git commit -m "Release Meta Page OTA $VERSION"
+            git push origin gh-pages
+          fi

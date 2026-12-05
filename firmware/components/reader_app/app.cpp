@@ -190,6 +190,11 @@ void ReaderApp::set_battery(std::optional<int> percent, bool charging, bool allo
 }
 void ReaderApp::set_firmware_version(const std::string& version) { impl_->running_version = version; }
 void ReaderApp::set_firmware_layout_supported(bool supported) { impl_->update_layout_supported = supported; }
+void ReaderApp::set_frontlight_handler(bool supported, FrontlightApply apply) {
+    impl_->frontlight_supported = supported;
+    impl_->frontlight_apply = std::move(apply);
+    impl_->apply_frontlight();
+}
 std::optional<UpdateOperation> ReaderApp::take_update_request() {
     if (impl_->display.busy() || impl_->update_worker_id || !impl_->update_request) return std::nullopt;
     impl_->update_worker_id = impl_->update_request->id;
@@ -902,8 +907,19 @@ void ReaderApp::wake(bool slept) {
     impl_->custom_sleep_deadline.reset();
     impl_->sleep_destination_captured = false;
     impl_->custom_notice_pending = slept && impl_->settings.sleep_screen == "custom" && !impl_->custom_notice.empty();
-    if (slept) impl_->sleep_wifi_target.reset();
-    else cancel_sleep();
+    if (slept) {
+        impl_->sleep_wifi_target.reset();
+        // ESP32-S31 light sleep unmounts/remounts SD; reopen font file streams so glyphs never read stale handles.
+        if (impl_->card_available) {
+            impl_->body.close();
+            impl_->effective_font.clear();
+            impl_->library_font.close();
+            impl_->library_uses_body = false;
+            impl_->library_font_reload = true;
+            impl_->load_fonts();
+            if (!impl_->library_font_path.empty()) impl_->load_library_font(impl_->library_font_path);
+        }
+    } else cancel_sleep();
     if (impl_->sleep_onboarding) {
         impl_->draw_onboarding(); impl_->overlay(true);
     } else if (impl_->card_available && impl_->sleep_origin == Impl::Origin::Reading && impl_->has_book()) {

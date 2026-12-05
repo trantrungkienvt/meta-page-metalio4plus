@@ -574,6 +574,40 @@ void ReaderApp::Impl::control(int id, PageTurnOrigin turn_origin) {
     if (id == UpdateOpen) { update_open(); return; }
     if (id == SleepCustom) { draft.sleep_screen = "custom"; draw_power(); overlay(); return; }
     if (id == SleepOverlay) { draft.sleep_overlay = !draft.sleep_overlay; draw_power(); overlay(); return; }
+    if (id >= FrontlightToggle && id <= FrontlightWarmPreset && frontlight_supported) {
+        if (id == FrontlightToggle) {
+            settings.frontlight_enabled = !settings.frontlight_enabled;
+            if (settings.frontlight_enabled && settings.frontlight_brightness == 0)
+                settings.frontlight_brightness = 40;
+        } else if (id == FrontlightBrightDown) {
+            settings.frontlight_brightness = std::max(0, settings.frontlight_brightness - 10);
+            if (settings.frontlight_brightness == 0) settings.frontlight_enabled = false;
+        } else if (id == FrontlightBrightUp) {
+            settings.frontlight_enabled = true;
+            settings.frontlight_brightness = std::min(100, settings.frontlight_brightness + 10);
+        } else if (id == FrontlightWarmDown) {
+            settings.frontlight_enabled = true;
+            settings.frontlight_warmth = std::max(0, settings.frontlight_warmth - 10);
+        } else if (id == FrontlightWarmUp) {
+            settings.frontlight_enabled = true;
+            settings.frontlight_warmth = std::min(100, settings.frontlight_warmth + 10);
+        } else if (id == FrontlightCoolPreset) {
+            settings.frontlight_enabled = true;
+            settings.frontlight_warmth = 0;
+        } else if (id == FrontlightNeutralPreset) {
+            settings.frontlight_enabled = true;
+            settings.frontlight_warmth = 50;
+        } else if (id == FrontlightWarmPreset) {
+            settings.frontlight_enabled = true;
+            settings.frontlight_warmth = 100;
+        }
+        apply_frontlight();
+        save_frontlight();
+        draw_tools();
+        display.present({{"ui", 0, 0, ++ui_sequence}, {}, FramePurpose::Overlay,
+                         RefreshIntent::Content, RefreshRegion{0, 936, 684, toolbar_top - 936}});
+        return;
+    }
     if (id == SleepPreview) { preview_lock_screen(); return; }
     if (id == SleepChoose || id == SleepRefresh) { list_lock_screens(); return; }
     if (id == SleepRotation) {
@@ -1201,7 +1235,8 @@ void ReaderApp::Impl::control(int id, PageTurnOrigin turn_origin) {
         break;
     case OriginalWeightLess:
     case OriginalWeightMore:
-        draft.original_weight_adjustment += id == OriginalWeightMore ? 1 : -1;
+        draft.original_weight_adjustment = std::clamp(
+            draft.original_weight_adjustment + (id == OriginalWeightMore ? 1 : -1), -1, 3);
         reset_overrides = false;
         draw_typography();
         break;
@@ -1371,9 +1406,13 @@ void ReaderApp::Impl::input(const AppInput &input) {
         }
         return;
     }
+    const auto is_menu_zone = [](int x, int y) {
+        // 3x3 grid on 684x1216: Zone 2 (top-middle) opens menu; Zones 1,3,4,5,6,7,8,9 turn to next page.
+        return x >= 228 && x < 456 && y >= 0 && y < 405;
+    };
     const bool preserve_prefetch = view == View::Reading &&
         ((!input.touch && (input.event.input == Input::K3 || input.event.input == Input::Next || input.event.input == Input::K2)) ||
-         (input.touch && input.x >= 479 && input.y < reading_touch_bottom()));
+         (input.touch && !is_menu_zone(input.x, input.y) && input.y < reading_touch_bottom()));
     if (!preserve_prefetch) clear_prefetch();
     const auto turn_origin = [&] {
         if (!input.touch && input.event.input != Input::Previous && input.event.input != Input::Next)
@@ -1387,12 +1426,12 @@ void ReaderApp::Impl::input(const AppInput &input) {
     const bool queued_jump_key = input.queued && input.touch && view == View::Contents &&
         contents_jump_open && contents_jump_accepts_queued_keys;
     if (input.queued && !queued_jump_key) {
-        const bool turn_touch = input.touch && input.y < reading_touch_bottom() && (input.x < 205 || input.x >= 479);
+        const bool turn_touch = input.touch && input.y < reading_touch_bottom() && !is_menu_zone(input.x, input.y);
         const auto action = input.touch ? Action::None : map_input(context(), input.event.input);
         const bool turn_key = action == Action::PreviousPage || action == Action::NextPage;
         if (view != View::Reading || !turned || (!turn_touch && !turn_key))
             return;
-        turn(turn_touch ? input.x >= 479 : action == Action::NextPage, turn_origin());
+        turn(turn_touch ? true : action == Action::NextPage, turn_origin());
         return;
     }
     turned = false;
@@ -1441,13 +1480,11 @@ void ReaderApp::Impl::input(const AppInput &input) {
                     begin_image_viewer(*box);
                     return;
                 }
-            if (input.x < 205)
-                turn(false, turn_origin());
-            else if (input.x >= 479)
-                turn(true, turn_origin());
-            else {
+            if (is_menu_zone(input.x, input.y)) {
                 draw_tools();
                 overlay();
+            } else {
+                turn(true, turn_origin());
             }
         } else {
             for (const auto &hit : hits)

@@ -171,7 +171,8 @@ void stop_clock() {
 
 void start_clock(bool defer_update = false) {
     if (sntp_initialized) return;
-    esp_sntp_config_t configuration = ESP_NETIF_SNTP_DEFAULT_CONFIG("pool.ntp.org");
+    esp_sntp_config_t configuration = ESP_NETIF_SNTP_DEFAULT_CONFIG_MULTIPLE(
+        4, ESP_SNTP_SERVER_LIST("vn.pool.ntp.org", "time.google.com", "time.cloudflare.com", "pool.ntp.org"));
     configuration.wait_for_sync = false;
     rtc_clock::begin_sntp(defer_update);
     sntp_initialized = esp_netif_sntp_init(&configuration) == ESP_OK;

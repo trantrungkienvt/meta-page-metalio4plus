@@ -91,6 +91,42 @@ void ReaderApp::Impl::draw_toolbar() {
     }
 }
 
+void ReaderApp::Impl::draw_frontlight_bar() {
+    constexpr int bar_top = 936;
+    canvas.fill_rect(0, bar_top, 684, toolbar_top - bar_top, 15);
+    canvas.line(0, bar_top, 683, bar_top, 1, 2);
+
+    const bool on = settings.frontlight_enabled;
+    const int bright = std::clamp(settings.frontlight_brightness, 0, 100);
+    const int warm = std::clamp(settings.frontlight_warmth, 0, 100);
+
+    // Row 1: Power toggle + Brightness (-) [value] (+)
+    const std::string power_label = on ? (settings.language == i18n::Language::English ? "Light: ON" : "前光: 开")
+                                       : (settings.language == i18n::Language::English ? "Light: OFF" : "前光: 关");
+    button(FrontlightToggle, power_label, 24, bar_top + 12, 180, 54, on, 24);
+    button(FrontlightBrightDown, "−", 224, bar_top + 12, 84, 54, false, 28);
+    const std::string bright_label = (settings.language == i18n::Language::English ? "Bright " : "亮度 ") +
+                                     std::to_string(bright) + "%";
+    center(bright_label, 316, bar_top + 25, 252, 26);
+    button(FrontlightBrightUp, "+", 576, bar_top + 12, 84, 54, false, 28);
+
+    // Row 2: Cool / Neutral / Warm presets + Warmth (-) [value] (+)
+    const bool is_cool = on && warm <= 15;
+    const bool is_mid = on && warm > 15 && warm < 85;
+    const bool is_warm = on && warm >= 85;
+    button(FrontlightCoolPreset, settings.language == i18n::Language::English ? "Cool" : "冷光",
+           24, bar_top + 78, 86, 54, is_cool, 22);
+    button(FrontlightNeutralPreset, settings.language == i18n::Language::English ? "Mid" : "均衡",
+           118, bar_top + 78, 86, 54, is_mid, 22);
+    button(FrontlightWarmPreset, settings.language == i18n::Language::English ? "Warm" : "暖光",
+           212, bar_top + 78, 86, 54, is_warm, 22);
+    button(FrontlightWarmDown, "−", 320, bar_top + 78, 80, 54, false, 28);
+    const std::string warm_label = (settings.language == i18n::Language::English ? "Warm " : "暖度 ") +
+                                   std::to_string(warm) + "%";
+    center(warm_label, 406, bar_top + 91, 168, 26);
+    button(FrontlightWarmUp, "+", 580, bar_top + 78, 80, 54, false, 28);
+}
+
 void ReaderApp::Impl::draw_tools() {
     typography_preview.reset();
     tools_save_pending = session.needs_save();
@@ -98,16 +134,19 @@ void ReaderApp::Impl::draw_tools() {
     hits.clear();
     load_fonts();
     if (!render_body(offset)) return;
+    const int bottom_bar_top = frontlight_supported ? 936 : toolbar_top;
     for (const auto &line : page.lines)
-        if ((line.top < 104 && line.bottom > 104) || (line.top < toolbar_top && line.bottom > toolbar_top))
+        if ((line.top < 104 && line.bottom > 104) || (line.top < bottom_bar_top && line.bottom > bottom_bar_top))
             canvas.fill_rect(0, line.top, 684, line.bottom - line.top + 1, 15);
     reading_header();
+    if (frontlight_supported) draw_frontlight_bar();
     draw_toolbar();
     if (!notice().empty()) {
-        canvas.fill_rect(24, 1012, 636, 56, 15);
-        note(message, 1024);
+        const int notice_top = bottom_bar_top - 68;
+        canvas.fill_rect(24, notice_top, 636, 56, 15);
+        note(message, notice_top + 12);
     }
-    hits.push_back({0, 104, 684, toolbar_top - 104, Dismiss});
+    hits.push_back({0, 104, 684, bottom_bar_top - 104, Dismiss});
 }
 
 void ReaderApp::Impl::draw_bookmarks(int list_top) {

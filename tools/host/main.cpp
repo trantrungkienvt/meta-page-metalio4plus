@@ -15,7 +15,7 @@ using namespace pico_page;
 namespace {
 void usage() {
     std::cout
-        << "Pico Page --card DIRECTORY [--book Books/file.epub|Books/file.txt] [--script FILE] [--headless]\n"
+        << "Meta Page --card DIRECTORY [--book Books/file.epub|Books/file.txt] [--script FILE] [--headless]\n"
            "Keys: Left/1=K1, R/2=K2 full refresh, Right/3=K3, Escape=K2, Space=sleep/wake.\n"
            "Mouse: right-drag selects text; left-drag adjusts selection handles. Release looks up the selection.\n"
            "Script: k1 | k2 | k3 | tap X Y | hold X Y | capture FILE.bmp | sleep | wake | open PATH | count\n";
@@ -109,7 +109,7 @@ struct Host {
         if (!headless) {
             if (SDL_Init(SDL_INIT_VIDEO) != 0)
                 return false;
-            window = SDL_CreateWindow("Pico Page", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
+            window = SDL_CreateWindow("Meta Page", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
                                       456, 811, SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI);
             if (!window)
                 return false;
@@ -122,6 +122,9 @@ struct Host {
             if (!texture)
                 return false;
         }
+        app.set_frontlight_handler(true, [](bool enabled, int brightness, int warmth) {
+            std::printf("frontlight enabled=%d brightness=%d warmth=%d\n", enabled ? 1 : 0, brightness, warmth);
+        });
         if (!app.initialize())
             return false;
         return flush();
@@ -216,7 +219,7 @@ struct Host {
             else if (flush() && station)
                 app.show_portal({PortalPhase::Waiting, "", "", "http://192.168.1.23/preview", "", "home-preview", 0, "", app.portal_generation()});
             else if (flush())
-                app.show_portal({PortalPhase::Waiting, "PicoPage-PREVIEW", "preview0", "http://192.168.4.1", "", "", 0, "", app.portal_generation()});
+                app.show_portal({PortalPhase::Waiting, "MetaPage-PREVIEW", "preview0", "http://192.168.4.1", "", "", 0, "", app.portal_generation()});
         } else if (action == PortalAction::Stop)
             app.show_portal({PortalPhase::Closed, "", "", "", preview_notice("桌面预览不提供设备热点。", "桌面預覽不提供設備熱點。", "The desktop preview does not provide a device hotspot."), "", 0, "", app.portal_generation()});
         return flush();

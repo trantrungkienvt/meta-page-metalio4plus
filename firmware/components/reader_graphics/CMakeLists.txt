@@ -12,11 +12,11 @@ foreach(source base/ftbase.c base/ftinit.c base/ftsystem.c base/ftdebug.c
     list(APPEND ft_sources "${ft_source}/src/${source}")
 endforeach()
 
-# The original subset font remains independently inspectable with its OFL notice.
+# Embedded fallback font (Literata Regular, OFL 1.1).
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
-    "${CMAKE_CURRENT_LIST_DIR}/fonts/PicoPageFallback.otf")
-file(SHA256 "${CMAKE_CURRENT_LIST_DIR}/fonts/PicoPageFallback.otf" fallback_sha256)
-file(READ "${CMAKE_CURRENT_LIST_DIR}/fonts/PicoPageFallback.otf" fallback_hex HEX)
+    "${CMAKE_CURRENT_LIST_DIR}/fonts/Literata.ttf")
+file(SHA256 "${CMAKE_CURRENT_LIST_DIR}/fonts/Literata.ttf" fallback_sha256)
+file(READ "${CMAKE_CURRENT_LIST_DIR}/fonts/Literata.ttf" fallback_hex HEX)
 string(REGEX REPLACE "(..)" "0x\\1," fallback_bytes "${fallback_hex}")
 file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/fallback_font.h"
     "static const unsigned char kFallbackFont[] = {${fallback_bytes}};\nstatic const unsigned long kFallbackFontSize = sizeof(kFallbackFont);\nstatic const char kFallbackIdentity[] = \"${fallback_sha256}\";\n")
@@ -30,6 +30,11 @@ if(ESP_PLATFORM)
         PRIV_INCLUDE_DIRS "${ft_source}/include" "." "${CMAKE_CURRENT_BINARY_DIR}" ${image_includes}
         REQUIRES reader_document freertos esp_timer)
     set(graphics_target ${COMPONENT_LIB})
+    # ESP32-S31 ROM tjpgd uses an incompatible JDEC struct layout.
+    foreach(symbol jd_prepare jd_decomp)
+        target_compile_definitions(${COMPONENT_LIB} PRIVATE ${symbol}=pico_${symbol})
+    endforeach()
+    target_compile_options(${COMPONENT_LIB} PRIVATE -O2)
 else()
     add_library(reader_graphics graphics.cpp english_hyphenation.cpp ${image_sources} ${ft_sources})
     target_include_directories(reader_graphics PUBLIC include

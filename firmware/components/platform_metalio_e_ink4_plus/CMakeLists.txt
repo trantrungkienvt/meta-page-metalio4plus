@@ -17,7 +17,6 @@ idf_component_register(
         "${VENDOR_DIR}/display/epdiy/displays.c"
         "${VENDOR_DIR}/display/epdiy/epdiy.c"
         "${VENDOR_DIR}/display/epdiy/epdiy_riscv_ve_stub.c"
-        "${VENDOR_DIR}/display/epdiy/font.c"
         "${VENDOR_DIR}/display/epdiy/highlevel.c"
         "${VENDOR_DIR}/display/epdiy/render.c"
         "${VENDOR_DIR}/display/epdiy/output_common/line_queue.c"
@@ -54,9 +53,13 @@ idf_component_register(
         espressif__esp_tinyusb
         esp_driver_gpio
         esp_driver_i2c
+        esp_driver_ledc
         esp_driver_sdmmc
         esp_driver_parlio
+        esp_driver_rmt
+        esp_adc
         esp_lcd
+        esp_hal_i2s
         esp_mm
         fatfs
         sdmmc
@@ -77,6 +80,7 @@ idf_component_register(
 )
 
 target_compile_features(${COMPONENT_LIB} PUBLIC cxx_std_17)
+target_compile_options(${COMPONENT_LIB} PRIVATE -O2)
 
 # ESP32-S31 sleep PMU PSRAM clock handoff backport & linker wrappers.
 if(CONFIG_IDF_TARGET_ESP32S31)

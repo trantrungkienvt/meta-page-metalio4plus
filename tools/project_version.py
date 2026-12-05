@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 from pathlib import Path
+import os
 import re
 import subprocess
 import sys
@@ -23,7 +24,8 @@ def project_version(root=ROOT, require_release=False):
     released = not dirty and 'v' + base in tags
     if require_release and (not released or any(tag != 'v' + base for tag in tags if tag.startswith('v'))):
         raise ValueError('Release requires a clean checkout and a matching v<version> tag at HEAD')
-    result = base if released else base + '+g' + commit[:7] + ('.dirty' if dirty else '')
+    clean_override = os.environ.get('PICO_PAGE_CLEAN_VERSION') == '1'
+    result = base if (released or clean_override) else base + '+g' + commit[:7] + ('.dirty' if dirty else '')
     # ESP-IDF stores a NUL-terminated version in a 32-byte application descriptor field.
     if len(result) > 31:
         raise ValueError('Application version exceeds the 31-byte ESP-IDF limit')

@@ -105,7 +105,7 @@ struct Font::FileStream {
         }
         unsigned long filled = 0;
         while (filled < count) {
-            const auto size = std::min<unsigned long>(count - filled, std::numeric_limits<ssize_t>::max());
+            const auto size = std::min<std::size_t>(count - filled, static_cast<std::size_t>(std::numeric_limits<ssize_t>::max()));
             const auto received = ::read(fd, buffer + filled, size);
             if (received < 0 && errno == EINTR) continue;
             if (received < 0) file_offset = -1;
@@ -478,9 +478,9 @@ FontMetrics Font::metrics() const {
 std::uint64_t Font::glyph_key(char32_t scalar, bool bold, bool italic, int weight_adjustment) const {
     if (!contains(scalar))
         return (std::uint64_t(pixel_size_) << 32) | (invisible_without_glyph(scalar) ? 0xfffffffdU : cjk(scalar) ? 0xffffffffU : 0xfffffffeU);
-    const auto adjustment = std::clamp(weight_adjustment, -1, 1) + 1;
+    const auto adjustment = std::clamp(weight_adjustment, -1, 3) + 1;
     return (std::uint64_t(bold) << 63) | (std::uint64_t(weight_) << 60) | (std::uint64_t(italic) << 59) |
-        (std::uint64_t(adjustment) << 57) | (std::uint64_t(pixel_size_) << 32) | std::uint32_t(scalar);
+        (std::uint64_t(adjustment) << 56) | (std::uint64_t(pixel_size_) << 32) | std::uint32_t(scalar);
 }
 
 bool Font::placeholder(char32_t scalar, Glyph& glyph) {
@@ -504,7 +504,8 @@ bool Font::rasterize(char32_t scalar, bool bold, bool italic, int weight_adjustm
     const auto loaded = FT_Load_Char(static_cast<FT_Face>(face_), scalar, FT_LOAD_DEFAULT | FT_LOAD_TARGET_NORMAL);
     if (loaded) return fail("Font glyph load failed", loaded, scalar);
     const auto slot = static_cast<FT_Face>(face_)->glyph;
-    const int adjustment = weight_adjustment < 0 ? -pixel_size_ / 2 : weight_adjustment > 0 ? pixel_size_ : 0;
+    const int clamped_adj = std::clamp(weight_adjustment, -1, 3);
+    const int adjustment = clamped_adj < 0 ? -pixel_size_ / 2 : clamped_adj * pixel_size_;
     const int strength = pixel_size_ * static_cast<int>(weight_) + adjustment;
     if (strength && slot->format == FT_GLYPH_FORMAT_OUTLINE) {
         const auto adjusted = FT_Outline_Embolden(&slot->outline, strength);
@@ -765,6 +766,8 @@ Page layout_page(Font& font, std::u32string_view text, std::size_t start, const 
         page.error = "Line height cannot contain the complete font line"; return page;
     }
     const auto select_slot = [&](std::uint16_t families, char32_t scalar) -> std::uint8_t {
+        // Prefer the user's selected SD/body font in Publisher layout; fall back to EPUB embedded fonts only for missing glyphs.
+        if (font.contains(scalar)) return 0;
         for (; fonts && families; families >>= 4) {
             const auto slot = static_cast<std::uint8_t>(families & 15);
             auto& candidate = font_for_slot(font, fonts, slot);

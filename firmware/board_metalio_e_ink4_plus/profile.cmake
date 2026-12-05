@@ -1,5 +1,5 @@
 set(PICO_PAGE_BOARD_ID "metalio_e_ink4_plus")
-set(PICO_PAGE_MANIFEST_URL "")
+set(PICO_PAGE_MANIFEST_URL "https://raw.githubusercontent.com/trantrungkienvt/meta-page-metalio4plus/gh-pages/manifest.json")
 set(PICO_PAGE_UPDATE_LAYOUT "ota7")
 set(pico_page_partition_table "${CMAKE_CURRENT_LIST_DIR}/../partitions.build.csv")
 cmake_path(NORMAL_PATH pico_page_partition_table)

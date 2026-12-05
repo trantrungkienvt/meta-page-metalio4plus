@@ -1199,7 +1199,7 @@ bool safe_existing(const std::string &root, const std::string &relative, struct 
     if (!relative_path(relative))
         return false;
     struct stat st{};
-#ifdef ESP_PLATFORM
+#if defined(ESP_PLATFORM) || defined(_WIN32)
     if (stat((root + "/" + relative).c_str(), &st) != 0) return false;
 #else
     std::size_t end = 0;
@@ -1229,6 +1229,41 @@ CoverEntry cover_entry(const std::string &relative, const struct stat &info, int
             static_cast<std::size_t>((width + 1) / 2) * height};
 }
 
+bool read_library_metadata(const FileStore& store, const std::string& root, const std::string& relative,
+                           const struct stat& info, std::string& title, std::string& author,
+                           bool parse_if_missing, const std::function<bool()>& stop) {
+    title.clear(); author.clear();
+    char name[48];
+    std::snprintf(name, sizeof(name), "metadata/%016llx", path_hash(relative));
+    const std::string header = "PPMETA1\n" + relative + "\n" + std::to_string(info.st_size) + " " +
+                               std::to_string(static_cast<long long>(info.st_mtime)) + "\n";
+    std::string cached;
+    if (store.load_cache(name, 4096, cached) == StoreStatus::Ok &&
+        cached.size() >= header.size() && cached.compare(0, header.size(), header) == 0) {
+        const auto body = std::string_view(cached).substr(header.size());
+        const auto nl = body.find('\n');
+        if (nl != std::string_view::npos) {
+            title.assign(body.substr(0, nl));
+            auto rest = body.substr(nl + 1);
+            const auto nl2 = rest.find('\n');
+            author.assign(nl2 == std::string_view::npos ? rest : rest.substr(0, nl2));
+            return true;
+        }
+    }
+    if (!parse_if_missing || (stop && stop())) return false;
+    std::string parsed_title, parsed_author;
+    if (!EpubDocument::read_metadata(root + "/" + relative, parsed_title, parsed_author, stop)) return false;
+    auto sanitize = [](std::string s) {
+        for (auto& c : s) if (c == '\r' || c == '\n' || c == '\t') c = ' ';
+        if (s.size() > 512) s.resize(512);
+        return s;
+    };
+    title = sanitize(std::move(parsed_title));
+    author = sanitize(std::move(parsed_author));
+    store.save_cache(name, header + title + "\n" + author + "\n");
+    return true;
+}
+
 void read_library_labels(const FileStore& store, const std::string& root, const std::string& path,
                          i18n::Language language, bool status, bool position, bool recently_opened,
                          LibraryItemDetails& item) {
@@ -1241,7 +1276,7 @@ void read_library_labels(const FileStore& store, const std::string& root, const 
     std::size_t length = 0;
     bool unreadable = false;
     for (const auto* suffix : {"/progress.json", "/progress.json.bak"}) {
-        if (auto* file = std::fopen((root + "/" + path + ".picopage" + suffix).c_str(), "rb")) {
+        if (auto* file = std::fopen((root + "/" + path + ".metapage" + suffix).c_str(), "rb")) {
             length = std::fread(record, 1, sizeof(record) - 1, file);
             unreadable = unreadable || std::ferror(file);
             std::fclose(file);
@@ -1360,7 +1395,7 @@ void ContentJob::prepare_cover() {
 }
 void ContentJob::open_book() {
     const StageTimer timer{"book_open_worker", 0};
-    const auto stop = [this] { return cancelled_.load(std::memory_order_relaxed); };
+    const auto stop = [this] { return checkpoint(); };
     struct stat before{}, after{};
     if (stat(request.path.c_str(), &before) != 0) { result.error = "Book file unavailable"; return; }
     auto* parked_reader = request.chapter_session && request.chapter_session->document.read_stats().stream_active
@@ -1579,6 +1614,11 @@ void ContentJob::library_covers() {
         if (source.status || source.position) {
             read_library_labels(store, request.root, source.path, request.library_language,
                                 source.status, source.position, source.recently_opened, details);
+        }
+        if (source.metadata && !stop()) {
+            details.has_metadata = read_library_metadata(store, request.root, source.path, before,
+                                                         details.title, details.author, true, stop);
+            if (!details.has_metadata && !stop()) details.has_metadata = true;
         }
         if (!source.cover || stop()) continue;
         const auto cached = cover_entry(source.path, before, kLibraryCoverWidth, kLibraryCoverHeight, true);

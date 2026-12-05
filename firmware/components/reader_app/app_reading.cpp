@@ -121,7 +121,7 @@ void ReaderApp::Impl::footer() {
          notice().empty() ? footer_position_text() : message, 36, 1156, 24, 476, 3);
     footer_charging = battery_charging;
     if (footer_device == reading_footer::Device::Clock) {
-        center(reading_footer::clock(std::time(nullptr), 8 * 60), reading_footer::device_left, 1156,
+        center(reading_footer::clock(std::time(nullptr), 7 * 60), reading_footer::device_left, 1156,
                684 - reading_footer::device_left, 24, 3);
     } else if (footer_device == reading_footer::Device::Battery) {
         draw_battery_icon(623, 1175);
@@ -199,6 +199,10 @@ void ReaderApp::Impl::reclaim_caches() {
         chapter_cache.reset(); chapter_cache_write_needed = false; ++cache_evictions;
         if (!pressure()) return;
     }
+    for (auto& item : identities) {
+        if (item.second.book_index) { item.second.book_index.reset(); ++cache_evictions; }
+    }
+    if (!pressure()) return;
     if (yield_counting_session()) { defer_counting(); return; }
     const StageTimer timer{"cache_reclaim"};
     if (!covers.empty()) { covers.clear(); ++cache_evictions; }

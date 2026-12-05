@@ -12,7 +12,9 @@
 #include "boards/common/display/epdiy/epd_highlevel.h"
 #include "boards/common/display/epdiy/epdiy.h"
 #include "boards/common/display/epdiy/panel/epd_board_adapter.h"
+extern "C" {
 #include "boards/common/display/epdiy/tps65185/tps65185.h"
+}
 #include "boards/common/display/epdiy/waveforms/my_waveform.h"
 #include "boards/common/power/bq27220/bq27220_gauge.h"
 #include "boards/common/power/s31_sleep/s31_sleep.h"
@@ -27,6 +29,7 @@
 #include <cstring>
 
 #include "driver/gpio.h"
+#include "driver/ledc.h"
 #include "driver/sdmmc_host.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
@@ -53,9 +56,17 @@ constexpr std::uint8_t kFtRegChipId = 0xA3;
 constexpr int kFtEventDown = 0;
 constexpr int kFtEventUp = 1;
 constexpr int kFtEventContact = 2;
-constexpr std::size_t kSdDmaBytes = 4096;
+constexpr std::size_t kSdDmaBytes = 16384;
+constexpr std::size_t kSdDmaFallbackBytes = 4096;
 constexpr std::int64_t kDebounceUs = 30'000;
 constexpr std::int64_t kPowerLongPressUs = 1'500'000;
+constexpr ledc_mode_t kFlLedcMode = LEDC_LOW_SPEED_MODE;
+constexpr ledc_timer_t kFlLedcTimer = LEDC_TIMER_0;
+constexpr ledc_channel_t kFlChCool = LEDC_CHANNEL_0;
+constexpr ledc_channel_t kFlChWarm = LEDC_CHANNEL_1;
+constexpr ledc_timer_bit_t kFlLedcRes = LEDC_TIMER_10_BIT;
+constexpr std::uint32_t kFlDutyMax = 1023;
+constexpr std::uint32_t kFlFreqHz = 20000;
 
 constexpr gpio_num_t kSdPins[] = {
     SDMMC_CLK_PIN, SDMMC_CMD_PIN, SDMMC_D0_PIN, SDMMC_D1_PIN, SDMMC_D2_PIN, SDMMC_D3_PIN,
@@ -82,12 +93,15 @@ std::string mount_error;
 
 sdmmc_card_t* sd_card = nullptr;
 void* sd_dma_buffer = nullptr;
+std::size_t sd_dma_buffer_bytes = 0;
 
 EpdiyHighlevelState display{};
 PanelPower panel_power;
 PresentTiming timing{};
 PageWaveform page_waveform = PageWaveform::Gray16;
 PageWaveform selected_effect = PageWaveform::Gray16;
+bool frontlight_ready = false;
+FrontlightState frontlight_state{};
 
 esp_pm_lock_handle_t performance_lock = nullptr;
 bool performance_high = false;
@@ -147,13 +161,78 @@ void IRAM_ATTR boot_button_interrupt(void*) {
     if (woken) portYIELD_FROM_ISR();
 }
 
-void force_frontlight_off() {
+void apply_frontlight_pwm(bool enabled, int brightness, int warmth) {
+    if (!frontlight_ready) return;
+    const int b = enabled ? std::clamp(brightness, 0, 100) : 0;
+    if (b <= 0) {
+        ledc_stop(kFlLedcMode, kFlChCool, 0);
+        ledc_stop(kFlLedcMode, kFlChWarm, 0);
+        return;
+    }
+    const int w = std::clamp(warmth, 0, 100);
+    const std::uint32_t duty = (kFlDutyMax * static_cast<std::uint32_t>(b) * BOARD_FRONTLIGHT_MAX_OUTPUT_PERCENT) / 10000;
+    const std::uint32_t cool_mix = std::min<std::uint32_t>(100, static_cast<std::uint32_t>(2 * (100 - w)));
+    const std::uint32_t warm_mix = std::min<std::uint32_t>(100, static_cast<std::uint32_t>(2 * w));
+    const std::uint32_t cool_duty = duty * cool_mix / 100;
+    const std::uint32_t warm_duty = duty * warm_mix / 100;
+    if (cool_duty == 0) {
+        ledc_stop(kFlLedcMode, kFlChCool, 0);
+    } else {
+        ledc_set_duty(kFlLedcMode, kFlChCool, cool_duty);
+        ledc_update_duty(kFlLedcMode, kFlChCool);
+    }
+    if (warm_duty == 0) {
+        ledc_stop(kFlLedcMode, kFlChWarm, 0);
+    } else {
+        ledc_set_duty(kFlLedcMode, kFlChWarm, warm_duty);
+        ledc_update_duty(kFlLedcMode, kFlChWarm);
+    }
+}
+
+void init_frontlight_pwm() {
+    gpio_hold_dis(FL_COOL_PIN);
+    gpio_hold_dis(FL_WARM_PIN);
+    ledc_timer_config_t timer{};
+    timer.speed_mode = kFlLedcMode;
+    timer.duty_resolution = kFlLedcRes;
+    timer.timer_num = kFlLedcTimer;
+    timer.freq_hz = kFlFreqHz;
+    timer.clk_cfg = LEDC_AUTO_CLK;
+    if (ledc_timer_config(&timer) != ESP_OK) {
+        ESP_LOGW(tag, "Frontlight LEDC timer init failed");
+        return;
+    }
+    ledc_channel_config_t ch{};
+    ch.gpio_num = FL_COOL_PIN;
+    ch.speed_mode = kFlLedcMode;
+    ch.channel = kFlChCool;
+    ch.timer_sel = kFlLedcTimer;
+    ch.duty = 0;
+    if (ledc_channel_config(&ch) != ESP_OK) return;
+    ch.gpio_num = FL_WARM_PIN;
+    ch.channel = kFlChWarm;
+    if (ledc_channel_config(&ch) != ESP_OK) return;
+    frontlight_ready = true;
+    apply_frontlight_pwm(false, 0, 50);
+}
+
+void force_frontlight_off(bool latch_for_sleep = false) {
+    if (frontlight_ready) {
+        ledc_stop(kFlLedcMode, kFlChCool, 0);
+        ledc_stop(kFlLedcMode, kFlChWarm, 0);
+    }
     const gpio_num_t pins[] = {FL_COOL_PIN, FL_WARM_PIN};
     for (const gpio_num_t pin : pins) {
+        gpio_hold_dis(pin);
         gpio_reset_pin(pin);
         gpio_set_direction(pin, GPIO_MODE_OUTPUT);
+        gpio_set_pull_mode(pin, GPIO_PULLDOWN_ONLY);
         gpio_set_level(pin, 0);
+        if (latch_for_sleep) {
+            gpio_hold_en(pin);
+        }
     }
+    frontlight_ready = false;
 }
 
 bool check_s31_dma_buffer(int slot, const void* buffer, std::size_t size) {
@@ -169,8 +248,14 @@ bool mount_sd_card(std::string& error) {
     std::size_t alignment = 4;
     if (esp_cache_get_alignment(dma_caps, &alignment) != ESP_OK || alignment < 4) alignment = 4;
     if (!sd_dma_buffer) {
-        sd_dma_buffer = heap_caps_aligned_alloc(alignment, kSdDmaBytes, dma_caps);
+        sd_dma_buffer_bytes = kSdDmaBytes;
+        sd_dma_buffer = heap_caps_aligned_alloc(alignment, sd_dma_buffer_bytes, dma_caps);
         if (!sd_dma_buffer) {
+            sd_dma_buffer_bytes = kSdDmaFallbackBytes;
+            sd_dma_buffer = heap_caps_aligned_alloc(alignment, sd_dma_buffer_bytes, dma_caps);
+        }
+        if (!sd_dma_buffer) {
+            sd_dma_buffer_bytes = 0;
             card_issue = pico_page::CardIssue::Unreadable;
             mount_error = "SD DMA buffer allocation failed";
             error = mount_error;
@@ -184,7 +269,7 @@ bool mount_sd_card(std::string& error) {
     host.check_buffer_alignment = check_s31_dma_buffer;
 #endif
     host.dma_aligned_buffer = sd_dma_buffer;
-    host.unaligned_multi_block_rw_max_chunk_size = kSdDmaBytes / 512;
+    host.unaligned_multi_block_rw_max_chunk_size = sd_dma_buffer_bytes / 512;
 
     sdmmc_slot_config_t slot = SDMMC_SLOT_CONFIG_DEFAULT();
     slot.width = 4;
@@ -204,8 +289,9 @@ bool mount_sd_card(std::string& error) {
     mount_cfg.allocation_unit_size = 16 * 1024;
 
     esp_err_t result = esp_vfs_fat_sdmmc_mount(card_mount_path(), &host, &slot, &mount_cfg, &sd_card);
-    if (result != ESP_OK) {
-        // Retry at default 20 MHz in case a slower card fails high-speed init.
+    if (result != ESP_OK && result != ESP_ERR_TIMEOUT && result != ESP_FAIL) {
+        ESP_LOGW(tag, "SDMMC 40MHz mount failed (%s); falling back to 20MHz", esp_err_to_name(result));
+        sd_card = nullptr;
         host.max_freq_khz = SDMMC_FREQ_DEFAULT;
         result = esp_vfs_fat_sdmmc_mount(card_mount_path(), &host, &slot, &mount_cfg, &sd_card);
     }
@@ -224,7 +310,7 @@ bool mount_sd_card(std::string& error) {
     mounted = true;
     card_issue = pico_page::CardIssue::Removed;
     mount_error.clear();
-    ESP_LOGI(tag, "SD card mounted at %s (4-bit SDMMC)", card_mount_path());
+    ESP_LOGI(tag, "SD card mounted at %s (4-bit SDMMC @ %d kHz)", card_mount_path(), host.max_freq_khz);
     return true;
 }
 
@@ -237,6 +323,7 @@ bool unmount_sd_card(std::string& error) {
     if (sd_dma_buffer) {
         heap_caps_free(sd_dma_buffer);
         sd_dma_buffer = nullptr;
+        sd_dma_buffer_bytes = 0;
     }
     if (result != ESP_OK) return failure(error, "SD unmount", result);
     return true;
@@ -256,15 +343,19 @@ void shutdown_panel_if_due(std::int64_t now_us) {
 }
 
 // Portrait (684x1216) -> Native Landscape (1216x684): xP = yL, yP = 683 - xL.
-[[gnu::noinline]] void copy_portrait(const std::uint8_t* packed) {
+[[gnu::noinline]] void copy_portrait(const std::uint8_t* packed, std::optional<RefreshRegion> region = std::nullopt) {
     constexpr int source_stride = width / 2;
     constexpr int native_stride = height / 2;
     constexpr int band = 64;
     static_assert(width % 2 == 0 && height % 2 == 0 && band % 2 == 0);
+    const int x_begin = region ? (region->x & ~1) : 0;
+    const int x_end = region ? std::min(width, (region->x + region->width + 1) & ~1) : width;
+    const int y_begin = region ? (region->y & ~1) : 0;
+    const int y_end = region ? std::min(height, (region->y + region->height + 1) & ~1) : height;
     auto* const output = display.front_fb;
-    for (int first = 0; first < width; first += band) {
-        const int last = std::min(first + band, width);
-        for (int y = 0; y < height; y += 2) {
+    for (int first = x_begin; first < x_end; first += band) {
+        const int last = std::min(first + band, x_end);
+        for (int y = y_begin; y < y_end; y += 2) {
             const auto* low_row = packed + y * source_stride;
             const auto* high_row = low_row + source_stride;
             for (int column = first / 2; column < last / 2; ++column) {
@@ -276,6 +367,22 @@ void shutdown_panel_if_due(std::int64_t now_us) {
             }
         }
     }
+}
+
+bool region_unchanged(std::optional<RefreshRegion> region) {
+    if (!region) return std::memcmp(display.front_fb, display.back_fb, framebuffer_bytes) == 0;
+    constexpr int native_stride = height / 2;
+    const int x_begin = region->x & ~1;
+    const int x_end = std::min(width, (region->x + region->width + 1) & ~1);
+    const int y_begin = (region->y & ~1) / 2;
+    const int y_bytes = (std::min(height, (region->y + region->height + 1) & ~1) - (region->y & ~1)) / 2;
+    const int row_begin = width - x_end;
+    const int row_end = width - x_begin;
+    for (int row = row_begin; row < row_end; ++row) {
+        const std::size_t offset = static_cast<std::size_t>(row) * native_stride + y_begin;
+        if (std::memcmp(display.front_fb + offset, display.back_fb + offset, y_bytes) != 0) return false;
+    }
+    return true;
 }
 
 esp_err_t ft6336_read(std::uint8_t reg, std::uint8_t* buf, std::size_t n) {
@@ -587,6 +694,7 @@ bool initialize(std::string& error) {
     epd_board_adapter_boot_release_holds();
     S31SleepInit();
     force_frontlight_off();
+    init_frontlight_pwm();
 
     // ESP32-S31 supports up to 320 MHz; keep 80 MHz minimum when idle.
     esp_pm_config_t power{320, 80, false};
@@ -695,6 +803,14 @@ bool set_page_effect_waveform(PageWaveform waveform, std::string& error) {
 }
 
 PresentTiming present_timing() { return timing; }
+bool frontlight_supported() { return BOARD_HAS_FRONTLIGHT != 0 && frontlight_ready; }
+void set_frontlight(const FrontlightState& state) {
+    frontlight_state.enabled = state.enabled;
+    frontlight_state.brightness = std::clamp(state.brightness, 0, 100);
+    frontlight_state.warmth = std::clamp(state.warmth, 0, 100);
+    if (!frontlight_ready) init_frontlight_pwm();
+    apply_frontlight_pwm(frontlight_state.enabled, frontlight_state.brightness, frontlight_state.warmth);
+}
 const char* card_mount_path() { return "/sdcard"; }
 const char* card_root() { return mounted ? card_mount_path() : nullptr; }
 pico_page::CardIssue card_start_issue() { return card_issue; }
@@ -783,8 +899,8 @@ bool present(const std::uint8_t* packed, std::size_t size, bool full_clean,
     const bool clear = full_clean || !baseline_valid;
     set_performance(true);
     const auto started = esp_timer_get_time();
-    copy_portrait(packed);
-    const bool unchanged = !clear && std::memcmp(display.front_fb, display.back_fb, framebuffer_bytes) == 0;
+    copy_portrait(packed, clear ? std::nullopt : region);
+    const bool unchanged = !clear && region_unchanged(region);
     const auto copied = esp_timer_get_time();
     timing = {copied - started, 0, 0};
     if (unchanged) return true;
@@ -809,13 +925,17 @@ bool present(const std::uint8_t* packed, std::size_t size, bool full_clean,
         epd_clear();
         draw_result = epd_hl_update_screen_from_white(&display, MODE_GC16, temperature);
     } else {
-        const EpdWaveform* wf = &MY_WAVEFORM;
-        if (page_waveform == PageWaveform::Gray8 && my_waveform_gray8() != nullptr) {
-            wf = my_waveform_gray8();
+        // Balanced (Gray16): trimmed 16-gray GL16 (~31-32 frames, full 16-level grayscale at ~30-frame speed).
+        // Fast (Gray8): 14-frame DU for ultra-responsive page turns.
+        const EpdWaveform* wf = my_waveform_fast() ? my_waveform_fast() : &MY_WAVEFORM;
+        EpdDrawMode base_mode = MODE_GL16;
+        if (page_waveform == PageWaveform::Gray8 && my_waveform_fast_du() != nullptr) {
+            wf = my_waveform_fast_du();
+            base_mode = MODE_DU;
         }
         epd_hl_waveform(&display, wf);
         const auto mode = static_cast<EpdDrawMode>(
-            MODE_GL16 | (changed_pixels_only ? MODE_SKIP_UNCHANGED : 0));
+            base_mode | (changed_pixels_only ? MODE_SKIP_UNCHANGED : 0));
         if (region) {
             // Portrait {x, y, w, h} -> Native Landscape {xP=y, yP=width-x-w, wP=h, hP=w}.
             const EpdRect area{
@@ -916,7 +1036,15 @@ bool sleep(std::string& error, bool& entered_sleep) {
     suppress_touch = true;
     xQueueReset(input_events);
     touch_moves.clear();
-    force_frontlight_off();
+    force_frontlight_off(true);
+
+    // ESP32-S31 loses SDMMC controller state across light sleep; cleanly unmount before
+    // sleeping and remount on wake (matching Metalio power_hw_sd_park/restore).
+    const bool sd_was_mounted = mounted;
+    if (sd_was_mounted) {
+        std::string sd_err;
+        unmount_sd_card(sd_err);
+    }
 
     esp_err_t res = epd_board_adapter_tps_enter_sleep();
     if (res == ESP_OK) {
@@ -955,6 +1083,14 @@ bool sleep(std::string& error, bool& entered_sleep) {
     epd_board_adapter_ioexp_restore_keys();
     epd_board_adapter_sleep_restore_rails();
     epd_board_adapter_bus_restore();
+    if (sd_was_mounted) {
+        std::string sd_err;
+        if (!mount_sd_card(sd_err)) {
+            ESP_LOGW(tag, "SD remount after sleep failed: %s", sd_err.c_str());
+        }
+    }
+    init_frontlight_pwm();
+    apply_frontlight_pwm(frontlight_state.enabled, frontlight_state.brightness, frontlight_state.warmth);
     if (touch_present.load(std::memory_order_relaxed)) {
         init_ft6336();
     }

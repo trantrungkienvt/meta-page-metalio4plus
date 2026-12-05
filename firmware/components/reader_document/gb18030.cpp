@@ -4,6 +4,13 @@
 #include <cstddef>
 
 namespace pico_page::gb18030 {
+#ifdef ESP_PLATFORM
+Decoder::Result Decoder::feed(std::uint8_t byte, char32_t& scalar) {
+    if (byte < 0x80) { scalar = byte; return Result::Complete; }
+    count_ = 0;
+    return Result::Invalid;
+}
+#else
 namespace {
 
 struct Range { std::uint32_t first, last, scalar; };
@@ -50,6 +57,7 @@ Decoder::Result Decoder::feed(std::uint8_t byte, char32_t& scalar) {
     scalar = range.scalar + pointer - range.first;
     return Result::Complete;
 }
+#endif
 
 bool decode(std::string_view bytes, std::u32string& text) {
     Decoder decoder;

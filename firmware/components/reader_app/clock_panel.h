@@ -29,7 +29,7 @@ inline LastCalibration last_calibration(std::int64_t now, std::int64_t last, boo
     const auto time = reading_footer::clock(static_cast<std::time_t>(last), clock_time::utc8_offset_seconds / 60);
     const auto date_time = local_date(last) + " " + time;
     if (now < clock_time::floor) return {date_time, tr("断电后需重新校准")};
-    if (!clock_time::valid(now) || last > now) return {date_time, tr("UTC+8 · 时间异常")};
+    if (!clock_time::valid(now) || last > now) return {date_time, tr("UTC+7 · 时间异常")};
     const auto day = [](std::int64_t utc) {
         return (utc + clock_time::utc8_offset_seconds) / clock_time::unix_seconds_per_day;
     };

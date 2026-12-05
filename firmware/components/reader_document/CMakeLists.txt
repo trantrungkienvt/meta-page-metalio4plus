@@ -8,6 +8,7 @@ if(ESP_PLATFORM)
         PRIV_INCLUDE_DIRS ${document_private_includes} REQUIRES reader_core mbedtls esp_hw_support
         PRIV_REQUIRES esp_timer)
     target_compile_features(${COMPONENT_LIB} PUBLIC cxx_std_17)
+    target_compile_options(${COMPONENT_LIB} PRIVATE -O2)
     target_compile_definitions(${COMPONENT_LIB} PRIVATE ${document_definitions})
     # ESP32-S3 ROM miniz uses an incompatible decompressor layout. PNG shares this API.
     foreach(symbol mz_adler32 mz_crc32 mz_free tinfl_decompress

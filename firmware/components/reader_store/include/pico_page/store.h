@@ -56,7 +56,7 @@ inline bool operator==(const SlotDigest& a, const SlotDigest& b) { return a.size
 inline bool operator!=(const SlotDigest& a, const SlotDigest& b) { return !(a == b); }
 
 /**
- * Bookmarks of one book as loaded from `<book>.picopage/bookmarks.json`.
+ * Bookmarks of one book as loaded from `<book>.metapage/bookmarks.json`.
  * Ok and Missing carry a usable (possibly empty) list. IdentityMismatch means the file belongs
  * to other content; its bookmarks are withheld, and the next save archives it first.
  * Invalid, UnsupportedVersion, IoError and UnsafePath forbid saving until reloaded.
@@ -96,9 +96,9 @@ bool valid_lock_screen_name(const std::string& name);
 bool valid_dictionary_id(const std::string& path);
 
 struct ReaderSettings {
-    i18n::Language language = i18n::Language::SimplifiedChinese;
+    i18n::Language language = i18n::Language::English;
     StatisticsOptions statistics;
-    std::string font = "Fonts/LXGWWenKai-Regular.ttf";
+    std::string font = "Fonts/Literata.ttf";
     std::string font_weight = "regular";  // light, regular, medium or bold; unsupported heavier weights are synthesized.
     int original_weight_adjustment = 0;
     int font_size_px = 38;
@@ -126,6 +126,9 @@ struct ReaderSettings {
     std::string sleep_screen = "cover";  // Global only: cover, reading, simple or custom.
     std::string sleep_image;  // Global only; empty selects alphabetical rotation.
     bool sleep_overlay = false;  // Global only; composite transparent PNGs over the pre-sleep frame.
+    bool frontlight_enabled = false;  // Global only; dual-channel frontlight switch.
+    int frontlight_brightness = 40;  // Global only; 0..100.
+    int frontlight_warmth = 50;  // Global only; 0 (cool) .. 100 (warm).
 };
 
 struct ConfigDiagnostic {
@@ -391,7 +394,7 @@ public:
                             const std::string& book_id, const std::string& revision) const;
 
     /**
-     * Replaces PicoPage/network.toml or PicoPage/sync.toml with exact bytes of at most 8 KiB.
+     * Replaces MetaPage/network.toml or MetaPage/sync.toml with exact bytes of at most 8 KiB.
      * The previous contents are not kept as a backup because they hold credentials.
      * Any other name is rejected. The caller validates the contents.
      */
@@ -399,7 +402,7 @@ public:
                              std::string& error) const;
 
     /**
-     * Deletes PicoPage/network.toml or PicoPage/sync.toml; any other name is rejected. Missing
+     * Deletes MetaPage/network.toml or MetaPage/sync.toml; any other name is rejected. Missing
      * when the file does not exist. No backup is kept because the file holds credentials.
      */
     StoreStatus remove_private(const std::string& name) const;
@@ -412,7 +415,7 @@ public:
      */
     StorageUsage storage_usage(const std::function<bool()>& stop = {}) const;
 
-    /** Deletes only PicoPage/cache children after all users of those files stop.
+    /** Deletes only MetaPage/cache children after all users of those files stop.
      * Checks stop between directory entries; cancellation returns Cancelled and may leave
      * some children deleted. A single filesystem operation cannot be interrupted.
      */
@@ -445,7 +448,7 @@ public:
     std::int64_t last_clock_sync() const;
     StoreStatus save_clock_sync(std::int64_t utc_seconds) const;
 
-    /** Reads a rebuildable file below PicoPage/cache. Admission receives its bounded byte size
+    /** Reads a rebuildable file below MetaPage/cache. Admission receives its bounded byte size
      * before allocation; refusal returns Invalid. The caller validates the contents. */
     StoreStatus load_cache(const std::string& name, std::size_t limit, std::string& bytes,
                            const std::function<bool(std::size_t)>& admit = {}) const;
@@ -468,7 +471,7 @@ public:
                             std::unique_ptr<CacheWriter>& writer) const;
 
     /**
-     * Replaces a rebuildable file below PicoPage/cache, creating parent directories.
+     * Replaces a rebuildable file below MetaPage/cache, creating parent directories.
      * An interrupted call may leave the entry missing; it never holds user data.
      * Prefix, payload and suffix are written in order without concatenation.
      * All input buffers are borrowed until this synchronous call returns.

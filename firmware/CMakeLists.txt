@@ -11,7 +11,7 @@ endif()
 
 include(../tools/project_version.cmake)
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
-project(pico_page_ota7)
+project(meta_page_ota7)
 if(CONFIG_APP_PROJECT_VER_FROM_CONFIG OR CONFIG_APP_EXCLUDE_PROJECT_VER_VAR)
     message(FATAL_ERROR "The application version must come from firmware/version.txt.")
 endif()

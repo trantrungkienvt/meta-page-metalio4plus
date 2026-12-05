@@ -78,4 +78,12 @@ struct PresentTiming {
 };
 PresentTiming present_timing();
 
+struct FrontlightState {
+    bool enabled = false;
+    int brightness = 40;  // 0..100
+    int warmth = 50;      // 0 (cool) .. 100 (warm)
+};
+bool frontlight_supported();
+void set_frontlight(const FrontlightState& state);
+
 }

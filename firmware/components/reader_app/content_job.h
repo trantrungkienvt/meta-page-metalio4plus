@@ -30,9 +30,13 @@ struct CoverEntry {
 };
 CoverEntry cover_entry(const std::string& relative, const struct stat& info, int width, int height, bool crop);
 struct LibraryItemDetails {
-    std::string status, position;
+    std::string status, position, title, author;
+    bool has_metadata = false;
     std::optional<std::vector<std::uint8_t>> cover;
 };
+bool read_library_metadata(const FileStore& store, const std::string& root, const std::string& relative,
+                           const struct stat& info, std::string& title, std::string& author,
+                           bool parse_if_missing, const std::function<bool()>& stop = {});
 void read_library_labels(const FileStore& store, const std::string& root, const std::string& path,
                          i18n::Language language, bool status, bool position, bool recently_opened,
                          LibraryItemDetails& item);
@@ -125,7 +129,7 @@ public:
     static constexpr std::size_t cold_image_memory_required_bytes = 2 * (684U * 1216U / 2) + 768U * 1024;
     struct CoverSource {
         std::string path;
-        bool cover = true, status = false, position = false, recently_opened = false;
+        bool cover = true, status = false, position = false, recently_opened = false, metadata = false;
     };
     struct Request {
         std::string path, font;

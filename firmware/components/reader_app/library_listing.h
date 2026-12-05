@@ -10,6 +10,8 @@ struct Entry {
     bool directory;
     std::string status = {};
     bool described = false;
+    std::string title = {}, author = {};
+    bool metadata_loaded = false;
     std::size_t recent_rank = RecentBook::limit;
     std::int64_t opened_at = 0;
 };

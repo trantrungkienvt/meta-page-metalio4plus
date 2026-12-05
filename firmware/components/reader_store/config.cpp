@@ -78,7 +78,7 @@ bool apply(toml_datum_t table, bool book, ReaderSettings& settings, ConfigDiagno
         return false;
     }
     if (!(book ? allowed_fields(table, {"schema_version", "reader", "display"}, "", diagnostic)
-               : allowed_fields(table, {"schema_version", "reader", "display", "library", "power", "network", "dictionary", "onboarding", "system", "statistics"}, "", diagnostic)) ||
+               : allowed_fields(table, {"schema_version", "reader", "display", "library", "power", "frontlight", "network", "dictionary", "onboarding", "system", "statistics"}, "", diagnostic)) ||
         !allowed_fields(toml_get(table, "reader"), {"font", "font_weight", "original_weight_adjustment", "font_size_px", "line_height", "margin_x_px", "paragraph_gap_lines", "indent_chars", "justify", "fullscreen_reading", "original_epub", "txt_reflow"}, "reader", diagnostic) ||
         !allowed_fields(toml_get(table, "display"), {"refresh_preset", "balanced_full_refresh_pages", "fast_full_refresh_pages"}, "display", diagnostic) ||
         !allowed_fields(toml_get(table, "library"), {"roots", "view", "sort", "folders"}, "library", diagnostic) ||
@@ -87,7 +87,8 @@ bool apply(toml_datum_t table, bool book, ReaderSettings& settings, ConfigDiagno
         !allowed_fields(toml_get(table, "onboarding"), {"done", "in_progress"}, "onboarding", diagnostic) ||
         !allowed_fields(toml_get(table, "statistics"), {"enabled", "minimum_seconds", "maximum_seconds", "language"}, "statistics", diagnostic) ||
         !allowed_fields(toml_get(table, "network"), {"wifi_enabled"}, "network", diagnostic) ||
-        !allowed_fields(toml_get(table, "power"), {"auto_sleep_minutes", "sleep_screen", "sleep_image", "sleep_overlay"}, "power", diagnostic)) return false;
+        !allowed_fields(toml_get(table, "power"), {"auto_sleep_minutes", "sleep_screen", "sleep_image", "sleep_overlay"}, "power", diagnostic) ||
+     !allowed_fields(toml_get(table, "frontlight"), {"enabled", "brightness", "warmth"}, "frontlight", diagnostic)) return false;
 
     auto value = toml_seek(table, "system.language");
     diagnostic.field = "system.language";
@@ -111,8 +112,8 @@ bool apply(toml_datum_t table, bool book, ReaderSettings& settings, ConfigDiagno
     value = toml_seek(table, "reader.original_weight_adjustment");
     if (value.type != TOML_UNKNOWN) {
         diagnostic.field = "reader.original_weight_adjustment";
-        diagnostic.detail = "expected integer in range -1..1";
-        if (value.type != TOML_INT64 || value.u.int64 < -1 || value.u.int64 > 1) return false;
+        diagnostic.detail = "expected integer in range -1..3";
+        if (value.type != TOML_INT64 || value.u.int64 < -1 || value.u.int64 > 3) return false;
         settings.original_weight_adjustment = static_cast<int>(value.u.int64);
     }
     value = toml_seek(table, "reader.justify");
@@ -271,6 +272,27 @@ bool apply(toml_datum_t table, bool book, ReaderSettings& settings, ConfigDiagno
         if (value.type != TOML_INT64 || value.u.int64 < 0 || value.u.int64 > 240) return false;
         settings.auto_sleep_minutes = static_cast<int>(value.u.int64);
     }
+    value = toml_seek(table, "frontlight.enabled");
+    if (value.type != TOML_UNKNOWN) {
+        diagnostic.field = "frontlight.enabled";
+        diagnostic.detail = "expected boolean";
+        if (value.type != TOML_BOOLEAN) return false;
+        settings.frontlight_enabled = value.u.boolean;
+    }
+    value = toml_seek(table, "frontlight.brightness");
+    if (value.type != TOML_UNKNOWN) {
+        diagnostic.field = "frontlight.brightness";
+        diagnostic.detail = "expected integer in range 0..100";
+        if (value.type != TOML_INT64 || value.u.int64 < 0 || value.u.int64 > 100) return false;
+        settings.frontlight_brightness = static_cast<int>(value.u.int64);
+    }
+    value = toml_seek(table, "frontlight.warmth");
+    if (value.type != TOML_UNKNOWN) {
+        diagnostic.field = "frontlight.warmth";
+        diagnostic.detail = "expected integer in range 0..100";
+        if (value.type != TOML_INT64 || value.u.int64 < 0 || value.u.int64 > 100) return false;
+        settings.frontlight_warmth = static_cast<int>(value.u.int64);
+    }
     value = toml_seek(table, "library.view");
     if (value.type != TOML_UNKNOWN) {
         diagnostic.field = "library.view";
@@ -407,6 +429,9 @@ SettingValues setting_values(const ReaderSettings& values, bool global = false) 
         fields.emplace_back("power.sleep_screen", quoted(values.sleep_screen));
         fields.emplace_back("power.sleep_image", quoted(values.sleep_image));
         fields.emplace_back("power.sleep_overlay", values.sleep_overlay ? "true" : "false");
+        fields.emplace_back("frontlight.enabled", values.frontlight_enabled ? "true" : "false");
+        fields.emplace_back("frontlight.brightness", std::to_string(values.frontlight_brightness));
+        fields.emplace_back("frontlight.warmth", std::to_string(values.frontlight_warmth));
     }
     return fields;
 }
@@ -549,7 +574,7 @@ StoreStatus validate_snapshot(const std::string& root, const SettingsSnapshot& s
     }
     for (const bool book : {false, true}) {
         if (book && snapshot.book_path.empty()) continue;
-        const auto path = book ? snapshot.book_path + ".picopage/settings.toml" : "PicoPage/settings.toml";
+        const auto path = book ? snapshot.book_path + ".metapage/settings.toml" : "MetaPage/settings.toml";
         const auto& expected = book ? snapshot.book_source : snapshot.global_source;
         std::string current;
         const auto status = store_internal::read_file(root, path, config_limit, current);
@@ -610,7 +635,7 @@ StoreStatus save_settings(const std::string& root, const SettingsSnapshot& snaps
         error = diagnostic.field + ": " + diagnostic.detail;
         return diagnostic.status;
     }
-    const auto path = book_only ? snapshot.book_path + ".picopage/settings.toml" : "PicoPage/settings.toml";
+    const auto path = book_only ? snapshot.book_path + ".metapage/settings.toml" : "MetaPage/settings.toml";
     const auto& expected = book_only ? snapshot.book_source : snapshot.global_source;
     std::string source = expected.value_or("schema_version = 1\n");
     const auto previous = setting_values(book_only ? effective : global, !book_only);
@@ -669,13 +694,13 @@ StoreStatus FileStore::save_statistics_options(const StatisticsOptions& options,
 SettingsSnapshot FileStore::settings_snapshot(const std::string& book_path) const {
     SettingsSnapshot result;
     result.book_path = book_path;
-    load_layer(root_, "PicoPage/settings.toml", false, result.config, result.global_source);
+    load_layer(root_, "MetaPage/settings.toml", false, result.config, result.global_source);
     result.global_settings = result.config.settings;
     if (!book_path.empty()) {
         if (!store_internal::relative_path(book_path)) {
             result.config.diagnostics.push_back({StoreStatus::UnsafePath, book_path, {}, "expected a card-relative book path"});
         } else {
-            load_layer(root_, book_path + ".picopage/settings.toml", true, result.config, result.book_source);
+            load_layer(root_, book_path + ".metapage/settings.toml", true, result.config, result.book_source);
             std::string extension = book_path.substr(book_path.size() < 4 ? 0 : book_path.size() - 4);
             for (auto& c : extension) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
             if (extension == ".txt") result.config.settings.original_epub = false;

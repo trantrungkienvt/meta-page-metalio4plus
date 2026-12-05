@@ -23,7 +23,7 @@ void ReaderApp::Impl::draw_wifi() {
     const auto known = [&](const std::string& ssid) {
         return std::any_of(wifi_saved.begin(), wifi_saved.end(), [&](const auto& wifi) { return wifi.ssid == ssid; });
     };
-    const auto notice_text = !wifi_notice.empty() ? wifi_notice : !readable ? tr("网络配置无效，请检查 PicoPage/network.toml。")
+    const auto notice_text = !wifi_notice.empty() ? wifi_notice : !readable ? tr("网络配置无效，请检查 MetaPage/network.toml。")
         : std::string(tr(wifi_status.detail.c_str()));
     const auto saved_count = std::to_string(wifi_saved.size());
     switch (wifi_page) {
@@ -56,14 +56,14 @@ void ReaderApp::Impl::draw_wifi() {
                                : can_calibrate ? WifiClock : 0;
         if (calibrating) clock_value += network::live(wifi_hold) ? tr(" · 取消") : tr(" · 结束中");
         else if (can_calibrate) clock_value += tr(" · 校准");
-        std::string clock_detail = calibrating ? tr("UTC+8 · 正在获取网络时间")
-            : !enabled ? tr("UTC+8 · 打开 Wi-Fi 后可校准")
-            : wifi_saved.empty() ? tr("UTC+8 · 添加 Wi-Fi 后可校准")
-            : tr("UTC+8 · 联网时自动校准");
+        std::string clock_detail = calibrating ? tr("UTC+7 · 正在获取网络时间")
+            : !enabled ? tr("UTC+7 · 打开 Wi-Fi 后可校准")
+            : wifi_saved.empty() ? tr("UTC+7 · 添加 Wi-Fi 后可校准")
+            : tr("UTC+7 · 联网时自动校准");
         if (!calibrating && enabled && !wifi_saved.empty() && clock_valid && clock_time::valid(last_clock_sync_at)) {
             const auto last = static_cast<std::time_t>(last_clock_sync_at);
             const auto last_time = clock_panel::local_date(last) + " " + reading_footer::clock(last, clock_time::utc8_offset_seconds / 60);
-            clock_detail = trf("UTC+8 · 上次 {time}", {{"time", last_time}});
+            clock_detail = trf("UTC+7 · 上次 {time}", {{"time", last_time}});
         }
         canvas.line(36, 916, 647, 916, 12, 2);
         value_row(clock_action, tr("时间"), clock_detail, clock_value, 916, 104, false, false);

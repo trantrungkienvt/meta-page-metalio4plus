@@ -188,7 +188,7 @@ bool start_usb_storage(std::string& error) {
     vTaskDelay(pdMS_TO_TICKS(100));
 
     tinyusb_config_t config = TINYUSB_DEFAULT_CONFIG();
-    static const char* strings[] = {"\x09\x04", "Pico Page", "Metalio 4 Plus TF", "PICO-M4P-TF", "TF Card"};
+    static const char* strings[] = {"\x09\x04", "Meta Page", "Metalio 4 Plus TF", "META-M4P-TF", "TF Card"};
     config.descriptor.device = &kDeviceDesc;
     config.descriptor.string = strings;
     config.descriptor.string_count = 5;
@@ -244,7 +244,7 @@ extern "C" {
 void msc_storage_mount_to_usb(void) {}
 void msc_storage_mount_to_app(void) {}
 void tud_msc_inquiry_cb(uint8_t, uint8_t vendor[8], uint8_t product[16], uint8_t revision[4]) {
-    std::memcpy(vendor, "PicoPage", 8);
+    std::memcpy(vendor, "MetaPage", 8);
     std::memcpy(product, "Metalio4Plus TF ", 16);
     std::memcpy(revision, "1.0 ", 4);
 }

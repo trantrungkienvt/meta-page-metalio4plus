@@ -1,9 +1,9 @@
 ---
-name: verify-pico-page
-description: Verify Pico Page changes with its existing host tests, command-line tools, headless reader, and authorized device workbench. Use after an implementation or fix, and for reproduction or acceptance work in this repository. This skill does not authorize flashing, deployment, or hardware operations.
+name: verify-meta-page
+description: Verify Meta Page changes with its existing host tests, command-line tools, headless reader, and authorized device workbench. Use after an implementation or fix, and for reproduction or acceptance work in this repository. This skill does not authorize flashing, deployment, or hardware operations.
 ---
 
-# Verify Pico Page
+# Verify Meta Page
 
 Read the root AGENTS.md verification matrix and select the affected paths from [the feature map](features/README.md). Reuse those commands and existing assertions. Report a missing prerequisite instead of silently reducing coverage.
 

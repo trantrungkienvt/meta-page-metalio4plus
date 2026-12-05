@@ -1,8 +1,6 @@
 #include "pico_page/platform.h"
 #include "display_network_gate.h"
 #include "pico_page/store.h"
-#include "upload_page.h"
-#include "upload_page_hant.h"
 #include "upload_page_en.h"
 #include "esp_random.h"
 #include <algorithm>
@@ -27,7 +25,7 @@ namespace pico_page::platform {
 namespace {
 httpd_handle_t server = nullptr;
 UploadServer upload_session;
-i18n::Language upload_language = i18n::Language::SimplifiedChinese;
+i18n::Language upload_language = i18n::Language::English;
 std::string upload_token, upload_path;
 std::atomic_bool resolver_running{false};
 std::atomic_bool upload_stopping{true};
@@ -214,12 +212,7 @@ esp_err_t upload(httpd_req_t* request) {
 }
 
 esp_err_t transfer_page(httpd_req_t* request) {
-    const char* source = upload_page;
-    switch (upload_language) {
-    case i18n::Language::TraditionalChinese: source = upload_page_hant; break;
-    case i18n::Language::English: source = upload_page_en; break;
-    default: break;
-    }
+    const char* source = upload_page_en;
     auto page = std::string(source);
     page.insert(page.find("<script>") + 8,
                 "const token='" + upload_token + "',route={hotspot:" + (upload_session.code.empty() ? "true" : "false") +
@@ -248,7 +241,7 @@ esp_err_t address_required(httpd_req_t* request, httpd_err_code_t) {
 esp_err_t redirect(httpd_req_t* request, httpd_err_code_t) {
     httpd_resp_set_status(request, "303 See Other");
     httpd_resp_set_hdr(request, "Location", "http://192.168.4.1/");
-    return httpd_resp_send(request, "Pico Page", HTTPD_RESP_USE_STRLEN);
+    return httpd_resp_send(request, "Meta Page", HTTPD_RESP_USE_STRLEN);
 }
 
 void resolver(void*) {

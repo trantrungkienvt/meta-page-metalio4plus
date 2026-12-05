@@ -22,10 +22,10 @@
 #define MY_FULL_DU_FRAMES 20
 #define MY_FULL_GC16_FRAMES 48
 #define MY_FULL_GL16_FRAMES 48
-#define MY_TRIM_ERASE_MAX 11
-#define MY_TRIM_SAT_CUT 5
+#define MY_TRIM_ERASE_MAX 6
+#define MY_TRIM_SAT_CUT 0
 #define MY_TRIM_WHITE_SAT_CUT 0
-#define MY_TRIM_HOLD 3
+#define MY_TRIM_HOLD 2
 #define MY_GC16_FRAMES MY_FULL_GC16_FRAMES
 #define MY_GL16_FRAMES MY_FULL_GL16_FRAMES
 
@@ -181,11 +181,14 @@ void my_waveform_init(void) {
     };
     const int gc = my_waveform_trim(&my_gc_25_0, &trim, data);
     const int gl = my_waveform_trim(&my_gl_25_0, &trim, data + MY_FULL_GC16_FRAMES);
-    assert(gc == s_fast_gc_phases.phases);
-    assert(gl == s_fast_gl_phases.phases);
+    assert(gc > 0 && gc <= MY_FULL_GC16_FRAMES);
+    assert(gl > 0 && gl <= MY_FULL_GL16_FRAMES);
+    s_fast_gc_phases.phases = gc;
+    s_fast_gl_phases.phases = gl;
     gl16_white_tick(data + MY_FULL_GC16_FRAMES, gl);
     s_fast_gc_phases.luts = (const uint8_t*)data;
     s_fast_gl_phases.luts = (const uint8_t*)(data + MY_FULL_GC16_FRAMES);
+    ESP_LOGI(TAG, "fast 16-gray waveform trimmed: gc=%d gl=%d frames", gc, gl);
 }
 
 // Extreme GL uses eight optical grays; GC always uses the 16-gray profiles.

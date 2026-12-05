@@ -21,16 +21,36 @@
 #include "esp_rom_crc.h"
 #include "esp_vfs_fat.h"
 #include "sdkconfig.h"
+#elif defined(_WIN32)
+#include <direct.h>
+#include <filesystem>
+#include <io.h>
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
 #else
 #include <sys/statvfs.h>
 #endif
 
 namespace pico_page {
 namespace {
+#ifdef _WIN32
+#ifndef S_ISLNK
+#define S_ISLNK(m) (0)
+#endif
+inline int fsync(int fd) { return _commit(fd); }
+inline int mkdir(const char* path, int) { return _mkdir(path); }
+inline int link(const char* oldpath, const char* newpath) {
+    return CreateHardLinkA(newpath, oldpath, nullptr) ? 0 : -1;
+}
+inline int win_replace_rename(const char* src, const char* dst) {
+    return MoveFileExA(src, dst, MOVEFILE_REPLACE_EXISTING) ? 0 : -1;
+}
+#define rename win_replace_rename
+#endif
 constexpr std::size_t progress_limit = 16384;
 constexpr std::uint64_t import_limit = 64 * 1024 * 1024;
 constexpr std::uint64_t lock_screen_limit = 2 * 1024 * 1024;
-constexpr char clock_sync_path[] = "PicoPage/data/last-clock-sync.txt";
+constexpr char clock_sync_path[] = "MetaPage/data/last-clock-sync.txt";
 constexpr std::size_t clock_sync_limit = 64;
 using Json = std::unique_ptr<cJSON, decltype(&cJSON_Delete)>;
 
@@ -44,8 +64,7 @@ std::int64_t parse_clock_sync(std::string_view bytes) {
 }
 
 int inspect(const char* path, struct stat* info) {
-#ifdef ESP_PLATFORM
-    // The mounted FAT filesystem has no symbolic links.
+#if defined(ESP_PLATFORM) || defined(_WIN32)
     return stat(path, info);
 #else
     return lstat(path, info);
@@ -56,12 +75,14 @@ int open_no_follow(const std::string& path, int flags) {
 #ifdef O_NOFOLLOW
     flags |= O_NOFOLLOW;
 #endif
+#ifdef _WIN32
+    flags |= O_BINARY;
+#endif
     return open(path.c_str(), flags, 0600);
 }
 
 bool sync_directory(const std::string& directory) {
-#ifdef ESP_PLATFORM
-    // ESP-IDF FAT VFS does not expose directory descriptors for fsync.
+#if defined(ESP_PLATFORM) || defined(_WIN32)
     (void)directory;
     return true;
 #else
@@ -619,8 +640,17 @@ bool relative_path(const std::string& path) {
     return path.back() != '/';
 }
 
+inline bool valid_root_path(const std::string& root) {
+    if (root.empty() || root.find('\0') != std::string::npos) return false;
+#ifdef _WIN32
+    if (root.size() >= 3 && std::isalpha(static_cast<unsigned char>(root[0])) && root[1] == ':' &&
+        (root[2] == '/' || root[2] == '\\')) return true;
+#endif
+    return root.front() == '/';
+}
+
 StoreStatus safe_path(const std::string& root, const std::string& path) {
-    if (!relative_path(path) || root.empty() || root.front() != '/' || root.find('\0') != std::string::npos) return StoreStatus::UnsafePath;
+    if (!relative_path(path) || !valid_root_path(root)) return StoreStatus::UnsafePath;
     struct stat info{};
     if (inspect(root.c_str(), &info) != 0) return StoreStatus::IoError;
     if (!S_ISDIR(info.st_mode)) return StoreStatus::UnsafePath;
@@ -892,7 +922,7 @@ ProgressResult FileStore::load_progress(const std::string& book_path, const std:
                                        const std::string& content_revision) const {
     const auto safe = store_internal::safe_path(root_, book_path);
     if (safe != StoreStatus::Ok) return {safe, {}, false, book_path};
-    const auto path = book_path + ".picopage/progress.json";
+    const auto path = book_path + ".metapage/progress.json";
     auto main = read_progress(root_, path, book_id, content_revision);
     if (main.status != StoreStatus::Missing && main.status != StoreStatus::Invalid) return main;
     auto backup = read_progress(root_, path + ".bak", book_id, content_revision);
@@ -910,7 +940,7 @@ ProgressResult FileStore::save_progress(const std::string& book_path, const Read
     if (!valid_record(record)) return {StoreStatus::Invalid, {}, false, "invalid reading record"};
     const auto safe = store_internal::safe_path(root_, book_path);
     if (safe != StoreStatus::Ok) return {safe, {}, false, book_path};
-    const auto directory = book_path + ".picopage";
+    const auto directory = book_path + ".metapage";
     const auto safe_directory = store_internal::safe_path(root_, directory);
     if (safe_directory == StoreStatus::Missing) {
         if (mkdir((root_ + "/" + directory).c_str(), 0700) != 0) return {StoreStatus::IoError, {}, false, directory};
@@ -962,7 +992,7 @@ BookmarkList FileStore::load_bookmarks(const std::string& book_path, const std::
     BookmarkList result;
     const auto safe = store_internal::safe_path(root_, book_path);
     if (safe != StoreStatus::Ok) { result.status = safe; result.detail = book_path; return result; }
-    const auto path = book_path + ".picopage/bookmarks.json";
+    const auto path = book_path + ".metapage/bookmarks.json";
     std::optional<std::string> main, backup;
     auto status = read_slot(root_, path, main);
     if (status != StoreStatus::Ok) { result.status = status; result.detail = path; return result; }
@@ -1007,7 +1037,7 @@ StoreStatus FileStore::save_bookmarks(const std::string& book_path, const std::s
     if (bytes.empty() || bytes.size() > kBookmarkFileLimit) return StoreStatus::Invalid;
     const auto safe = store_internal::safe_path(root_, book_path);
     if (safe != StoreStatus::Ok) return safe;
-    const auto directory = book_path + ".picopage";
+    const auto directory = book_path + ".metapage";
     const auto path = directory + "/bookmarks.json";
     const auto foreign = [&](const std::optional<std::string>& slot) {
         return slot && decode_bookmarks(*slot, book_id, content_revision).status == StoreStatus::IdentityMismatch;
@@ -1064,12 +1094,12 @@ StoreStatus FileStore::book_snapshot(const std::string& path, BookSnapshot& snap
     for (auto& c : lower) if (c >= 'A' && c <= 'Z') c += 32;
     if (!((lower.size() > 5 && lower.substr(lower.size() - 5) == ".epub") ||
           (lower.size() > 4 && lower.substr(lower.size() - 4) == ".txt")) ||
-        lower.rfind("picopage/", 0) == 0 || lower.find(".picopage/") != std::string::npos)
+        lower.rfind("picopage/", 0) == 0 || lower.find(".metapage/") != std::string::npos)
         return StoreStatus::UnsafePath;
     auto status = asset_digest(root_, path, snapshot.size, snapshot.crc32);
     if (status != StoreStatus::Ok) return status;
     snapshot.path = path;
-    const auto progress = path + ".picopage/progress.json";
+    const auto progress = path + ".metapage/progress.json";
     for (const auto& slot : {std::make_pair(progress, &snapshot.progress),
                              std::make_pair(progress + ".bak", &snapshot.backup)}) {
         std::string bytes;
@@ -1110,7 +1140,7 @@ StoreStatus FileStore::manage_book(const BookSnapshot& snapshot, bool delete_ori
     if (!printed) return StoreStatus::IoError;
     const std::string bytes(printed);
     cJSON_free(printed);
-    const auto path = snapshot.path + ".picopage/progress.json";
+    const auto path = snapshot.path + ".metapage/progress.json";
     std::string error;
     auto committed = store_internal::commit_file(root_, path + ".bak", snapshot.backup, bytes, progress_limit, error, true);
     if (committed != StoreStatus::Ok) return committed;
@@ -1131,7 +1161,7 @@ StoreStatus FileStore::create_top_level_directory(const std::string& name, int& 
 
 StoreStatus FileStore::clear_cache(const std::function<bool()>& stop) const {
     if (stop && stop()) return StoreStatus::Cancelled;
-    const std::string path = "PicoPage/cache";
+    const std::string path = "MetaPage/cache";
     const auto safe = store_internal::safe_path(root_, path);
     if (safe == StoreStatus::Missing) return StoreStatus::Ok;
     if (safe != StoreStatus::Ok) return safe;
@@ -1155,9 +1185,9 @@ StorageUsage FileStore::storage_usage(const std::function<bool()>& stop) const {
     }
     if (books_known) usage.books = books;
     if (stop && stop()) return {};
-    const auto safe = store_internal::safe_path(root_, "PicoPage/cache");
+    const auto safe = store_internal::safe_path(root_, "MetaPage/cache");
     if (safe == StoreStatus::Missing) usage.cache = 0;
-    else if (safe == StoreStatus::Ok) usage.cache = tree_bytes(root_, "PicoPage/cache", false, stop);
+    else if (safe == StoreStatus::Ok) usage.cache = tree_bytes(root_, "MetaPage/cache", false, stop);
     if (stop && stop()) return {};
     std::uint64_t total = 0, available = 0;
     if (card_space(total, available)) usage.available = available;
@@ -1168,6 +1198,13 @@ bool FileStore::card_space(std::uint64_t& total, std::uint64_t& available) const
 #ifdef ESP_PLATFORM
     // FatFs loads the FAT32 free-cluster count at mount; f_getfree scans the FAT if the count is invalid.
     return esp_vfs_fat_info(root_.c_str(), &total, &available) == ESP_OK;
+#elif defined(_WIN32)
+    std::error_code ec;
+    const auto info = std::filesystem::space(root_, ec);
+    if (ec) return false;
+    total = info.capacity;
+    available = info.available;
+    return true;
 #else
     struct statvfs info {};
     if (statvfs(root_.c_str(), &info) != 0) return false;
@@ -1179,7 +1216,7 @@ bool FileStore::card_space(std::uint64_t& total, std::uint64_t& available) const
 
 StoreStatus FileStore::load_cache(const std::string& name, std::size_t limit, std::string& bytes,
                                   const std::function<bool(std::size_t)>& admit) const {
-    return store_internal::read_file(root_, "PicoPage/cache/" + name, limit, bytes, admit);
+    return store_internal::read_file(root_, "MetaPage/cache/" + name, limit, bytes, admit);
 }
 
 CacheReader::~CacheReader() { close(fd_); }
@@ -1267,7 +1304,7 @@ bool CacheWriter::commit(std::size_t byte_count) {
 StoreStatus FileStore::begin_cache(const std::string& name, std::size_t limit,
                                   std::unique_ptr<CacheWriter>& writer) const {
     writer.reset();
-    const auto path = "PicoPage/cache/" + name, temporary = path + ".tmp";
+    const auto path = "MetaPage/cache/" + name, temporary = path + ".tmp";
     const std::size_t maximum = name.rfind("dictionaries/", 0) == 0 ? 64U * 1024 * 1024 : 2U * 1024 * 1024;
     if (!store_internal::relative_path(path) || limit > maximum) return StoreStatus::Invalid;
     if (!resource_parents(root_, path)) return StoreStatus::IoError;
@@ -1284,7 +1321,7 @@ StoreStatus FileStore::begin_cache(const std::string& name, std::size_t limit,
 StoreStatus FileStore::open_cache(const std::string& name, std::size_t limit,
                                  std::unique_ptr<CacheReader>& reader) const {
     reader.reset();
-    const auto path = "PicoPage/cache/" + name;
+    const auto path = "MetaPage/cache/" + name;
     const auto safe = store_internal::safe_path(root_, path);
     if (safe != StoreStatus::Ok) return safe;
     const int fd = open_no_follow(root_ + "/" + path, O_RDONLY);
@@ -1304,7 +1341,7 @@ StoreStatus FileStore::visit_cache_entries(const std::string& directory, std::si
                                            const std::function<bool()>& stop) const {
     if (stop && stop()) return StoreStatus::Cancelled;
     if (!visit) return StoreStatus::Invalid;
-    const auto path = "PicoPage/cache/" + directory;
+    const auto path = "MetaPage/cache/" + directory;
     const auto safe = store_internal::safe_path(root_, path);
     if (safe != StoreStatus::Ok) return safe;
     DIR* entries = opendir((root_ + "/" + path).c_str());
@@ -1329,7 +1366,7 @@ StoreStatus FileStore::save_private(const std::string& name, const std::string& 
                                     std::string& error) const {
     error.clear();
     if (name != "network.toml" && name != "sync.toml") return StoreStatus::UnsafePath;
-    const auto path = "PicoPage/" + name;
+    const auto path = "MetaPage/" + name;
     std::string current;
     const auto status = store_internal::read_file(root_, path, 8192, current);
     if (status != StoreStatus::Ok && status != StoreStatus::Missing) {
@@ -1343,7 +1380,7 @@ StoreStatus FileStore::save_private(const std::string& name, const std::string& 
 
 StoreStatus FileStore::remove_private(const std::string& name) const {
     if (name != "network.toml" && name != "sync.toml") return StoreStatus::UnsafePath;
-    const auto path = "PicoPage/" + name;
+    const auto path = "MetaPage/" + name;
     const auto safe = store_internal::safe_path(root_, path);
     if (safe != StoreStatus::Ok) return safe;
     return unlink((root_ + "/" + path).c_str()) == 0 && sync_directory(root_ + "/PicoPage") ? StoreStatus::Ok : StoreStatus::IoError;
@@ -1351,7 +1388,7 @@ StoreStatus FileStore::remove_private(const std::string& name) const {
 
 StoreStatus FileStore::save_cache(const std::string& name, const std::string& bytes,
                                  std::string_view prefix, std::string_view suffix) const {
-    const auto path = "PicoPage/cache/" + name;
+    const auto path = "MetaPage/cache/" + name;
     if (!store_internal::relative_path(path)) return StoreStatus::UnsafePath;
     return resource_parents(root_, path) && write_synced(root_, path + ".tmp", bytes, prefix, suffix) &&
            publish(root_, path + ".tmp", path) ? StoreStatus::Ok : StoreStatus::IoError;
@@ -1359,7 +1396,7 @@ StoreStatus FileStore::save_cache(const std::string& name, const std::string& by
 
 namespace {
 constexpr std::size_t recent_limit = 144 * 1024;
-constexpr const char* recent_path = "PicoPage/data/recent-books.txt";
+constexpr const char* recent_path = "MetaPage/data/recent-books.txt";
 bool parse_recent(const std::string& bytes, std::vector<RecentBook>& records) {
     if (bytes.compare(0, 10, "PPRECENT1\n") != 0) return false;
     std::size_t start = 10;
@@ -1407,13 +1444,13 @@ bool FileStore::needs_onboarding() const {
         struct stat info{};
         return inspect((root_ + "/" + path).c_str(), &info) == 0 || errno != ENOENT;
     };
-    for (const char* path : {"PicoPage/settings.toml", "PicoPage/settings.toml.bak",
-                            "PicoPage/network.toml", "PicoPage/network.toml.bak",
-                            "PicoPage/sync.toml", "PicoPage/sync.toml.bak",
-                            "PicoPage/data/last-book.txt", "PicoPage/data/last-book.txt.bak",
-                            "PicoPage/data/recent-books.txt", "PicoPage/data/recent-books.txt.bak"})
+    for (const char* path : {"MetaPage/settings.toml", "MetaPage/settings.toml.bak",
+                            "MetaPage/network.toml", "MetaPage/network.toml.bak",
+                            "MetaPage/sync.toml", "MetaPage/sync.toml.bak",
+                            "MetaPage/data/last-book.txt", "MetaPage/data/last-book.txt.bak",
+                            "MetaPage/data/recent-books.txt", "MetaPage/data/recent-books.txt.bak"})
         if (exists_or_unknown(path)) {
-            if (std::strcmp(path, "PicoPage/settings.toml") == 0) {
+            if (std::strcmp(path, "MetaPage/settings.toml") == 0) {
                 const auto config = load_settings();
                 return config.diagnostics.empty() && config.settings.onboarding_in_progress && !config.settings.onboarding_done;
             }
@@ -1441,7 +1478,7 @@ bool FileStore::needs_onboarding() const {
             const auto child = path + "/" + name;
             if (inspect((root_ + "/" + child).c_str(), &info) != 0) { found = true; break; }
             if (!S_ISDIR(info.st_mode)) continue;
-            if (name.size() >= 9 && name.compare(name.size() - 9, 9, ".picopage") == 0) {
+            if (name.size() >= 9 && name.compare(name.size() - 9, 9, ".metapage") == 0) {
                 found = exists_or_unknown(child + "/progress.json") ||
                         exists_or_unknown(child + "/progress.json.bak") ||
                         exists_or_unknown(child + "/settings.toml");
@@ -1462,7 +1499,7 @@ StoreStatus FileStore::save_last_book(const std::string& book_path, std::string&
         error = "Last book path must refer to an existing file";
         return StoreStatus::Invalid;
     }
-    const std::string path = "PicoPage/data/last-book.txt";
+    const std::string path = "MetaPage/data/last-book.txt";
     std::string existing;
     const auto status = store_internal::read_file(root_, path, 1026, existing);
     if (status != StoreStatus::Ok && status != StoreStatus::Missing) {
@@ -1497,7 +1534,7 @@ StoreStatus FileStore::save_last_book(const std::string& book_path, std::string&
 
 std::optional<std::string> FileStore::load_last_book(std::string& error) const {
     error.clear();
-    const std::string path = "PicoPage/data/last-book.txt";
+    const std::string path = "MetaPage/data/last-book.txt";
     for (const auto& candidate : {path, path + ".bak"}) {
         std::string bytes;
         const auto status = store_internal::read_file(root_, candidate, 1026, bytes);
@@ -1668,7 +1705,7 @@ StoreStatus FileStore::open_lock_screen(const std::string& name, std::unique_ptr
     return StoreStatus::Ok;
 }
 std::string FileStore::last_lock_screen() const {
-    for (const auto* path : {"PicoPage/data/last-lock-screen.txt", "PicoPage/data/last-lock-screen.txt.bak"}) {
+    for (const auto* path : {"MetaPage/data/last-lock-screen.txt", "MetaPage/data/last-lock-screen.txt.bak"}) {
         std::string value;
         if (store_internal::read_file(root_, path, 256, value) != StoreStatus::Ok) continue;
         if (!value.empty() && value.back() == '\n') value.pop_back();
@@ -1678,7 +1715,7 @@ std::string FileStore::last_lock_screen() const {
 }
 StoreStatus FileStore::save_lock_screen(const std::string& name) const {
     if (!valid_lock_screen_name(name)) return StoreStatus::Invalid;
-    const std::string path = "PicoPage/data/last-lock-screen.txt";
+    const std::string path = "MetaPage/data/last-lock-screen.txt";
     std::string previous, error;
     const auto status = store_internal::read_file(root_, path, 256, previous);
     if (status != StoreStatus::Ok && status != StoreStatus::Missing) return status;

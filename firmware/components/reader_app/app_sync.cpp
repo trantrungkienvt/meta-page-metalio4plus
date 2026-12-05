@@ -10,7 +10,7 @@ void ReaderApp::Impl::draw_sync_settings() {
     if (account_page == AccountPage::Remove) {
         header(tr("移除同步账户"), 0);
         text(tr("移除同步账户？"), 36, 160, 34, 612, 1, true);
-        wrapped(tr("设备会删除 PicoPage/sync.toml。阅读位置仍保存在 TF 卡，服务器上的记录不受影响。"), 36, 244, 612, 28);
+        wrapped(tr("设备会删除 MetaPage/sync.toml。阅读位置仍保存在 TF 卡，服务器上的记录不受影响。"), 36, 244, 612, 28);
         button(Back, tr("取消"), 24, 1080, 306, 96, true);
         button(AccountRemoveConfirm, tr("移除"), 354, 1080, 306, 96);
         return;
@@ -32,7 +32,7 @@ void ReaderApp::Impl::draw_sync_settings() {
     value_row(AccountEndpoint, tr("服务地址"), "", server_name(next), 170, 96);
     value_row(AccountUser, tr("账户"), "", account.username.empty() ? tr("未填写") : account.username, 266, 96);
     value_row(AccountPassword, tr("密码"), "", !account.password.empty() ? tr("已填写") : !next.userkey.empty() ? tr("已保存") : tr("未填写"), 362, 96);
-    wrapped(tr("验证时需要联网。也可以在电脑上编辑 PicoPage/sync.toml。"), 36, 482, 612, 22, true, 3);
+    wrapped(tr("验证时需要联网。也可以在电脑上编辑 MetaPage/sync.toml。"), 36, 482, 612, 22, true, 3);
     const auto verify = account.had_saved_config && !account.changed ? tr("重新验证") : tr("验证并保存账户");
     if (complete) button(AccountVerify, verify, 24, 580, 636, 96, account.changed || !account.had_saved_config);
     else disabled_button(verify, 24, 580, 636, 96);
@@ -148,7 +148,7 @@ void ReaderApp::Impl::draw_sync() {
     const auto now = std::time(nullptr);
     const auto summary = !progress
         ? clock_running() ? network::live(wifi_hold) ? tr("设备时钟 · 正在校准") : tr("设备时钟 · 结束中")
-            : clock_time::valid(now) ? tr("设备时钟 · UTC+8") : tr("设备时钟 · 尚未校准")
+            : clock_time::valid(now) ? tr("设备时钟 · UTC+7") : tr("设备时钟 · 尚未校准")
         : txt_name(book_path) ? tr("TXT · 仅本机保存")
         : !badge_configured ? tr("阅读进度 · 未设置账户")
         : uploading ? tr("阅读进度 · 正在上传")
@@ -182,7 +182,7 @@ void ReaderApp::Impl::draw_sync_clock(std::time_t now, bool enabled, bool saved_
                                       const std::string& network_name) {
     const bool clock_valid = clock_time::valid(now);
     const auto current = clock_valid ? reading_footer::clock(now, clock_time::utc8_offset_seconds / 60) : tr("尚未校准");
-    const auto detail = clock_valid ? "UTC+8 · " + clock_panel::local_date(now) : tr("UTC+8 · 时钟未就绪");
+    const auto detail = clock_valid ? "UTC+7 · " + clock_panel::local_date(now) : tr("UTC+7 · 时钟未就绪");
     const auto last = clock_panel::last_calibration(now, last_clock_sync_at, saved_network, settings.language);
     sync_information_card(tr("当前时间"), current, detail, panel_card_left, panel_card_width, ui, clock_valid ? 34 : 28);
     sync_information_card(tr("上次校准"), last.value, last.detail, panel_card_right, panel_card_width, ui);

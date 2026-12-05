@@ -597,6 +597,8 @@ bool set_page_effect_waveform(PageWaveform waveform, std::string& error) {
     return true;
 }
 PresentTiming present_timing() { return timing; }
+bool frontlight_supported() { return false; }
+void set_frontlight(const FrontlightState&) {}
 const char* card_mount_path() { return "/sdcard"; }
 const char* card_root() { return mounted ? card_mount_path() : nullptr; }
 pico_page::CardIssue card_start_issue() { return card_issue; }

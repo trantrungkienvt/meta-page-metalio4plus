@@ -30,7 +30,9 @@
 #define PROGMEM
 #endif
 #ifdef _M_X64 //MSVC
+#ifndef __x86_64__
 #define __x86_64__
+#endif
 #define __builtin_bswap16 _byteswap_ushort
 #define __builtin_bswap64 _byteswap_uint64
 #define __builtin_bswap32 _byteswap_ulong

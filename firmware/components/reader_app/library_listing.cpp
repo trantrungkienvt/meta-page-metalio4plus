@@ -9,6 +9,7 @@
 #include <strings.h>
 #ifdef ESP_PLATFORM
 #include "esp_heap_caps.h"
+#include "esp_log.h"
 #endif
 #include <limits>
 #include <numeric>
@@ -60,6 +61,10 @@ void enumerate_directory(const std::string& root, const std::string& listing,
     const bool exists = safe_existing(root, listing, &info);
     DIR* dir = exists && S_ISDIR(info.st_mode) ? opendir(absolute.c_str()) : nullptr;
     if (!dir) {
+#ifdef ESP_PLATFORM
+        ESP_LOGW("library_scan", "opendir(%s) failed: exists=%d mode=0x%x errno=%d",
+                 absolute.c_str(), exists ? 1 : 0, static_cast<unsigned>(info.st_mode), errno);
+#endif
         result.status = exists && !S_ISDIR(info.st_mode) ? LibraryScan::NotDirectory
                       : errno == ENOENT ? LibraryScan::Missing : LibraryScan::Unavailable;
         return;
@@ -69,12 +74,32 @@ void enumerate_directory(const std::string& root, const std::string& listing,
         errno = 0;
         const auto* item = readdir(dir);
         if (!item) {
-            if (errno) result.status = LibraryScan::Partial;
+            if (errno) {
+#ifdef ESP_PLATFORM
+                ESP_LOGW("library_scan", "readdir(%s) errno=%d entries=%u",
+                         absolute.c_str(), errno, static_cast<unsigned>(result.entries.size()));
+#endif
+                result.status = LibraryScan::Partial;
+            }
             break;
         }
         const std::string_view name(item->d_name);
         if (name.empty() || name.front() == '.' || name.size() > 240 ||
+            name.find(".metapage") != std::string_view::npos ||
             name.find(".picopage") != std::string_view::npos) continue;
+#ifdef _WIN32
+        bool directory = false;
+        {
+            const auto child = absolute + "/" + item->d_name;
+            struct stat info{};
+            if (stat(child.c_str(), &info) != 0) {
+                if (errno != ENOENT) result.status = LibraryScan::Partial;
+                continue;
+            }
+            directory = S_ISDIR(info.st_mode);
+            if (!directory && !S_ISREG(info.st_mode)) continue;
+        }
+#else
         bool directory = item->d_type == DT_DIR;
         if (item->d_type == DT_UNKNOWN) {
             const auto child = absolute + "/" + item->d_name;
@@ -85,12 +110,18 @@ void enumerate_directory(const std::string& root, const std::string& listing,
             const int status = lstat(child.c_str(), &info);
 #endif
             if (status != 0) {
-                if (errno != ENOENT) result.status = LibraryScan::Partial;
+                if (errno != ENOENT) {
+#ifdef ESP_PLATFORM
+                    ESP_LOGW("library_scan", "stat(%s) errno=%d", child.c_str(), errno);
+#endif
+                    result.status = LibraryScan::Partial;
+                }
                 continue;
             }
             directory = S_ISDIR(info.st_mode);
             if (!directory && !S_ISREG(info.st_mode)) continue;
         } else if (!directory && item->d_type != DT_REG) continue;
+#endif
         if (!directory) {
             const auto dot = name.rfind('.');
             if (dot == std::string_view::npos || !dot ||
@@ -109,8 +140,17 @@ void enumerate_directory(const std::string& root, const std::string& listing,
             break;
         }
     }
-    if (closedir(dir) != 0 && result.status != LibraryScan::NoMemory) result.status = LibraryScan::Partial;
+    if (closedir(dir) != 0 && result.status != LibraryScan::NoMemory) {
+#ifdef ESP_PLATFORM
+        ESP_LOGW("library_scan", "closedir(%s) errno=%d", absolute.c_str(), errno);
+#endif
+        result.status = LibraryScan::Partial;
+    }
     if (result.status == LibraryScan::Partial && result.entries.empty()) result.status = LibraryScan::Unavailable;
+#ifdef ESP_PLATFORM
+    ESP_LOGI("library_scan", "done dir=%s status=%d entries=%u",
+             absolute.c_str(), static_cast<int>(result.status), static_cast<unsigned>(result.entries.size()));
+#endif
 }
 
 void enumerate_roots(const std::string& root, const std::vector<std::string>& roots,

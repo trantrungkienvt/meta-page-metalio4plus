@@ -51,7 +51,7 @@ struct NetworkJob {
     std::optional<pico_page::UpdateOperation> update = std::nullopt;
     pico_page::UpdateFailure update_failure = pico_page::UpdateFailure::None;
     std::string joined = {};
-    pico_page::i18n::Language language = pico_page::i18n::Language::SimplifiedChinese;
+    pico_page::i18n::Language language = pico_page::i18n::Language::English;
     bool clock_calibrated = false;
 };
 QueueHandle_t requests = nullptr, responses = nullptr;
@@ -432,7 +432,7 @@ void run_request(NetworkJob &job) {
 }
 #endif
 void network_worker(void *) {
-    auto reconnect_language = pico_page::i18n::Language::SimplifiedChinese;
+    auto reconnect_language = pico_page::i18n::Language::English;
     for (;;) {
         NetworkJob *job = nullptr;
         const auto wait = radio_active.load() || retained_station() ? pdMS_TO_TICKS(200) : portMAX_DELAY;
@@ -648,6 +648,10 @@ void pico_page::runtime::run() {
     const auto *card = pico_page::platform::card_root();
     auto app = std::make_unique<pico_page::ReaderApp>(card ? card : pico_page::platform::card_mount_path(), writer, true, true);
     app->set_firmware_layout_supported(pico_page::platform::firmware_layout_supported());
+    app->set_frontlight_handler(pico_page::platform::frontlight_supported(),
+        [](bool enabled, int brightness, int warmth) {
+            pico_page::platform::set_frontlight({enabled, brightness, warmth});
+        });
     if (!pico_page::runtime::validate_display_geometry(app->canvas(), pico_page::platform::display_info(), error)) {
         ESP_LOGE(tag, "Display configuration failed: %s", error.c_str());
         if (unconfirmed) reject_startup_firmware();

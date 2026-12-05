@@ -140,6 +140,23 @@ void ReaderApp::Impl::poll_covers(bool input_pending) {
                         }
                     }
                 }
+                if (source.metadata && item.has_metadata) {
+                    cache_book_metadata(source.path, item.title, item.author);
+                    const auto end = std::min(library_begin() + library_page_size(), library_listing.entries.size());
+                    for (auto j = library_begin(); j < end; ++j) {
+                        if (library_listing.entries[j].path == source.path) {
+                            auto& target = library_listing.entries[j];
+                            if (target.title != item.title || target.author != item.author || !target.metadata_loaded) {
+                                target.title = item.title;
+                                target.author = item.author;
+                                target.metadata_loaded = true;
+                                changed = true;
+                            }
+                            break;
+                        }
+                    }
+                    if (!has_book() && source.path == last_book && !item.title.empty()) changed = true;
+                }
                 if (source.position) {
                     changed |= !item.position.empty();
                     library_resume_position = std::move(item.position);
@@ -150,7 +167,7 @@ void ReaderApp::Impl::poll_covers(bool input_pending) {
                 covers.push_back({source.path, 0, 0, std::move(*item.cover)});
                 changed = true;
             }
-            cover_retry_after = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+            cover_retry_after = std::chrono::steady_clock::now() + std::chrono::milliseconds(500);
             if (changed || cover_attempts >= kCoverAttempts) {
                 if (retry && cover_attempts >= kCoverAttempts) {
                     message.clear(); cover_notice = tr("封面暂未生成，可继续阅读");
@@ -160,13 +177,13 @@ void ReaderApp::Impl::poll_covers(bool input_pending) {
         }
     }
     if (pending_covers && pending_covers->generation != cover_generation) pending_covers.reset();
-    if (input_pending || !pending_covers || display.busy() || save_job || bookmark_job || foreground_job || pending_content || counting_job ||
+    if (input_pending || !pending_covers || save_job || bookmark_job || foreground_job || pending_content || counting_job ||
         std::chrono::steady_clock::now() < cover_retry_after) return;
     cover_job = std::make_unique<ContentJob>(std::move(*pending_covers)); pending_covers.reset();
     ++cover_attempts;
     if (!cover_job->start()) {
         pending_covers = std::move(cover_job->request); cover_job.reset();
-        cover_retry_after = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+        cover_retry_after = std::chrono::steady_clock::now() + std::chrono::milliseconds(500);
         if (cover_attempts >= kCoverAttempts) {
             if (std::any_of(pending_covers->covers.begin(), pending_covers->covers.end(),
                             [](const auto& source) { return source.cover; })) {
@@ -484,7 +501,7 @@ void ReaderApp::Impl::poll_content(bool allow_inline) {
         std::chrono::steady_clock::now() >= *chapter_feedback_after) {
         if (foreground_job->pause()) {
             chapter_feedback_after.reset();
-            loading(tr("正在准备章节…"));
+            loading(foreground_job->request.kind == ContentJob::Kind::Open ? tr("正在准备书籍…") : tr("正在准备章节…"));
         }
     }
     if (!chapter_feedback_after && !display.busy()) foreground_job->resume();
@@ -562,11 +579,11 @@ void ReaderApp::Impl::poll_content(bool allow_inline) {
             return;
         }
         const auto& loaded = *job->result.document;
-        if (controlled_storage) {
-            if (identities.size() >= 8 && !identities.count(request.relative_path)) identities.erase(identities.begin());
-            identities[request.relative_path] = {job->result.file_size, job->result.file_modified,
-                job->result.file_inode, loaded.metadata()};
-        }
+        if (!txt_name(request.relative_path))
+            cache_book_metadata(request.relative_path, loaded.metadata().title, loaded.metadata().author);
+        if (controlled_storage)
+            cache_verified_file(request.relative_path, job->result.file_size, job->result.file_modified,
+                                job->result.file_inode, loaded);
         if (request.kind == ContentJob::Kind::Inspect) {
             detail_metadata = loaded.metadata(); detail_progress = job->result.progress;
             detail_size = job->result.file_size; detail_cover = std::move(job->result.image);

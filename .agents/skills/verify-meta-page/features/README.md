@@ -1,4 +1,4 @@
-# Pico Page verification paths
+# Meta Page verification paths
 
 Choose the entries touched by the task. Detailed behavior and acceptance remain in the repository documents linked below.
 

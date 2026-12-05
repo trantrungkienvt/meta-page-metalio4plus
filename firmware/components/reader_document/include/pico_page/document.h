@@ -327,6 +327,9 @@ public:
      */
     static bool read_cover(const std::string& path, std::vector<std::uint8_t>& bytes, std::string& error,
                            const std::function<bool()>& stop = {}, ContentFailureKind* failure_kind = nullptr);
+    /** Read EPUB title and author from OPF metadata without hashing the book or parsing TOC. */
+    static bool read_metadata(const std::string& path, std::string& title, std::string& author,
+                              const std::function<bool()>& stop = {});
 private:
     enum class OpenMode { Book, Cover, Resources };
     bool open_impl(const std::string& path, std::string& error, OpenMode mode,

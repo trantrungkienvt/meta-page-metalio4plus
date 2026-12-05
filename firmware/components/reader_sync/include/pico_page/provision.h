@@ -40,7 +40,7 @@ struct NearbyWifi {
 bool valid_wifi(const WifiCredentials& credentials);
 
 /**
- * Reads PicoPage/network.toml, at most 4 KiB. A missing file yields an empty list. Schema 2
+ * Reads MetaPage/network.toml, at most 4 KiB. A missing file yields an empty list. Schema 2
  * holds up to saved_limit [[wifi]] entries with distinct names, each with ssid, password and an
  * optional last_connected; schema 1 holds one [wifi] table and is read as one entry without a
  * connection time. Optional root selected_ssid pins one network; without it the device connects

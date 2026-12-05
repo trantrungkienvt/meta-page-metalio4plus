@@ -335,13 +335,13 @@ bool valid_wifi(const WifiCredentials& credentials) {
 bool load_networks(const std::string& card_root, std::vector<SavedWifi>& networks, std::string& error) {
     networks.clear();
     std::string bytes;
-    const auto status = store_internal::read_file(card_root, "PicoPage/network.toml", 4096, bytes);
+    const auto status = store_internal::read_file(card_root, "MetaPage/network.toml", 4096, bytes);
     if (status == StoreStatus::Missing) {
         error.clear();
         return true;
     }
     if (status != StoreStatus::Ok) {
-        error = "Cannot read local PicoPage/network.toml";
+        error = "Cannot read local MetaPage/network.toml";
         return false;
     }
     const bool shaped = parse_network_bytes(bytes, networks, error);
@@ -352,11 +352,11 @@ bool load_networks(const std::string& card_root, std::vector<SavedWifi>& network
 bool load_selected_network(const std::string& root, std::optional<SavedWifi>& selected, std::string& error) {
     selected.reset();
     std::string source;
-    const auto status = store_internal::read_file(root, "PicoPage/network.toml", 4096, source);
+    const auto status = store_internal::read_file(root, "MetaPage/network.toml", 4096, source);
     if (status == StoreStatus::Missing) { error.clear(); return true; }
     std::vector<SavedWifi> saved;
     if (status != StoreStatus::Ok || !parse_network_bytes(source, saved, error)) {
-        if (error.empty()) error = "Cannot read local PicoPage/network.toml";
+        if (error.empty()) error = "Cannot read local MetaPage/network.toml";
         return false;
     }
     const auto name = selected_name(source);
@@ -368,14 +368,14 @@ bool load_selected_network(const std::string& root, std::optional<SavedWifi>& se
 bool save_selected_network(const std::string& root, const std::string& ssid, std::string& error) {
     std::string source;
     std::vector<SavedWifi> saved;
-    if (store_internal::read_file(root, "PicoPage/network.toml", 4096, source) != StoreStatus::Ok ||
+    if (store_internal::read_file(root, "MetaPage/network.toml", 4096, source) != StoreStatus::Ok ||
         !parse_network_bytes(source, saved, error)) return false;
     if (!ssid.empty() && std::none_of(saved.begin(), saved.end(), [&](const SavedWifi& wifi) { return wifi.ssid == ssid; })) {
         error = "Selected Wi-Fi is not saved"; return false;
     }
     auto updated = source;
     if (!select_source(updated, ssid)) { error = "Cannot preserve network selection syntax"; return false; }
-    return store_internal::commit_file(root, "PicoPage/network.toml", std::optional<std::string>{source},
+    return store_internal::commit_file(root, "MetaPage/network.toml", std::optional<std::string>{source},
         updated, 4096, error, true) == StoreStatus::Ok;
 }
 
@@ -418,15 +418,15 @@ bool record_connection(std::vector<SavedWifi>& saved, const std::string& ssid, s
 bool save_connection(const std::string& card_root, const std::string& ssid, std::int64_t now,
                      std::string& error) {
     std::string source;
-    const auto status = store_internal::read_file(card_root, "PicoPage/network.toml", 4096, source);
+    const auto status = store_internal::read_file(card_root, "MetaPage/network.toml", 4096, source);
     if (status != StoreStatus::Ok) {
-        error = "PicoPage/network.toml cannot be read for a connection update";
+        error = "MetaPage/network.toml cannot be read for a connection update";
         return false;
     }
     std::vector<SavedWifi> saved;
     if (!parse_network_bytes(source, saved, error)) return false;
     if (std::none_of(saved.begin(), saved.end(), [&](const SavedWifi& entry) { return entry.ssid == ssid; })) {
-        error = "Connected Wi-Fi is absent from PicoPage/network.toml";
+        error = "Connected Wi-Fi is absent from MetaPage/network.toml";
         return false;
     }
     const auto target = selected_name(source);
@@ -437,19 +437,19 @@ bool save_connection(const std::string& card_root, const std::string& ssid, std:
     std::string updated;
     if (!edit_connection_source(source, saved, updated) ||
         !select_source(updated, target)) {
-        error = "PicoPage/network.toml syntax cannot be preserved for a connection update";
+        error = "MetaPage/network.toml syntax cannot be preserved for a connection update";
         return false;
     }
-    return store_internal::commit_file(card_root, "PicoPage/network.toml",
+    return store_internal::commit_file(card_root, "MetaPage/network.toml",
                                        std::optional<std::string>{source}, updated, 4096, error, true) == StoreStatus::Ok;
 }
 
 bool save_network_edit(const std::string& card_root, const WifiCredentials& wifi, bool remove,
                        std::int64_t now, std::string& error) {
     std::string source;
-    const auto status = store_internal::read_file(card_root, "PicoPage/network.toml", 4096, source);
+    const auto status = store_internal::read_file(card_root, "MetaPage/network.toml", 4096, source);
     if (status != StoreStatus::Ok && status != StoreStatus::Missing) {
-        error = "PicoPage/network.toml cannot be read for editing";
+        error = "MetaPage/network.toml cannot be read for editing";
         return false;
     }
     std::string updated;
@@ -464,7 +464,7 @@ bool save_network_edit(const std::string& card_root, const WifiCredentials& wifi
     if (!select_source(updated, target)) { error = "Cannot preserve network selection syntax"; return false; }
     const auto expected = status == StoreStatus::Missing ? std::optional<std::string>{}
                                                           : std::optional<std::string>{source};
-    return store_internal::commit_file(card_root, "PicoPage/network.toml", expected, updated,
+    return store_internal::commit_file(card_root, "MetaPage/network.toml", expected, updated,
                                        4096, error, true) == StoreStatus::Ok;
 }
 

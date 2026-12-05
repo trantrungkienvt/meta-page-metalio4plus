@@ -133,7 +133,10 @@ void S31SleepCaptureReset() {
     s_sleep_trace.cycle = 0;
     s_sleep_trace.phase = 0;
     s_sleep_trace.applied = 0;
-    s_sleep_trace.pll_div = s_sleep_trace.pll_ctrl = s_sleep_trace.analog = s_sleep_trace.bias = 0;
+    s_sleep_trace.pll_div = 0;
+    s_sleep_trace.pll_ctrl = 0;
+    s_sleep_trace.analog = 0;
+    s_sleep_trace.bias = 0;
 }
 
 void S31SleepReportReset() {

@@ -8,9 +8,11 @@
 namespace pico_page::i18n {
 namespace {
 struct Translation { const char* source; const char* translated; };
+#ifndef ESP_PLATFORM
 constexpr Translation traditional[] = {
 #include "translations.inc"
 };
+#endif
 constexpr Translation english[] = {
 #include "translations_en.inc"
 };
@@ -43,6 +45,11 @@ const char* language_name(Language language) {
 }
 
 const char* text(Language language, const char* source) {
+#ifdef ESP_PLATFORM
+    (void)language;
+    const Translation* begin = std::begin(english);
+    const Translation* end = std::end(english);
+#else
     const Translation* begin;
     const Translation* end;
     switch (language) {
@@ -50,6 +57,7 @@ const char* text(Language language, const char* source) {
     case Language::English: begin = std::begin(english); end = std::end(english); break;
     default: return source;
     }
+#endif
     const auto found = std::lower_bound(begin, end, source,
         [](const Translation& entry, const char* key) { return std::strcmp(entry.source, key) < 0; });
     return found != end && std::strcmp(found->source, source) == 0 ? found->translated : source;
