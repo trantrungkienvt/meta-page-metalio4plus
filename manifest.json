@@ -1,16 +1,15 @@
-﻿{
-    "manifest":  2,
-    "board":  "metalio_e_ink4_plus",
-    "layout":  "ota7",
-    "version":  "1.1.0",
-    "published_at":  "2026-12-05",
-    "url":  "https://raw.githubusercontent.com/trantrungkienvt/meta-page-metalio4plus/gh-pages/meta-page-1.1.0-metalio_e_ink4_plus.bin",
-    "size":  3213680,
-    "sha256":  "c304847c7824f6df91d56d33c50f39d456d0258ce93f19c8e60c7c1c8d5e0d28",
-    "data_schema":  {
-                        "progress":  2,
-                        "config":  1
-                    },
-    "notes":  "Custom Controls \u0026 Touch (all 6 buttons + 9 reading touch zones), global Orange dot Library shortcut, updated Help \u0026 Onboarding.",
-    "notes_vi":  "Tùy chỉnh toàn bộ 6 phím cứng/cảm ứng (AI, Vol+, Vol-, Orange dot, Left pill, Right pill) và 9 vùng chạm khi đọc sách; nút Orange dot hỗ trợ về Library từ mọi màn hình; cập nhật Help \u0026 hướng dẫn khởi động."
+{
+  "manifest": 2,
+  "board": "metalio_e_ink4_plus",
+  "layout": "ota7",
+  "version": "1.1.0",
+  "published_at": "2026-12-05",
+  "url": "https://raw.githubusercontent.com/trantrungkienvt/meta-page-metalio4plus/gh-pages/meta-page-1.1.0-metalio_e_ink4_plus.bin",
+  "size": 3213728,
+  "sha256": "29e2e753c0323cf0aa0c749a0cb04011cec52ed5fd03cd464581603628107308",
+  "data_schema": {
+    "progress": 2,
+    "config": 1
+  },
+  "notes": "Firmware update for Metalio E-Ink4-Plus."
 }
