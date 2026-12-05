@@ -1,0 +1,825 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Meta Page — Nạp Firmware Metalio E-Ink4-Plus qua Web</title>
+  <style>
+    :root {
+      --bg: #f6f5f0;
+      --card: #ffffff;
+      --ink: #161616;
+      --muted: #5c5b57;
+      --line: #dfddd4;
+      --accent: #111111;
+      --accent-hover: #2f2f2f;
+      --ok: #1b6e3c;
+      --warn: #9a5b00;
+      --err: #b42318;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: var(--sans);
+      background: var(--bg);
+      color: var(--ink);
+      line-height: 1.55;
+    }
+    .wrap {
+      max-width: 780px;
+      margin: 0 auto;
+      padding: 32px 20px 64px;
+    }
+    header {
+      margin-bottom: 24px;
+    }
+    .header-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 10px;
+    }
+    .badge {
+      display: inline-block;
+      font-size: 12px;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: #e9e7de;
+      color: #333;
+    }
+    .lang-switch {
+      display: inline-flex;
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      background: #fff;
+      padding: 2px;
+    }
+    .lang-btn {
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 700;
+      padding: 4px 11px;
+      border-radius: 999px;
+      cursor: pointer;
+    }
+    .lang-btn.active {
+      background: var(--accent);
+      color: #fff;
+    }
+    h1 {
+      margin: 0 0 6px;
+      font-size: 29px;
+      letter-spacing: -0.02em;
+    }
+    .subtitle {
+      margin: 0;
+      color: var(--muted);
+      font-size: 15px;
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 22px;
+      margin-bottom: 18px;
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03);
+    }
+    .card h2 {
+      margin: 0 0 12px;
+      font-size: 17px;
+    }
+    .meta-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+    .meta-item {
+      background: #faf9f5;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 10px 12px;
+    }
+    .meta-label {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--muted);
+    }
+    .meta-value {
+      font-size: 15px;
+      font-weight: 600;
+      margin-top: 2px;
+    }
+    .notes {
+      background: #faf9f5;
+      border-left: 3px solid var(--ink);
+      padding: 10px 14px;
+      border-radius: 0 8px 8px 0;
+      font-size: 14px;
+      color: #2b2b2b;
+      white-space: pre-wrap;
+    }
+    .tabs {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 16px;
+      border-bottom: 1px solid var(--line);
+      padding-bottom: 10px;
+    }
+    .tab {
+      border: 1px solid var(--line);
+      background: #faf9f5;
+      color: var(--muted);
+      padding: 8px 14px;
+      border-radius: 8px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .tab.active {
+      background: var(--accent);
+      color: #fff;
+      border-color: var(--accent);
+    }
+    .row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      align-items: center;
+      margin-bottom: 14px;
+    }
+    label.check {
+      display: inline-flex;
+      align-items: flex-start;
+      gap: 8px;
+      font-size: 14px;
+      color: #333;
+      cursor: pointer;
+    }
+    label.check input {
+      margin-top: 3px;
+    }
+    select, input[type="file"] {
+      font-family: inherit;
+      font-size: 14px;
+      padding: 7px 10px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: #fff;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      border: none;
+      border-radius: 10px;
+      padding: 12px 20px;
+      font-size: 15px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s ease;
+    }
+    .btn-primary {
+      background: var(--accent);
+      color: #fff;
+    }
+    .btn-primary:hover:not(:disabled) { background: var(--accent-hover); }
+    .btn-primary:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+    .btn-ghost {
+      background: transparent;
+      color: var(--ink);
+      border: 1px solid var(--line);
+    }
+    .btn-ghost:hover:not(:disabled) { background: #f2f1eb; }
+    .progress-wrap {
+      margin-top: 14px;
+      display: none;
+    }
+    .progress-wrap.show { display: block; }
+    .progress-head {
+      display: flex;
+      justify-content: space-between;
+      font-size: 13px;
+      color: var(--muted);
+      margin-bottom: 6px;
+    }
+    .bar {
+      width: 100%;
+      height: 10px;
+      background: #eceae2;
+      border-radius: 999px;
+      overflow: hidden;
+    }
+    .bar-fill {
+      height: 100%;
+      width: 0%;
+      background: var(--accent);
+      transition: width 0.15s ease;
+    }
+    .status {
+      margin-top: 12px;
+      font-size: 14px;
+      font-weight: 600;
+    }
+    .status.ok { color: var(--ok); }
+    .status.warn { color: var(--warn); }
+    .status.err { color: var(--err); }
+    pre.log {
+      background: #141414;
+      color: #e6e6e6;
+      font-family: var(--mono);
+      font-size: 12px;
+      line-height: 1.45;
+      padding: 14px;
+      border-radius: 10px;
+      max-height: 260px;
+      overflow: auto;
+      margin: 12px 0 0;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .alert {
+      border-radius: 10px;
+      padding: 12px 14px;
+      font-size: 14px;
+      margin-bottom: 16px;
+      border: 1px solid var(--line);
+      background: #faf9f5;
+    }
+    .alert.err {
+      border-color: #f3c4c0;
+      background: #fef3f2;
+      color: var(--err);
+    }
+    ol.steps {
+      margin: 0;
+      padding-left: 20px;
+      font-size: 14px;
+      color: #2e2e2e;
+    }
+    ol.steps li { margin-bottom: 6px; }
+    footer {
+      text-align: center;
+      font-size: 13px;
+      color: var(--muted);
+      margin-top: 28px;
+    }
+    footer a { color: var(--ink); }
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div class="header-top">
+        <span class="badge" data-i18n="badge">ESP32-S31 · Công cụ nạp qua trình duyệt</span>
+        <div class="lang-switch" role="group" aria-label="Language">
+          <button class="lang-btn active" id="langVi" type="button">VI</button>
+          <button class="lang-btn" id="langEn" type="button">EN</button>
+        </div>
+      </div>
+      <h1 data-i18n="title">Meta Page cho Metalio E-Ink4-Plus</h1>
+      <p class="subtitle" data-i18n="subtitle">Nạp firmware mã nguồn mở trực tiếp từ trình duyệt Chrome hoặc Edge qua cáp USB — không cần cài Python hay esptool.</p>
+    </header>
+
+    <div id="browserWarning" class="alert err hidden" data-i18n-html="browserWarning"></div>
+
+    <section class="card">
+      <h2 data-i18n="latestTitle">Phiên bản mới nhất</h2>
+      <div class="meta-grid">
+        <div class="meta-item">
+          <div class="meta-label" data-i18n="lblVersion">Phiên bản</div>
+          <div class="meta-value" id="relVersion">…</div>
+        </div>
+        <div class="meta-item">
+          <div class="meta-label" data-i18n="lblDate">Ngày phát hành</div>
+          <div class="meta-value" id="relDate">—</div>
+        </div>
+        <div class="meta-item">
+          <div class="meta-label" data-i18n="lblSize">Dung lượng</div>
+          <div class="meta-value" id="relSize">—</div>
+        </div>
+        <div class="meta-item">
+          <div class="meta-label" data-i18n="lblFont">Font mặc định</div>
+          <div class="meta-value">Literata (OFL 1.1)</div>
+        </div>
+      </div>
+      <div class="notes" id="relNotes">…</div>
+    </section>
+
+    <section class="card">
+      <h2 data-i18n="flashTitle">Cài đặt / Nạp Firmware</h2>
+
+      <div class="tabs">
+        <button class="tab active" id="tabOfficial" type="button" data-i18n="tabOfficial">Bản mới nhất (Khuyên dùng)</button>
+        <button class="tab" id="tabCustom" type="button" data-i18n="tabCustom">Nạp file .bin từ máy tính</button>
+      </div>
+
+      <div id="panelOfficial">
+        <div class="alert" style="margin-bottom:14px;" data-i18n-html="migrationNotice"></div>
+        <div class="row" style="margin-bottom:10px;">
+          <label class="check">
+            <input type="radio" name="installType" id="installFull" value="full" checked />
+            <span data-i18n-html="optFull"></span>
+          </label>
+        </div>
+        <div class="row" style="margin-bottom:12px;">
+          <label class="check">
+            <input type="radio" name="installType" id="installStandard" value="standard" />
+            <span data-i18n-html="optStandard"></span>
+          </label>
+        </div>
+        <p style="margin:0 0 12px;font-size:13px;color:var(--muted);" data-i18n-html="partitionInfo"></p>
+      </div>
+
+      <div id="panelCustom" class="hidden">
+        <div class="row">
+          <input type="file" id="customFile" accept=".bin" />
+          <select id="customOffset">
+            <option value="0x10000" data-i18n="offsetApp">File ứng dụng tại 0x10000 (pico_page_ota7.bin)</option>
+            <option value="0x0" data-i18n="offsetFull">File merged đầy đủ tại 0x0 (merged.bin)</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="row">
+        <label class="check">
+          <input type="checkbox" id="optNoStub" />
+          <span data-i18n-html="optNoStub"></span>
+        </label>
+      </div>
+
+      <div class="row">
+        <label style="font-size:14px;color:#333;">
+          <span data-i18n="lblBaud">Tốc độ nạp (Baud rate):</span>
+          <select id="optBaud">
+            <option value="460800" selected data-i18n="baud460">460800 (Khuyên dùng)</option>
+            <option value="115200" data-i18n="baud115">115200 (Chậm / Dự phòng)</option>
+            <option value="921600" data-i18n="baud921">921600 (Nhanh)</option>
+          </select>
+        </label>
+      </div>
+
+      <div class="row" style="margin-bottom:0;">
+        <button class="btn btn-primary" id="btnFlash" type="button" disabled data-i18n="btnFlash">Kết nối &amp; Nạp Metalio</button>
+        <button class="btn btn-ghost" id="btnClearLog" type="button" data-i18n="btnClear">Xóa nhật ký</button>
+      </div>
+
+      <div class="progress-wrap" id="progressWrap">
+        <div class="progress-head">
+          <span id="progressLabel">…</span>
+          <span id="progressPct">0%</span>
+        </div>
+        <div class="bar"><div class="bar-fill" id="progressBar"></div></div>
+      </div>
+
+      <div class="status" id="statusText"></div>
+      <pre class="log" id="logBox"></pre>
+    </section>
+
+    <section class="card">
+      <h2 data-i18n="guideTitle">Hướng dẫn nạp firmware</h2>
+      <ol class="steps" id="guideSteps"></ol>
+    </section>
+
+    <footer>
+      <a href="https://github.com/trantrungkienvt/meta-page-metalio4plus" target="_blank" rel="noopener" data-i18n="lnkSource">Mã nguồn</a> ·
+      <a href="https://github.com/trantrungkienvt/meta-page-metalio4plus/tree/gh-pages" target="_blank" rel="noopener" data-i18n="lnkOta">Kho bản phát hành OTA</a> ·
+      <span data-i18n="powered">Sử dụng</span> <a href="https://github.com/espressif/esptool-js" target="_blank" rel="noopener">esptool-js</a>
+    </footer>
+  </div>
+
+  <script type="module">
+    import { ESPLoader, Transport } from "https://esm.sh/esptool-js@0.7.1";
+
+    const I18N = {
+      vi: {
+        docTitle: "Meta Page — Nạp Firmware Metalio E-Ink4-Plus qua Web",
+        badge: "ESP32-S31 · Công cụ nạp qua trình duyệt",
+        title: "Meta Page cho Metalio E-Ink4-Plus",
+        subtitle: "Nạp firmware mã nguồn mở trực tiếp từ trình duyệt Chrome hoặc Edge qua cáp USB — không cần cài Python hay esptool.",
+        browserWarning: "Trình duyệt của bạn không hỗ trợ <strong>Web Serial API</strong>. Vui lòng mở trang này bằng <strong>Google Chrome</strong> hoặc <strong>Microsoft Edge</strong> trên máy tính.",
+        latestTitle: "Phiên bản mới nhất",
+        lblVersion: "Phiên bản",
+        lblDate: "Ngày phát hành",
+        lblSize: "Dung lượng",
+        lblFont: "Font mặc định",
+        flashTitle: "Cài đặt / Nạp Firmware",
+        tabOfficial: "Bản mới nhất (Khuyên dùng)",
+        tabCustom: "Nạp file .bin từ máy tính",
+        migrationNotice: "<strong>Lưu ý bản 1.0.0:</strong> Nếu chuyển từ firmware gốc hoặc các bản cũ (0.9.x) sang <strong>Meta Page 1.0.0</strong>, bắt buộc chọn <strong>Cài mới toàn bộ (Xóa sạch Flash)</strong>. Từ <strong>1.0.0</strong> trở đi, các bản sau sẽ cập nhật trực tiếp qua Wi-Fi OTA.",
+        optStandard: "<strong>Cài đặt chuẩn / Nâng cấp</strong> — giữ nguyên <code>nvs</code> &amp; <code>phy_init</code> (chỉ dùng cho máy đã cài sẵn Meta Page 1.0.0+)",
+        optFull: "<strong>Cài mới toàn bộ (Xóa sạch Flash — Khuyên dùng)</strong> — bắt buộc khi chuyển từ firmware gốc / bản cũ sang Meta Page 1.0.0 (xóa sạch bộ nhớ trong, thẻ nhớ TF không bị ảnh hưởng)",
+        partitionInfo: "Ghi 4 phân vùng: <code>bootloader.bin</code> (<code>0x2000</code>), <code>partition-table.bin</code> (<code>0x8000</code>), <code>meta-page-*.bin</code> (<code>0x10000</code>), và <code>ota_data_initial.bin</code> (<code>0xe10000</code>).",
+        offsetApp: "File ứng dụng tại 0x10000 (meta-page-*.bin)",
+        offsetFull: "File merged đầy đủ tại 0x0 (merged.bin)",
+        optNoStub: "Dùng chế độ ROM bootloader (<code>--no-stub</code>, dự phòng nếu stub lỗi)",
+        lblBaud: "Tốc độ nạp (Baud rate):",
+        baud460: "460800 (Khuyên dùng)",
+        baud115: "115200 (Chậm / Dự phòng)",
+        baud921: "921600 (Nhanh)",
+        btnFlash: "Kết nối & Nạp Metalio",
+        btnClear: "Xóa nhật ký",
+        guideTitle: "Hướng dẫn nạp firmware",
+        steps: [
+          "Cắm cáp USB truyền dữ liệu nối <strong>Metalio E-Ink4-Plus</strong> với máy tính.",
+          "Nếu máy cài lần đầu từ firmware gốc hoặc firmware khác sang, chọn <strong>Cài mới toàn bộ (Xóa sạch Flash)</strong>; nếu đang dùng sẵn Meta Page thì để mặc định <strong>Cài đặt chuẩn</strong>.",
+          "Bấm <strong>Kết nối &amp; Nạp Metalio</strong> và chọn cổng <strong>USB JTAG/serial debug unit</strong> (hoặc USB Serial Device).",
+          "Nếu máy đang ngủ sâu không tự kết nối được, hãy đánh thức máy — hoặc giữ nút <strong>BOOT (K2)</strong> trong khi bấm Reset / cắm cáp USB.",
+          "Chờ nạp xong máy sẽ tự khởi động lại (~2 phút ở chế độ ROM). Từ bản <strong>1.0.0+</strong> trở đi, các bản cập nhật sau có thể cập nhật trực tiếp qua Wi-Fi trong <strong>Settings → Firmware Update</strong>."
+        ],
+        lnkSource: "Mã nguồn",
+        lnkOta: "Kho bản phát hành OTA",
+        powered: "Sử dụng",
+        logReady: 'Sẵn sàng. Cắm cáp USB vào máy Metalio E-Ink4-Plus và bấm "Kết nối & Nạp Metalio".',
+        logDownloading: (name) => `Đang tải ${name}…`,
+        logDownloaded: (name, n) => `  Đã tải ${name} (${n} bytes)`,
+        logShaOk: (name, h) => `Đã xác minh SHA-256 của ${name}: ${h}…`,
+        logConnectedRom: (chip) => `Đã kết nối chế độ ROM (--no-stub) với ${chip}`,
+        logConnectedStub: (chip) => `Đã kết nối (stub) với ${chip}`,
+        logResetting: "Đang khởi động lại máy…",
+        logDone: "Hoàn tất.",
+        confirmErase: "Chế độ Cài mới toàn bộ sẽ XÓA SẠCH toàn bộ 16 MB Flash trong máy trước khi nạp Meta Page (thẻ nhớ TF không bị ảnh hưởng). Bạn có chắc chắn muốn tiếp tục?",
+        stCancelled: "Đã hủy.",
+        stRequestPort: "Đang chờ chọn cổng USB Serial…",
+        stDownloading: "Đang tải các file firmware…",
+        stConnecting: "Đang kết nối với chip ESP32-S31…",
+        stFlashing: (chip, erase) => erase ? `Đang xóa Flash & nạp ${chip}… Không rút cáp USB!` : `Đang nạp ${chip}… Không rút cáp USB!`,
+        stDone: "Nạp hoàn tất! Máy đang khởi động lại (nếu chưa tự lên, hãy bấm nút nguồn / Reset).",
+        stError: (msg) => "Nạp thất bại: " + msg,
+        prDownloading: "Đang tải file firmware…",
+        prConnecting: "Đang kết nối bootloader…",
+        prFlashing: (name, w, t) => `Đang nạp ${name} (${w} / ${t} KB)`,
+        prResetting: "Nạp xong! Đang khởi động lại máy…",
+        errWrongChip: (chip) => `Phát hiện chip "${chip}", không phải ESP32-S31 (Metalio E-Ink4-Plus). Đã dừng để đảm bảo an toàn.`,
+      },
+      en: {
+        docTitle: "Meta Page — Metalio E-Ink4-Plus Web Flasher",
+        badge: "ESP32-S31 · Web Serial Flasher",
+        title: "Meta Page for Metalio E-Ink4-Plus",
+        subtitle: "Flash the latest open-source firmware directly from Chrome or Edge over USB — no Python or esptool required.",
+        browserWarning: "Your browser does not support the <strong>Web Serial API</strong>. Please open this page in desktop <strong>Google Chrome</strong> or <strong>Microsoft Edge</strong>.",
+        latestTitle: "Latest Official Release",
+        lblVersion: "Version",
+        lblDate: "Published",
+        lblSize: "App Size",
+        lblFont: "Default Font",
+        flashTitle: "Install / Flash Firmware",
+        tabOfficial: "Latest Release (Recommended)",
+        tabCustom: "Custom Local .bin",
+        migrationNotice: "<strong>Meta Page 1.0.0 Notice:</strong> Switching from stock firmware or older 0.9.x builds to <strong>Meta Page 1.0.0</strong> requires <strong>Full Clean Install (Erase Flash)</strong> once. From <strong>1.0.0</strong> onward, future updates install over Wi-Fi OTA.",
+        optStandard: "<strong>Standard Install / Upgrade</strong> — keeps <code>nvs</code> &amp; <code>phy_init</code> (for devices already running Meta Page 1.0.0+)",
+        optFull: "<strong>Full Clean Install (Erase Flash — Recommended)</strong> — required when switching from stock or older firmware to Meta Page 1.0.0 (wipes internal flash, TF card untouched)",
+        partitionInfo: "Writes <code>bootloader.bin</code> (<code>0x2000</code>), <code>partition-table.bin</code> (<code>0x8000</code>), <code>meta-page-*.bin</code> (<code>0x10000</code>), and <code>ota_data_initial.bin</code> (<code>0xe10000</code>).",
+        offsetApp: "App image at 0x10000 (meta-page-*.bin)",
+        offsetFull: "Full merged image at 0x0 (merged.bin)",
+        optNoStub: "Use ROM bootloader mode (<code>--no-stub</code>, fallback if stub fails)",
+        lblBaud: "Baud rate:",
+        baud460: "460800 (Recommended)",
+        baud115: "115200 (Slow / Fallback)",
+        baud921: "921600 (Fast)",
+        btnFlash: "Connect & Flash Metalio",
+        btnClear: "Clear Log",
+        guideTitle: "How to Flash",
+        steps: [
+          "Connect your <strong>Metalio E-Ink4-Plus</strong> to your computer with a USB data cable.",
+          "If migrating for the first time from stock or another firmware, choose <strong>Full Clean Install (Erase Flash)</strong>; otherwise keep <strong>Standard Install</strong>.",
+          "Click <strong>Connect &amp; Flash Metalio</strong> and select the <strong>USB JTAG/serial debug unit</strong> (or USB Serial Device) port.",
+          "If the device is in deep sleep and does not connect automatically, wake it up — or hold <strong>BOOT (K2)</strong> while pressing Reset / plugging in USB.",
+          "Wait until flashing finishes and the device restarts automatically (~2 minutes in ROM mode). Once on <strong>1.0.0+</strong>, future updates can be installed directly over Wi-Fi via <strong>Settings → Firmware Update</strong>."
+        ],
+        lnkSource: "Source Code",
+        lnkOta: "OTA Releases",
+        powered: "Powered by",
+        logReady: 'Ready. Connect your Metalio E-Ink4-Plus via USB data cable and click "Connect & Flash Metalio".',
+        logDownloading: (name) => `Downloading ${name}…`,
+        logDownloaded: (name, n) => `  Downloaded ${name} (${n} bytes)`,
+        logShaOk: (name, h) => `Verified SHA-256 of ${name}: ${h}…`,
+        logConnectedRom: (chip) => `Connected in ROM mode (--no-stub) to ${chip}`,
+        logConnectedStub: (chip) => `Connected with stub to ${chip}`,
+        logResetting: "Resetting device…",
+        logDone: "Done.",
+        confirmErase: "Full Clean Install will ERASE the entire 16 MB internal flash before writing Meta Page (TF card files are not touched). Continue?",
+        stCancelled: "Cancelled.",
+        stRequestPort: "Requesting serial port…",
+        stDownloading: "Downloading firmware files…",
+        stConnecting: "Connecting to ESP32-S31…",
+        stFlashing: (chip, erase) => erase ? `Erasing & flashing ${chip}… Do not unplug USB!` : `Flashing ${chip}… Do not unplug USB!`,
+        stDone: "Flashing complete! Device is restarting (if it stays off, press Power / Reset).",
+        stError: (msg) => "Flashing failed: " + msg,
+        prDownloading: "Downloading firmware images…",
+        prConnecting: "Connecting to bootloader…",
+        prFlashing: (name, w, t) => `Flashing ${name} (${w} / ${t} KB)`,
+        prResetting: "Flash complete! Resetting device…",
+        errWrongChip: (chip) => `Expected ESP32-S31 (Metalio E-Ink4-Plus), but detected "${chip}". Flashing aborted for safety.`,
+      },
+    };
+
+    const $ = (id) => document.getElementById(id);
+    const logBox = $("logBox");
+    const statusText = $("statusText");
+    const btnFlash = $("btnFlash");
+    const progressWrap = $("progressWrap");
+    const progressBar = $("progressBar");
+    const progressLabel = $("progressLabel");
+    const progressPct = $("progressPct");
+
+    let lang = localStorage.getItem("metalio_flasher_lang") === "en" ? "en" : "vi";
+    let manifest = null;
+    let mode = "official";
+    let busy = false;
+    let hasUserLog = false;
+
+    function t(key) { return I18N[lang][key]; }
+
+    function applyLang(next) {
+      lang = next === "en" ? "en" : "vi";
+      localStorage.setItem("metalio_flasher_lang", lang);
+      document.documentElement.lang = lang;
+      document.title = t("docTitle");
+      $("langVi").classList.toggle("active", lang === "vi");
+      $("langEn").classList.toggle("active", lang === "en");
+
+      document.querySelectorAll("[data-i18n]").forEach((el) => {
+        el.textContent = t(el.dataset.i18n);
+      });
+      document.querySelectorAll("[data-i18n-html]").forEach((el) => {
+        el.innerHTML = t(el.dataset.i18nHtml);
+      });
+      $("guideSteps").innerHTML = t("steps").map((s) => `<li>${s}</li>`).join("");
+      if (manifest) {
+        $("relNotes").textContent = (lang === "vi" && manifest.notes_vi) ? manifest.notes_vi : (manifest.notes || "—");
+      }
+      if (!hasUserLog) logBox.textContent = t("logReady");
+    }
+
+    $("langVi").onclick = () => applyLang("vi");
+    $("langEn").onclick = () => applyLang("en");
+
+    function log(msg) {
+      hasUserLog = true;
+      logBox.textContent += (logBox.textContent ? "\n" : "") + msg;
+      logBox.scrollTop = logBox.scrollHeight;
+    }
+
+    function setStatus(msg, kind = "") {
+      statusText.textContent = msg;
+      statusText.className = "status" + (kind ? " " + kind : "");
+    }
+
+    function setProgress(pct, label) {
+      progressWrap.classList.add("show");
+      const clamped = Math.max(0, Math.min(100, pct));
+      progressBar.style.width = clamped.toFixed(1) + "%";
+      progressPct.textContent = clamped.toFixed(0) + "%";
+      if (label) progressLabel.textContent = label;
+    }
+
+    async function fetchBinary(url, label) {
+      log(t("logDownloading")(label));
+      const res = await fetch(url, { cache: "no-store" });
+      if (!res.ok) throw new Error(`HTTP ${res.status} (${label})`);
+      const buf = new Uint8Array(await res.arrayBuffer());
+      log(t("logDownloaded")(label, buf.length.toLocaleString()));
+      return buf;
+    }
+
+    async function sha256Hex(u8) {
+      const digest = await crypto.subtle.digest("SHA-256", u8);
+      return Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, "0")).join("");
+    }
+
+    function updateFlashButton() {
+      if (!("serial" in navigator) || busy) {
+        btnFlash.disabled = true;
+        return;
+      }
+      btnFlash.disabled = mode === "official" ? !manifest : !$("customFile").files.length;
+    }
+
+    $("tabOfficial").onclick = () => {
+      mode = "official";
+      $("tabOfficial").classList.add("active");
+      $("tabCustom").classList.remove("active");
+      $("panelOfficial").classList.remove("hidden");
+      $("panelCustom").classList.add("hidden");
+      updateFlashButton();
+    };
+
+    $("tabCustom").onclick = () => {
+      mode = "custom";
+      $("tabCustom").classList.add("active");
+      $("tabOfficial").classList.remove("active");
+      $("panelCustom").classList.remove("hidden");
+      $("panelOfficial").classList.add("hidden");
+      updateFlashButton();
+    };
+
+    $("customFile").onchange = updateFlashButton;
+    $("btnClearLog").onclick = () => { hasUserLog = true; logBox.textContent = ""; };
+
+    applyLang(lang);
+    if (!("serial" in navigator)) {
+      $("browserWarning").classList.remove("hidden");
+    }
+
+    async function loadManifest() {
+      try {
+        const res = await fetch("./manifest.json", { cache: "no-store" });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        manifest = await res.json();
+        $("relVersion").textContent = "v" + manifest.version;
+        $("relDate").textContent = manifest.published_at || "—";
+        $("relSize").textContent = (manifest.size / (1024 * 1024)).toFixed(2) + " MB";
+        $("relNotes").textContent = (lang === "vi" && manifest.notes_vi) ? manifest.notes_vi : (manifest.notes || "—");
+      } catch (err) {
+        $("relVersion").textContent = "Error";
+        $("relNotes").textContent = "Could not load manifest.json: " + err.message;
+        log("ERROR loading manifest.json: " + err.message);
+      } finally {
+        updateFlashButton();
+      }
+    }
+
+    btnFlash.onclick = async () => {
+      if (busy) return;
+      const baudrate = Number($("optBaud").value) || 460800;
+      const noStub = $("optNoStub").checked;
+      const eraseAll = mode === "official" && $("installFull").checked;
+
+      if (eraseAll && !window.confirm(t("confirmErase"))) {
+        setStatus(t("stCancelled"), "");
+        return;
+      }
+
+      busy = true;
+      updateFlashButton();
+      setStatus(t("stRequestPort"), "warn");
+      progressWrap.classList.remove("show");
+
+      let port = null;
+      let transport = null;
+
+      try {
+        port = await navigator.serial.requestPort();
+
+        let fileArray = [];
+        if (mode === "official") {
+          const appName = manifest.url.split("/").pop();
+          setStatus(t("stDownloading"), "warn");
+          setProgress(2, t("prDownloading"));
+          const [boot, part, app, otadata] = await Promise.all([
+            fetchBinary("./flash/bootloader.bin", "bootloader.bin"),
+            fetchBinary("./flash/partition-table.bin", "partition-table.bin"),
+            fetchBinary("./" + appName, appName),
+            fetchBinary("./flash/ota_data_initial.bin", "ota_data_initial.bin"),
+          ]);
+          const hash = await sha256Hex(app);
+          if (manifest.sha256 && hash !== manifest.sha256.toLowerCase()) {
+            throw new Error(`SHA-256 mismatch for ${appName}! Expected ${manifest.sha256}, got ${hash}`);
+          }
+          log(t("logShaOk")(appName, hash.slice(0, 16)));
+          fileArray = [
+            { address: 0x2000, data: boot, name: "bootloader.bin" },
+            { address: 0x8000, data: part, name: "partition-table.bin" },
+            { address: 0x10000, data: app, name: appName },
+            { address: 0xe10000, data: otadata, name: "ota_data_initial.bin" },
+          ];
+          if (eraseAll) {
+            const blankNvs = new Uint8Array(0x6000).fill(0xff);
+            const blankPhy = new Uint8Array(0x1000).fill(0xff);
+            fileArray.splice(2, 0,
+              { address: 0x9000, data: blankNvs, name: "erase nvs (24 KB)" },
+              { address: 0xf000, data: blankPhy, name: "erase phy_init (4 KB)" },
+            );
+          }
+        } else {
+          const f = $("customFile").files[0];
+          const offset = Number($("customOffset").value);
+          const buf = new Uint8Array(await f.arrayBuffer());
+          log(`Loaded local file ${f.name} (${buf.length.toLocaleString()} bytes) at 0x${offset.toString(16)}`);
+          fileArray = [{ address: offset, data: buf, name: f.name }];
+        }
+
+        const totalBytes = fileArray.reduce((sum, item) => sum + item.data.length, 0);
+        const terminal = {
+          clean() {},
+          writeLine(d) {
+            if (!d) return;
+            if (d.startsWith("Writing at 0x")) return;
+            log(d);
+          },
+          write(d) {
+            if (!d) return;
+            const clean = d.replace(/\r/g, "").trimEnd();
+            if (!clean || clean.startsWith("Writing at 0x")) return;
+            log(clean);
+          },
+        };
+
+        setStatus(t("stConnecting"), "warn");
+        setProgress(5, t("prConnecting"));
+        transport = new Transport(port, true);
+        const loader = new ESPLoader({
+          transport,
+          baudrate,
+          romBaudrate: 115200,
+          terminal,
+          enableTracing: false,
+        });
+
+        let chip;
+        if (noStub) {
+          loader.FLASH_WRITE_SIZE = 0x400;
+          await loader.detectChip("default_reset");
+          chip = loader.chip.CHIP_NAME;
+          if (typeof loader.chip.postConnect === "function") {
+            await loader.chip.postConnect(loader);
+          }
+          if (baudrate !== 115200) {
+            await loader.changeBaud();
+          }
+          await loader.flashSpiAttach(0);
+          // Configure 16 MB SPI flash size in ROM bootloader (ESP_SPI_SET_PARAMS = 0x0b).
+          const spiParams = new Uint8Array(24);
+          const dv = new DataView(spiParams.buffer);
+          dv.setUint32(0, 0, true);               // fl_id
+          dv.setUint32(4, 16 * 1024 * 1024, true); // total_size = 16 MB
+          dv.setUint32(8, 64 * 1024, true);       // block_size = 64 KB
+          dv.setUint32(12, 4 * 1024, true);       // sector_size = 4 KB
+          dv.setUint32(16, 256, true);            // page_size = 256 B
+          dv.setUint32(20, 0xffff, true);         // status_mask
+          await loader.checkCommand("configure flash size (16MB)", 0x0b, spiParams);
+          log(t("logConnectedRom")(chip));
+        } else {
+          chip = await loader.main("default_reset");
+          log(t("logConnectedStub")(chip));
+        }
+
+        if (!chip || !chip.toUpperCase().includes("ESP32-S31")) {
+          throw new Error(t("errWrongChip")(chip));
+        }
+
+        setStatus(t("stFlashing")(chip, eraseAll), "warn");
+
+        let writtenBefore = 0;
+        let currentIdx = 0;
+        await loader.writeFlash({
+          fileArray: fileArray.map(({ address, data }) => ({ address, data })),
+          flashSize: "16MB",
+          flashMode: "dio",
+          flashFreq: "80m",
+          eraseAll: false,
+          compress: !noStub,
+          reportProgress(fileIndex, written, total) {
+            if (fileIndex !== currentIdx) {
+              for (let i = currentIdx; i < fileIndex; i++) writtenBefore += fileArray[i].data.length;
+              currentIdx = fileIndex;
+            }
+            const overall = ((writtenBefore + written) / totalBytes) * 100;
+            const partName = fileArray[fileIndex]?.name || `part ${fileIndex + 1}`;
+            setProgress(overall, t("prFlashing")(partName, (written / 1024).toFixed(0), (total / 1024).toFixed(0)));
+          },
+        });
+
+        setProgress(100, t("prResetting"));
+        log(t("logResetting"));
+        try {
+          await loader.after("hard_reset");
+        } catch {}
+        try {
+          // Atomic DTR=false + RTS pulse clears ESP32-S31 USB-Serial/JTAG download latch on Windows Web Serial.
+          await port.setSignals({ dataTerminalReady: false, requestToSend: true });
+          await new Promise((r) => setTimeout(r, 150));
+          await port.setSignals({ dataTerminalReady: false, requestToSend: false });
+        } catch {}
+
+        setStatus(t("stDone"), "ok");
+        log(t("logDone"));
+      } catch (err) {
+        log("ERROR: " + (err?.message || String(err)));
+        setStatus(t("stError")(err?.message || String(err)), "err");
+      } finally {
+        try { if (transport) await transport.disconnect(); } catch {}
+        busy = false;
+        updateFlashButton();
+      }
+    };
+
+    loadManifest();
+  </script>
+</body>
+</html>
