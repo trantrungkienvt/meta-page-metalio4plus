@@ -11,5 +11,6 @@
     "progress": 2,
     "config": 1
   },
-  "notes": "Firmware update for Metalio E-Ink4-Plus."
+  "notes": "## Custom Controls & Touch\n- Configure all **3 right-side buttons** (AI Top, Vol+, Vol-) to Next, Prev, Refresh, or Tools in Settings > Controls & Touch.\n- Configure all **3 bottom capacitive keys** (Orange dot, Left pill, Right pill), including a dedicated **Library** option for Orange dot.\n- Customize every cell in the **3x3 reading touch grid** and reset to defaults anytime.\n\n## Global Orange dot > Library\n- When Orange dot is set to **Library**, pressing it from any screen saves your reading position and returns straight to the main Library.\n\n## Help & Onboarding\n- Updated Settings > Help and first-boot Onboarding to match Metalio 4 Plus hardware buttons and touch zones.",
+  "notes_vi": "Tùy chỉnh toàn bộ 6 phím (AI, Vol+, Vol-, Orange dot, Left pill, Right pill) và 9 vùng chạm 3x3 khi đọc sách; nút Orange dot hỗ trợ quay về Library từ mọi màn hình; cập nhật Help & hướng dẫn khởi động."
 }
