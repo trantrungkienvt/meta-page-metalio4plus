@@ -5,12 +5,11 @@
   "version": "1.2.0",
   "published_at": "2026-12-05",
   "url": "https://raw.githubusercontent.com/trantrungkienvt/meta-page-metalio4plus/gh-pages/meta-page-1.2.0-metalio_e_ink4_plus.bin",
-  "size": 3227840,
-  "sha256": "60225deb9b22425b4bd16ad9ed63b7c76d8e3cc6b60e8ffaa219556f7c11dc7a",
+  "size": 3227888,
+  "sha256": "d9975e34cdf01e76682037a042305a6652f61a3f881dcff0b88648b2dbfc4d1a",
   "data_schema": {
     "progress": 2,
     "config": 1
   },
-  "notes": "## Header, Footer & Progress Bar\n- New **Settings > Header & Footer** screen with a live reading preview and Reset to defaults.\n- Customize **Header title** (Chapter / Book / Off), **Header clock** (Right / Left / Off), **Footer progress** (Pages & %, Pages, Percent, Chapters, Chapter title, Off), and **Footer right** (Icon & %, Icon, Percent, Clock, Off).\n- Added a bottom-edge **Progress bar** (Book / Chapter / Off) with **Thin / Normal / Thick** thickness options.\n- Compact edge-to-edge layout maximizes reading area with pixel-aligned battery icon and percentage.\n\n## Higher E-Ink Text Contrast & Auto VCOM\n- Upgraded reading body text to pure black (`0`) with a 256-entry **E-Ink Gamma LUT** (`gamma ~1.85`) for darker, crisper strokes without jaggedness, and boosted Header/Footer contrast.\n- Implemented **TPS65185 Kick-Back VCOM** auto-measurement on every boot (1000..3000 mV safety range) so each Metalio 4 Plus panel uses its calibrated optimal VCOM automatically.",
-  "notes_vi": "Thêm tùy chỉnh Header, Footer & Progress Bar (Settings > Header & Footer) kèm khung xem trước trực tiếp; tăng tương phản chữ đọc sách (đen tuyệt đối + E-Ink Gamma LUT); tự động đo và hiệu chỉnh VCOM chuẩn của panel khi khởi động."
+  "notes": "Firmware update for Metalio E-Ink4-Plus."
 }
