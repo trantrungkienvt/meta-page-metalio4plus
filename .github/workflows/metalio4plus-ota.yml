@@ -81,12 +81,18 @@ jobs:
       - name: Package OTA manifest and binary
         env:
           INPUT_NOTES: ${{ github.event.inputs.notes }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          NOTES="${INPUT_NOTES:-Firmware update for Metalio E-Ink4-Plus.}"
+          NOTES="${INPUT_NOTES:-}"
+          if [ -z "$NOTES" ] && [[ "${GITHUB_REF}" == refs/tags/* ]]; then
+            NOTES=$(gh release view "${GITHUB_REF_NAME}" --json body --jq '.body' 2>/dev/null || true)
+          fi
+          NOTES="${NOTES:-Firmware update for Metalio E-Ink4-Plus.}"
+          printf '%s\n' "$NOTES" > /tmp/ota-notes.md
           python3 tools/metalio_ota_manifest.py \
             --image "$PWD/build/metalio4plus/meta_page_ota7.bin" \
             --out "$PWD/build/ota-release" \
-            --notes "$NOTES"
+            --notes-file /tmp/ota-notes.md
           cat "$PWD/build/ota-release/manifest.json"
 
       - name: Upload build artifacts
