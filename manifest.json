@@ -1,16 +1,16 @@
-{
-  "manifest": 2,
-  "board": "metalio_e_ink4_plus",
-  "layout": "ota7",
-  "version": "1.0.0",
-  "published_at": "2026-12-05",
-  "url": "https://raw.githubusercontent.com/trantrungkienvt/meta-page-metalio4plus/gh-pages/meta-page-1.0.0-metalio_e_ink4_plus.bin",
-  "size": 3196688,
-  "sha256": "bd39af4d9d726715b88d2dca5cde320e7b521c80c2178c269b70bbbd3fcf0f94",
-  "data_schema": {
-    "progress": 2,
-    "config": 1
-  },
-  "notes": "Meta Page 1.0.0: Unified Meta Page firmware (meta_page_ota7, MetaPage/ TF storage, Literata OFL 1.1 default font, accurate Metalio 4 Plus META default sleep cover, redesigned Metalio onboarding, vector Library sort arrows, EPUB Title & Author metadata, Balanced GL16 fix, 40 MHz SDMMC). Requires Full Clean Install when migrating from older firmware.",
-  "notes_vi": "Meta Page 1.0.0: Firmware thống nhất hoàn toàn sang Meta Page (mã ứng dụng meta_page_ota7, thư mục thẻ nhớ MetaPage/, font mặc định Literata OFL 1.1, hình nền sleep mặc định đúng máy Metalio 4 Plus, hướng dẫn khởi động thiết kế lại cho Metalio 4 Plus, hiển thị Tên sách & Tác giả từ metadata EPUB, sửa mờ chữ chế độ Balanced GL16, đọc thẻ SDMMC 40 MHz). Bắt buộc chọn Cài mới toàn bộ (Xóa sạch Flash) khi chuyển từ firmware cũ sang."
+﻿{
+    "manifest":  2,
+    "board":  "metalio_e_ink4_plus",
+    "layout":  "ota7",
+    "version":  "1.1.0",
+    "published_at":  "2026-12-05",
+    "url":  "https://raw.githubusercontent.com/trantrungkienvt/meta-page-metalio4plus/gh-pages/meta-page-1.1.0-metalio_e_ink4_plus.bin",
+    "size":  3213680,
+    "sha256":  "c304847c7824f6df91d56d33c50f39d456d0258ce93f19c8e60c7c1c8d5e0d28",
+    "data_schema":  {
+                        "progress":  2,
+                        "config":  1
+                    },
+    "notes":  "Custom Controls \u0026 Touch (all 6 buttons + 9 reading touch zones), global Orange dot Library shortcut, updated Help \u0026 Onboarding.",
+    "notes_vi":  "Tùy chỉnh toàn bộ 6 phím cứng/cảm ứng (AI, Vol+, Vol-, Orange dot, Left pill, Right pill) và 9 vùng chạm khi đọc sách; nút Orange dot hỗ trợ về Library từ mọi màn hình; cập nhật Help \u0026 hướng dẫn khởi động."
 }
