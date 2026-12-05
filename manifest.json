@@ -2,15 +2,15 @@
   "manifest": 2,
   "board": "metalio_e_ink4_plus",
   "layout": "ota7",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "published_at": "2026-12-05",
-  "url": "https://raw.githubusercontent.com/trantrungkienvt/meta-page-metalio4plus/gh-pages/meta-page-1.1.0-metalio_e_ink4_plus.bin",
-  "size": 3213728,
-  "sha256": "29e2e753c0323cf0aa0c749a0cb04011cec52ed5fd03cd464581603628107308",
+  "url": "https://raw.githubusercontent.com/trantrungkienvt/meta-page-metalio4plus/gh-pages/meta-page-1.2.0-metalio_e_ink4_plus.bin",
+  "size": 3227840,
+  "sha256": "60225deb9b22425b4bd16ad9ed63b7c76d8e3cc6b60e8ffaa219556f7c11dc7a",
   "data_schema": {
     "progress": 2,
     "config": 1
   },
-  "notes": "## Custom Controls & Touch\n- Configure all **3 right-side buttons** (AI Top, Vol+, Vol-) to Next, Prev, Refresh, or Tools in Settings > Controls & Touch.\n- Configure all **3 bottom capacitive keys** (Orange dot, Left pill, Right pill), including a dedicated **Library** option for Orange dot.\n- Customize every cell in the **3x3 reading touch grid** and reset to defaults anytime.\n\n## Global Orange dot > Library\n- When Orange dot is set to **Library**, pressing it from any screen saves your reading position and returns straight to the main Library.\n\n## Help & Onboarding\n- Updated Settings > Help and first-boot Onboarding to match Metalio 4 Plus hardware buttons and touch zones.",
-  "notes_vi": "Tùy chỉnh toàn bộ 6 phím (AI, Vol+, Vol-, Orange dot, Left pill, Right pill) và 9 vùng chạm 3x3 khi đọc sách; nút Orange dot hỗ trợ quay về Library từ mọi màn hình; cập nhật Help & hướng dẫn khởi động."
+  "notes": "## Header, Footer & Progress Bar\n- New **Settings > Header & Footer** screen with a live reading preview and Reset to defaults.\n- Customize **Header title** (Chapter / Book / Off), **Header clock** (Right / Left / Off), **Footer progress** (Pages & %, Pages, Percent, Chapters, Chapter title, Off), and **Footer right** (Icon & %, Icon, Percent, Clock, Off).\n- Added a bottom-edge **Progress bar** (Book / Chapter / Off) with **Thin / Normal / Thick** thickness options.\n- Compact edge-to-edge layout maximizes reading area with pixel-aligned battery icon and percentage.\n\n## Higher E-Ink Text Contrast & Auto VCOM\n- Upgraded reading body text to pure black (`0`) with a 256-entry **E-Ink Gamma LUT** (`gamma ~1.85`) for darker, crisper strokes without jaggedness, and boosted Header/Footer contrast.\n- Implemented **TPS65185 Kick-Back VCOM** auto-measurement on every boot (1000..3000 mV safety range) so each Metalio 4 Plus panel uses its calibrated optimal VCOM automatically.",
+  "notes_vi": "Thêm tùy chỉnh Header, Footer & Progress Bar (Settings > Header & Footer) kèm khung xem trước trực tiếp; tăng tương phản chữ đọc sách (đen tuyệt đối + E-Ink Gamma LUT); tự động đo và hiệu chỉnh VCOM chuẩn của panel khi khởi động."
 }
