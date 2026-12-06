@@ -274,7 +274,7 @@ void ReaderApp::Impl::draw_typography(bool prepare_images) {
     };
     const auto margin_card = [&](int x, int y) {
         stepper_card(x, y, tr("页边距"), std::to_string(draft.margin_x_px) + " px", MarginLess, MarginMore,
-                     draft.margin_x_px > 24, draft.margin_x_px < 52);
+                     draft.margin_x_px > 0, draft.margin_x_px < 52);
     };
     constexpr int left = panel_card_left, right = panel_card_right;
     const int pitch = typography_card_pitch;
@@ -295,12 +295,14 @@ void ReaderApp::Impl::draw_typography(bool prepare_images) {
         stepper_card(left, row + 2 * pitch, tr("字重"),
                      orig_weight_label,
                      OriginalWeightLess, OriginalWeightMore, adjustment > -1, adjustment < 3);
-        text(tr("行距、段距和首行缩进按原书"), 36, top_for_middle(ui, 24, 1098), 24, 612, 3);
+        stepper_card(right, row + 2 * pitch, tr("行距"), decimal(draft.line_height), LineHeightLess, LineHeightMore,
+                     draft.line_height > 1.20001, draft.line_height < 1.79999);
+        text("Paragraph gap and indent follow the book", 36, top_for_middle(ui, 24, 1098), 24, 612, 3);
     } else {
         stepper_card(left, row + pitch, tr("字重"), weight_name(draft.font_weight), FontWeightLess, FontWeightMore,
                      !lightest_weight, draft.font_weight != "bold");
         stepper_card(right, row + pitch, tr("行距"), decimal(draft.line_height), LineHeightLess, LineHeightMore,
-                     draft.line_height > 1.35001, draft.line_height < 1.64999);
+                     draft.line_height > 1.20001, draft.line_height < 1.79999);
         margin_card(left, row + 2 * pitch);
         stepper_card(right, row + 2 * pitch, tr("段距"), decimal(draft.paragraph_gap_lines) + tr(" 行"), GapLess, GapMore,
                      draft.paragraph_gap_lines > 0.00001, draft.paragraph_gap_lines < 0.99999);

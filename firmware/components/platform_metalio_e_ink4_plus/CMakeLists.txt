@@ -57,6 +57,8 @@ idf_component_register(
         esp_driver_sdmmc
         esp_driver_parlio
         esp_driver_rmt
+        esp_driver_uart
+        nvs_flash
         esp_adc
         esp_lcd
         esp_hal_i2s

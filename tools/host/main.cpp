@@ -150,6 +150,8 @@ struct Host {
     bool fl_enabled = false;
     int fl_brightness = 40;
     int fl_warmth = 50;
+    std::vector<std::uint32_t> prev_rgba;
+    bool has_prev_rgba = false;
     void pixels() {
         const auto &c = app.canvas();
         double base = 0.78;
@@ -198,11 +200,50 @@ struct Host {
             pixels();
             bool okay = true;
             if (renderer) {
+                const bool animate = has_prev_rgba && prev_rgba.size() == rgba.size() &&
+                    frame.purpose == FramePurpose::Body && frame.refresh != RefreshIntent::FullClean &&
+                    app.page_effect() != PageEffect::Off;
+                if (animate) {
+                    std::vector<std::uint32_t> blend(rgba.size());
+                    constexpr int steps = 10;
+                    const auto effect = app.page_effect();
+                    for (int step = 1; step < steps; ++step) {
+                        const double progress = static_cast<double>(step) / static_cast<double>(steps);
+                        for (int y = 0; y < 1216; ++y) {
+                            const double ny = static_cast<double>(y) / 1216.0;
+                            for (int x = 0; x < 684; ++x) {
+                                const double nx = static_cast<double>(x) / 684.0;
+                                double metric = 0.0;
+                                if (effect == PageEffect::Ripple) {
+                                    metric = frame.reverse_page_effect ? nx : (1.0 - nx);
+                                } else if (effect == PageEffect::Diagonal) {
+                                    metric = frame.reverse_page_effect
+                                        ? 0.5 * (nx + (1.0 - ny))
+                                        : 0.5 * ((1.0 - nx) + ny);
+                                } else {
+                                    if (frame.page_turn_origin == PageTurnOrigin::Top) metric = ny;
+                                    else if (frame.page_turn_origin == PageTurnOrigin::Bottom) metric = 1.0 - ny;
+                                    else metric = std::abs(ny - 0.5) * 2.0;
+                                }
+                                const std::size_t idx = static_cast<std::size_t>(y) * 684 + static_cast<std::size_t>(x);
+                                blend[idx] = (metric <= progress) ? rgba[idx] : prev_rgba[idx];
+                            }
+                        }
+                        SDL_UpdateTexture(texture, nullptr, blend.data(), 684 * 4);
+                        SDL_RenderClear(renderer);
+                        SDL_RenderCopy(renderer, texture, nullptr, nullptr);
+                        SDL_RenderPresent(renderer);
+                        SDL_Delay(22);
+                    }
+                }
                 okay = SDL_UpdateTexture(texture, nullptr, rgba.data(), 684 * 4) == 0 &&
                        SDL_RenderClear(renderer) == 0 &&
                        SDL_RenderCopy(renderer, texture, nullptr, nullptr) == 0;
-                if (okay)
+                if (okay) {
                     SDL_RenderPresent(renderer);
+                    prev_rgba = rgba;
+                    has_prev_rgba = true;
+                }
             }
             app.complete_frame(okay);
             ++frames;

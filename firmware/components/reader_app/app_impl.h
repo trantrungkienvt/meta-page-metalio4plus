@@ -879,6 +879,16 @@ struct ReaderApp::Impl final : DisplayBackend {
     std::function<void()> deferred;
     bool save_failed = false, notice_shown = false;
     bool turned = false;
+    bool footnote_popup_open = false;
+    std::string footnote_text;
+    std::size_t footnote_chapter = 0;
+    std::string footnote_fragment;
+    Hit last_link_hit{};
+    Hit footnote_box{};
+    Hit footnote_jump_hit{};
+    bool try_open_footnote_popup(std::size_t target_chapter, const std::string& fragment, const Hit& anchor);
+    void draw_footnote_popup();
+    void close_footnote_popup(bool redraw = true);
     static constexpr const char *kFallbackFontNotice = "所选字体不可用，已使用替代字体";
     static constexpr const char *kWeightUnavailableNotice = "所选字重不可用，保留字体原有字重";
     static constexpr const char *kBuiltinFontNotice = "未找到正文字体，已使用内置字体";
@@ -1700,7 +1710,7 @@ struct ReaderApp::Impl final : DisplayBackend {
         spec.paragraph_gap = static_cast<int>(
             std::lround(cfg.paragraph_gap_lines * cfg.font_size_px * cfg.line_height));
         spec.line_height = std::max(static_cast<int>(std::lround(cfg.line_height * spec.font_px)),
-                                    body.metrics().ascender + body.metrics().descender);
+                                    spec.font_px);
         return spec;
     }
     void load_fonts(const ReaderSettings *preview = nullptr);

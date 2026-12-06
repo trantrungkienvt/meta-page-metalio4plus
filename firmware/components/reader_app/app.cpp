@@ -50,7 +50,6 @@ void ReaderApp::Impl::apply_typography() {
         } else if (draft.original_epub) {
             saved_values.justify = defaults.justify;
             saved_values.font_weight = defaults.font_weight;
-            saved_values.line_height = defaults.line_height;
             saved_values.paragraph_gap_lines = defaults.paragraph_gap_lines;
             saved_values.indent_chars = defaults.indent_chars;
         }

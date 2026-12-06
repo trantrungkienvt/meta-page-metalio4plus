@@ -149,8 +149,9 @@ graphics::Page plan_author_content(graphics::Font& font, const Chapter& source, 
             top = box_top + std::min(height, box_height);
         } else {
             const auto maximum_font = std::min(part.width / 2, 128);
+            const double line_scale = static_cast<double>(spec.line_height) / std::max(1.0, 1.5 * static_cast<double>(spec.font_px));
             part.font_px = css_pixels(style.font_px, scale, 8, maximum_font);
-            part.line_height = css_pixels(style.line_height_px, scale, 1, 320);
+            part.line_height = css_pixels(style.line_height_px, scale * line_scale, 1, 320);
             part.paragraph_gap = 0;
             part.limit_english_justification = style.language != css::TextLanguage::Other &&
                 block->kind != BlockKind::Preformatted;
@@ -174,7 +175,7 @@ graphics::Page plan_author_content(graphics::Font& font, const Chapter& source, 
                         selected.hyphens == css::Hyphens::None ? graphics::Hyphenation::None : graphics::Hyphenation::Manual;
                     return graphics::GlyphStyle{
                         css_pixels(selected.font_px, scale, 8, maximum_font),
-                        css_pixels(selected.line_height_px, scale, 1, 320),
+                        css_pixels(selected.line_height_px, scale * line_scale, 1, 320),
                         selected.bold, selected.italic, selected.underline,
                         selected.hidden, selected.display == css::Display::None, selected.font_families, hyphens, english};
                 }};

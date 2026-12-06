@@ -3,6 +3,7 @@
 namespace pico_page {
 
 void ReaderApp::Impl::error(const std::string &text_in, const std::string &retry, bool repeatable) {
+    footnote_popup_open = false;
     reset_dictionary_contact();
     reset_contents_jump();
     sleep_wait_footer.reset();
@@ -77,6 +78,7 @@ void ReaderApp::Impl::error(const std::string &text_in, const std::string &retry
 }
 
 void ReaderApp::Impl::back() {
+    if (view == View::Reading && footnote_popup_open) { close_footnote_popup(); return; }
     if (view == View::Statistics) { statistics_back(); return; }
     if (view == View::Dictionary) {
         if (dictionary_choosing) cancel_dictionary_sources(); else close_dictionary();
@@ -736,6 +738,8 @@ void ReaderApp::Impl::control(int id, PageTurnOrigin turn_origin) {
         }
         const auto origin = session.visible_record();
         if (!origin)
+            return;
+        if (try_open_footnote_popup(index, link.fragment, last_link_hit))
             return;
         if (async_content) {
             if (!link_return) link_return = origin->anchor;
@@ -1445,9 +1449,9 @@ void ReaderApp::Impl::control(int id, PageTurnOrigin turn_origin) {
         else if (parameter == FontSize)
             draft.font_size_px = std::clamp(draft.font_size_px + direction * 2, 28, 56);
         else if (parameter == LineHeight)
-            draft.line_height = std::clamp(draft.line_height + direction * .05, 1.35, 1.65);
+            draft.line_height = std::clamp(draft.line_height + direction * .05, 1.20, 1.80);
         else
-            draft.margin_x_px = std::clamp(draft.margin_x_px + direction * 4, 24, 52);
+            draft.margin_x_px = std::clamp(draft.margin_x_px + direction * 4, 0, 52);
         if (draft.font_weight == "light" && !light_available(draft)) draft.font_weight = "regular";
         draw_typography();
         break;
@@ -1669,6 +1673,38 @@ void ReaderApp::Impl::input(const AppInput &input) {
         }
         return;
     }
+    if (view == View::Reading && footnote_popup_open) {
+        if (input.queued) return;
+        if (!input.touch) {
+            if (input.event.input == Input::K2) force_refresh();
+            else close_footnote_popup();
+            return;
+        }
+        if (footnote_jump_hit.contains(input.x, input.y)) {
+            const auto target_chapter = footnote_chapter;
+            const auto target_fragment = footnote_fragment;
+            close_footnote_popup(false);
+            const auto origin = session.visible_record();
+            if (!origin) { render_body(offset); overlay(); return; }
+            if (async_content) {
+                if (!link_return) link_return = origin->anchor;
+                clear_page_history();
+                begin_chapter(target_chapter, 0, ContentJob::Target::Fragment, 0, PageTurnOrigin::Middle, {}, target_fragment);
+                return;
+            }
+            std::uint32_t target = 0;
+            if (!seek_fragment(target_chapter, target_fragment, target, tr("链接指向的位置不存在")))
+                return;
+            if (!link_return) link_return = origin->anchor;
+            clear_page_history();
+            show_page(target);
+            return;
+        }
+        if (!footnote_box.contains(input.x, input.y)) {
+            close_footnote_popup();
+        }
+        return;
+    }
     if (image_viewing && view == View::Reading) {
         if (!input.queued && !input.touch && input.event.input == Input::K2) force_refresh();
         else if (!input.queued && input.touch && input.y < viewer_toolbar_height) {
@@ -1745,9 +1781,20 @@ void ReaderApp::Impl::input(const AppInput &input) {
             }
             for (const auto &link : links)
                 if (link.contains(input.x, input.y)) {
+                    last_link_hit = link;
                     control(link.id);
                     return;
                 }
+            for (const auto &link : links) {
+                if (link.id >= LinkBase) {
+                    const Hit padded{link.x - 14, link.y - 12, link.w + 28, link.h + 24, link.id};
+                    if (padded.contains(input.x, input.y)) {
+                        last_link_hit = link;
+                        control(link.id);
+                        return;
+                    }
+                }
+            }
             if (input.long_press)
                 if (const auto* box = image_at(input.x, input.y)) {
                     begin_image_viewer(*box);

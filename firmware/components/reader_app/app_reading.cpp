@@ -4,6 +4,7 @@ namespace pico_page {
 
 bool ReaderApp::Impl::open(std::string path) {
     if (display.busy() || !card_available) return false;
+    footnote_popup_open = false;
     reset_contents_jump();
     pause_statistics();
     statistics_flush_requested = statistics_collector.pending_count() != 0;
@@ -653,6 +654,7 @@ bool ReaderApp::Impl::render_body(std::size_t start) {
 }
 
 bool ReaderApp::Impl::show_page(std::size_t start, bool reverse_page_effect, PageTurnOrigin origin) {
+    footnote_popup_open = false;
     const auto spec = reading_layout(settings, link_return.has_value());
     const bool reused = body_reusable(start, spec);
     const bool hit = next_page && next_bitmap && next_page->start == readable_offset(start) && same_layout(next_spec, spec);
@@ -765,6 +767,291 @@ void ReaderApp::Impl::turn(bool forward, PageTurnOrigin origin) {
             expire_sync_return();
             turn_back_to(offset, origin);
         }
+    }
+}
+
+namespace {
+
+void append_utf8_scalar(std::string& out, char32_t c) {
+    if (c < 0x80) {
+        out.push_back(static_cast<char>(c));
+    } else if (c < 0x800) {
+        out.push_back(static_cast<char>(0xC0 | (c >> 6)));
+        out.push_back(static_cast<char>(0x80 | (c & 0x3F)));
+    } else if (c < 0x10000) {
+        out.push_back(static_cast<char>(0xE0 | (c >> 12)));
+        out.push_back(static_cast<char>(0x80 | ((c >> 6) & 0x3F)));
+        out.push_back(static_cast<char>(0x80 | (c & 0x3F)));
+    } else if (c <= 0x10FFFF) {
+        out.push_back(static_cast<char>(0xF0 | (c >> 18)));
+        out.push_back(static_cast<char>(0x80 | ((c >> 12) & 0x3F)));
+        out.push_back(static_cast<char>(0x80 | ((c >> 6) & 0x3F)));
+        out.push_back(static_cast<char>(0x80 | (c & 0x3F)));
+    }
+}
+
+std::string extract_footnote_paragraph(const Chapter& source, std::uint32_t pos) {
+    if (pos >= source.text.size()) return {};
+    std::size_t i = pos;
+    while (i < source.text.size() &&
+           (source.text[i] == U' ' || source.text[i] == U'\t' || source.text[i] == U'\r' ||
+            source.text[i] == U'\n' || source.text[i] == 0x00A0 || source.text[i] == 0x3000)) {
+        ++i;
+    }
+    auto collect_line = [&](std::size_t& cursor) {
+        std::u32string line;
+        bool last_space = false;
+        while (cursor < source.text.size()) {
+            const char32_t c = source.text[cursor++];
+            if (c == U'\n') break;
+            if (c == U'\r' || c == 0xFFFC) continue;
+            if (c == U' ' || c == U'\t' || c == 0x00A0) {
+                if (!line.empty() && !last_space) { line.push_back(U' '); last_space = true; }
+                continue;
+            }
+            line.push_back(c);
+            last_space = false;
+        }
+        while (!line.empty() && line.back() == U' ') line.pop_back();
+        return line;
+    };
+    std::u32string result = collect_line(i);
+    if (result.size() <= 12 && i < source.text.size()) {
+        while (i < source.text.size() && (source.text[i] == U'\n' || source.text[i] == U'\r' || source.text[i] == U' '))
+            ++i;
+        auto second = collect_line(i);
+        if (!second.empty()) {
+            if (!result.empty()) result.push_back(U' ');
+            result += second;
+        }
+    }
+    std::string utf8;
+    utf8.reserve(result.size() * 2);
+    for (char32_t c : result) append_utf8_scalar(utf8, c);
+    return utf8;
+}
+
+std::vector<std::u32string> wrap_footnote_lines(graphics::Font& font, const std::u32string& scalars,
+                                                int max_width, std::size_t max_lines) {
+    std::vector<std::u32string> lines;
+    std::u32string current;
+    int used = 0;
+    auto is_latin_word = [](char32_t c) {
+        return c > U' ' && c < 0x2E80 && c != U'—' && c != U'–';
+    };
+    std::size_t i = 0;
+    while (i < scalars.size()) {
+        if (scalars[i] == U' ') {
+            if (!current.empty()) {
+                const int adv = font.advance(U' ');
+                if (used + adv <= max_width) {
+                    current.push_back(U' ');
+                    used += adv;
+                }
+            }
+            ++i;
+            continue;
+        }
+        std::size_t end = i + 1;
+        if (is_latin_word(scalars[i])) {
+            while (end < scalars.size() && is_latin_word(scalars[end])) ++end;
+        }
+        int token_w = 0;
+        for (std::size_t k = i; k < end; ++k) token_w += font.advance(scalars[k]);
+        if (!current.empty() && used + token_w > max_width) {
+            while (!current.empty() && current.back() == U' ') current.pop_back();
+            lines.push_back(std::move(current));
+            current.clear();
+            used = 0;
+            if (lines.size() >= max_lines) break;
+        }
+        if (token_w > max_width) {
+            for (std::size_t k = i; k < end; ++k) {
+                const int adv = font.advance(scalars[k]);
+                if (!current.empty() && used + adv > max_width) {
+                    lines.push_back(std::move(current));
+                    current.clear();
+                    used = 0;
+                    if (lines.size() >= max_lines) break;
+                }
+                current.push_back(scalars[k]);
+                used += adv;
+            }
+            if (lines.size() >= max_lines) break;
+        } else {
+            for (std::size_t k = i; k < end; ++k) current.push_back(scalars[k]);
+            used += token_w;
+        }
+        i = end;
+    }
+    if (!current.empty() && lines.size() < max_lines) {
+        while (!current.empty() && current.back() == U' ') current.pop_back();
+        if (!current.empty()) lines.push_back(std::move(current));
+    }
+    if (i < scalars.size() && !lines.empty()) {
+        auto& last = lines.back();
+        while (last.size() > 2 && last.back() == U' ') last.pop_back();
+        if (last.size() > 3) last.resize(last.size() - 2);
+        last.push_back(0x2026);
+    }
+    return lines;
+}
+
+} // namespace
+
+bool ReaderApp::Impl::try_open_footnote_popup(std::size_t target_chapter, const std::string& fragment,
+                                              const Hit& anchor) {
+    if (fragment.empty()) return false;
+    Chapter loaded;
+    const Chapter* source = nullptr;
+    std::uint32_t pos = 0;
+    if (target_chapter == chapter_index && chapter.fragment_offset(fragment, pos)) {
+        source = &chapter;
+    } else {
+        std::string detail;
+        const auto holds = [&](const Chapter& part) {
+            std::uint32_t ignored = 0;
+            return part.fragment_offset(fragment, ignored);
+        };
+        if (find_content(store, document, target_chapter, loaded, detail, ChapterLoad::Reading, holds) &&
+            loaded.fragment_offset(fragment, pos)) {
+            source = &loaded;
+        }
+    }
+    if (!source) return false;
+    std::string note_text = extract_footnote_paragraph(*source, pos);
+    if (note_text.empty()) return false;
+    footnote_popup_open = true;
+    footnote_text = std::move(note_text);
+    footnote_chapter = target_chapter;
+    footnote_fragment = fragment;
+    last_link_hit = anchor;
+    draw_footnote_popup();
+    overlay();
+    return true;
+}
+
+void ReaderApp::Impl::draw_footnote_popup() {
+    if (!footnote_popup_open) return;
+    if (!render_body(offset)) return;
+    constexpr int card_x = 28;
+    constexpr int card_w = 628;
+    constexpr int pad_x = 28;
+    constexpr int pad_top = 24;
+    constexpr int pad_bottom = 24;
+    constexpr int text_w = card_w - 2 * pad_x;
+    constexpr int pointer_h = 14;
+    constexpr int pointer_half = 12;
+    constexpr int gap = 6;
+    const int font_px = std::clamp(settings.font_size_px - 4, 24, 30);
+
+    const FontSizeRestore restore(body, true);
+    if (!body.set_pixel_size(font_px)) return;
+    const auto metrics = body.metrics();
+    const int line_h = std::max(metrics.ascender + metrics.descender + 6, static_cast<int>(std::lround(font_px * 1.38)));
+
+    const auto scalars = decode_utf8(footnote_text);
+    const int anchor_top = last_link_hit.y;
+    const int anchor_bottom = last_link_hit.y + last_link_hit.h;
+    const int anchor_cx = last_link_hit.x + last_link_hit.w / 2;
+    const int space_above = std::max(0, anchor_top - pointer_h - gap - 48);
+    const int space_below = std::max(0, 1168 - (anchor_bottom + pointer_h + gap));
+    const int max_card_h = std::clamp(std::max(space_above, space_below), 160, 660);
+    const std::size_t max_lines = static_cast<std::size_t>(std::max(2, (max_card_h - pad_top - pad_bottom - 44) / line_h));
+    const auto lines = wrap_footnote_lines(body, scalars, text_w, max_lines);
+    if (lines.empty()) return;
+
+    int last_line_w = 0;
+    for (char32_t c : lines.back()) last_line_w += body.advance(c);
+    const bool extra_btn_row = last_line_w > text_w - 76;
+    const int text_block_h = static_cast<int>(lines.size()) * line_h;
+    const int card_h = std::max(112, pad_top + text_block_h + (extra_btn_row ? 44 : 0) + pad_bottom);
+
+    bool place_above = anchor_top - pointer_h - gap - card_h >= 48;
+    if (!place_above && anchor_bottom + pointer_h + gap + card_h > 1168) {
+        place_above = space_above >= space_below;
+    }
+    int card_y = place_above ? (anchor_top - pointer_h - gap - card_h) : (anchor_bottom + pointer_h + gap);
+    card_y = std::clamp(card_y, 48, 1168 - card_h);
+
+    // Subtle drop shadow + white card + crisp 2px border
+    canvas.fill_rect(card_x + 5, card_y + 5, card_w, card_h, 11);
+    canvas.fill_rect(card_x, card_y, card_w, card_h, 15);
+    outline(card_x, card_y, card_w, card_h, 2, 2);
+
+    // Triangular pointer toward the tapped footnote link
+    const int px = std::clamp(anchor_cx, card_x + 36, card_x + card_w - 36);
+    if (place_above && card_y + card_h + pointer_h <= 1200) {
+        const int base_y = card_y + card_h - 2;
+        for (int dy = 0; dy <= pointer_h; ++dy) {
+            const int half = pointer_half * (pointer_h - dy) / pointer_h;
+            if (half > 0) canvas.fill_rect(px - half, base_y + dy, 2 * half + 1, 1, 15);
+        }
+        canvas.line(px - pointer_half, base_y + 1, px, base_y + pointer_h, 2, 2);
+        canvas.line(px + pointer_half, base_y + 1, px, base_y + pointer_h, 2, 2);
+    } else if (!place_above && card_y - pointer_h >= 16) {
+        const int base_y = card_y + 1;
+        for (int dy = 0; dy <= pointer_h; ++dy) {
+            const int half = pointer_half * (pointer_h - dy) / pointer_h;
+            if (half > 0) canvas.fill_rect(px - half, base_y - dy, 2 * half + 1, 1, 15);
+        }
+        canvas.line(px - pointer_half, base_y - 1, px, base_y - pointer_h, 2, 2);
+        canvas.line(px + pointer_half, base_y - 1, px, base_y - pointer_h, 2, 2);
+    }
+
+    // Draw wrapped footnote text in pure black, justified on all lines except the last
+    for (std::size_t row = 0; row < lines.size(); ++row) {
+        const auto& ln = lines[row];
+        int line_w = 0;
+        int space_gaps = 0;
+        for (char32_t c : ln) {
+            line_w += body.advance(c);
+            if (c == U' ') ++space_gaps;
+        }
+        const bool justify_row = (row + 1 < lines.size()) && space_gaps > 0;
+        const int extra = justify_row ? std::max(0, text_w - line_w) : 0;
+        const bool apply_justify = justify_row && extra > 0 && extra <= text_w / 3;
+        int x = card_x + pad_x;
+        int gap_idx = 0;
+        const int baseline = card_y + pad_top + static_cast<int>(row) * line_h + metrics.ascender;
+        for (char32_t c : ln) {
+            body.draw(canvas, c, x, baseline, 0);
+            x += body.advance(c);
+            if (apply_justify && c == U' ') {
+                x += extra * (gap_idx + 1) / space_gaps - extra * gap_idx / space_gaps;
+                ++gap_idx;
+            }
+        }
+    }
+
+    // Bottom-right circular jump-to-footnote button with diagonal arrow
+    constexpr int btn_r = 24;
+    const int btn_cx = card_x + card_w - 20 - btn_r;
+    const int btn_cy = card_y + card_h - 18 - btn_r;
+    for (int dy = -btn_r; dy <= btn_r; ++dy) {
+        for (int dx = -btn_r; dx <= btn_r; ++dx) {
+            const int r2 = dx * dx + dy * dy;
+            if (r2 <= btn_r * btn_r && r2 >= (btn_r - 2) * (btn_r - 2)) {
+                canvas.pixel(btn_cx + dx, btn_cy + dy, 2);
+            }
+        }
+    }
+    canvas.line(btn_cx - 8, btn_cy + 8, btn_cx + 8, btn_cy - 8, 1, 2);
+    canvas.line(btn_cx - 1, btn_cy - 8, btn_cx + 8, btn_cy - 8, 1, 2);
+    canvas.line(btn_cx + 8, btn_cy - 8, btn_cx + 8, btn_cy + 1, 1, 2);
+
+    footnote_box = {card_x, card_y, card_w, card_h, 0};
+    footnote_jump_hit = {btn_cx - 38, btn_cy - 38, 76, 76, 0};
+}
+
+void ReaderApp::Impl::close_footnote_popup(bool redraw) {
+    if (!footnote_popup_open) return;
+    footnote_popup_open = false;
+    footnote_text.clear();
+    footnote_fragment.clear();
+    if (redraw && view == View::Reading && has_book()) {
+        render_body(offset);
+        overlay();
     }
 }
 

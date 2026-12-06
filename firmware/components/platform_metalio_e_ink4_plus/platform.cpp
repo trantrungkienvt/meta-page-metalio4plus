@@ -31,6 +31,7 @@ extern "C" {
 #include "driver/gpio.h"
 #include "driver/ledc.h"
 #include "driver/sdmmc_host.h"
+#include "driver/uart.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_memory_utils.h"
@@ -44,6 +45,7 @@ extern "C" {
 #include "freertos/queue.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
+#include "nvs.h"
 #include "sdmmc_cmd.h"
 
 namespace {
@@ -100,6 +102,8 @@ PanelPower panel_power;
 PresentTiming timing{};
 PageWaveform page_waveform = PageWaveform::Gray16;
 PageWaveform selected_effect = PageWaveform::Gray16;
+bool page_effect_reverse = false;
+PageTurnOrigin page_effect_origin = PageTurnOrigin::Middle;
 bool frontlight_ready = false;
 FrontlightState frontlight_state{};
 
@@ -727,13 +731,77 @@ bool initialize(std::string& error) {
     if (!tps_ready) {
         return failure(error, "TPS65185 panel PMIC not ready", ESP_ERR_INVALID_STATE);
     }
-    int measured_vcom = EPD_VCOM_MV;
-    if (epd_board_adapter_measure_panel_vcom(&measured_vcom)) {
-        epd_set_vcom(measured_vcom);
-        ESP_LOGI(tag, "Panel VCOM auto-calibrated on boot: -%d.%02d V (%d mV)",
-                 measured_vcom / 1000, (measured_vcom % 1000) / 10, measured_vcom);
-    } else {
-        ESP_LOGW(tag, "Panel VCOM auto-measure failed; keeping default %d mV", EPD_VCOM_MV);
+    // Load per-panel factory-calibrated VCOM from ble_chip slot 470 (cached in NVS),
+    // falling back to official board default EPD_VCOM_MV (1200 mV).
+    {
+        int factory_vcom_mv = EPD_VCOM_MV;
+        bool found_vcom = false;
+        nvs_handle_t nvs = 0;
+        if (nvs_open("meta_vcom", NVS_READONLY, &nvs) == ESP_OK) {
+            std::int32_t cached = 0;
+            if (nvs_get_i32(nvs, "mv", &cached) == ESP_OK &&
+                cached >= EPD_VCOM_MIN_MV && cached <= EPD_VCOM_MAX_MV) {
+                factory_vcom_mv = static_cast<int>(cached);
+                found_vcom = true;
+            }
+            nvs_close(nvs);
+        }
+#if defined(BOARD_HAS_VCOM) && BOARD_HAS_VCOM
+        if (!found_vcom) {
+            uart_config_t ucfg{};
+            ucfg.baud_rate = 115200;
+            ucfg.data_bits = UART_DATA_8_BITS;
+            ucfg.parity = UART_PARITY_DISABLE;
+            ucfg.stop_bits = UART_STOP_BITS_1;
+            ucfg.flow_ctrl = UART_HW_FLOWCTRL_DISABLE;
+            ucfg.source_clk = UART_SCLK_DEFAULT;
+            if (uart_driver_install(UART_NUM_1, 512, 0, 0, nullptr, 0) == ESP_OK) {
+                if (uart_param_config(UART_NUM_1, &ucfg) == ESP_OK &&
+                    uart_set_pin(UART_NUM_1, BT_AUDIO_TX_PIN, BT_AUDIO_RX_PIN,
+                                 UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE) == ESP_OK) {
+                    const char cmd[] = "AT+RDATA=470\r\n";
+                    char buf[256];
+                    for (int attempt = 0; attempt < 3 && !found_vcom; ++attempt) {
+                        uart_flush_input(UART_NUM_1);
+                        uart_write_bytes(UART_NUM_1, cmd, sizeof(cmd) - 1);
+                        std::size_t used = 0;
+                        const std::int64_t deadline = esp_timer_get_time() + 450'000;
+                        while (esp_timer_get_time() < deadline && used + 1 < sizeof(buf)) {
+                            const int n = uart_read_bytes(UART_NUM_1, buf + used,
+                                                          sizeof(buf) - 1 - used, pdMS_TO_TICKS(50));
+                            if (n > 0) {
+                                used += static_cast<std::size_t>(n);
+                                buf[used] = '\0';
+                                const char* marker = std::strstr(buf, "AT+RDATA=470,V1|");
+                                if (marker) {
+                                    const char* num = marker + 16;
+                                    char* end = nullptr;
+                                    const long mv = std::strtol(num, &end, 10);
+                                    if (end && *end == '|' &&
+                                        mv <= -EPD_VCOM_MIN_MV && mv >= -EPD_VCOM_MAX_MV && (mv % 10) == 0) {
+                                        factory_vcom_mv = static_cast<int>(-mv);
+                                        found_vcom = true;
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                uart_driver_delete(UART_NUM_1);
+            }
+            if (found_vcom && nvs_open("meta_vcom", NVS_READWRITE, &nvs) == ESP_OK) {
+                nvs_set_i32(nvs, "mv", static_cast<std::int32_t>(factory_vcom_mv));
+                nvs_commit(nvs);
+                nvs_close(nvs);
+            }
+        }
+#endif
+        if (factory_vcom_mv != EPD_VCOM_MV) {
+            epd_set_vcom(factory_vcom_mv);
+        }
+        ESP_LOGI(tag, "Panel VCOM active: -%d mV (%s)", factory_vcom_mv,
+                 found_vcom ? "ble_chip slot 470" : "default");
     }
     display_ready = true;
 
@@ -793,8 +861,10 @@ bool initialize(std::string& error) {
 
 bool panel_ready() { return display_ready; }
 
-void set_page_waveform(PageWaveform waveform, bool, PageTurnOrigin) {
+void set_page_waveform(PageWaveform waveform, bool reverse, PageTurnOrigin origin) {
     page_waveform = waveform;
+    page_effect_reverse = reverse;
+    page_effect_origin = origin;
 }
 
 PageWaveform page_effect_waveform() { return selected_effect; }
@@ -802,12 +872,17 @@ PageWaveform page_effect_waveform() { return selected_effect; }
 bool set_page_effect_waveform(PageWaveform waveform, std::string& error) {
     error.clear();
     if (!on_owner(error)) return false;
-    if (waveform == PageWaveform::Gray16) {
-        selected_effect = PageWaveform::Gray16;
+    switch (waveform) {
+    case PageWaveform::Gray16:
+    case PageWaveform::Ripple:
+    case PageWaveform::Diagonal:
+    case PageWaveform::TouchPosition:
+        selected_effect = waveform;
         return true;
+    default:
+        error = "Unsupported page waveform";
+        return false;
     }
-    error = "Page sweep effects are not enabled on Metalio 4 Plus";
-    return false;
 }
 
 PresentTiming present_timing() { return timing; }
@@ -953,6 +1028,52 @@ bool present(const std::uint8_t* packed, std::size_t size, bool full_clean,
                 region->width,
             };
             draw_result = epd_hl_update_area(&display, mode, temperature, area);
+        } else if (page_waveform == PageWaveform::Ripple ||
+                   page_waveform == PageWaveform::Diagonal ||
+                   page_waveform == PageWaveform::TouchPosition) {
+            auto update_portrait_rect = [&](int px, int py, int pw, int ph) {
+                if (draw_result != EPD_DRAW_SUCCESS || pw <= 0 || ph <= 0) return;
+                const EpdRect area{py, width - px - pw, ph, pw};
+                draw_result = epd_hl_update_area(&display, mode, temperature, area);
+            };
+            if (page_waveform == PageWaveform::Ripple) {
+                // 4 vertical strips sweeping right->left (next) or left->right (prev)
+                constexpr int strips = 4;
+                for (int s = 0; s < strips; ++s) {
+                    const int idx = page_effect_reverse ? s : (strips - 1 - s);
+                    const int x0 = idx * width / strips;
+                    const int x1 = (idx + 1) * width / strips;
+                    update_portrait_rect(x0, 0, x1 - x0, height);
+                }
+            } else if (page_waveform == PageWaveform::Diagonal) {
+                // 3x2 tiles ordered along diagonal waves (top-right->bottom-left or reverse)
+                constexpr int cols = 2, rows = 3;
+                for (int diag = 0; diag <= (cols - 1) + (rows - 1); ++diag) {
+                    for (int r = 0; r < rows; ++r) {
+                        for (int c = 0; c < cols; ++c) {
+                            const int key = page_effect_reverse ? (c + (rows - 1 - r)) : ((cols - 1 - c) + r);
+                            if (key != diag) continue;
+                            const int x0 = c * width / cols, x1 = (c + 1) * width / cols;
+                            const int y0 = r * height / rows, y1 = (r + 1) * height / rows;
+                            update_portrait_rect(x0, y0, x1 - x0, y1 - y0);
+                        }
+                    }
+                }
+            } else {
+                // TouchPosition: 4 horizontal bands expanding from Top, Bottom, or Middle
+                constexpr int bands = 4;
+                const int order_top[4] = {0, 1, 2, 3};
+                const int order_bottom[4] = {3, 2, 1, 0};
+                const int order_middle[4] = {1, 2, 0, 3};
+                const int* order = page_effect_origin == PageTurnOrigin::Top ? order_top :
+                                   page_effect_origin == PageTurnOrigin::Bottom ? order_bottom : order_middle;
+                for (int i = 0; i < bands; ++i) {
+                    const int b = order[i];
+                    const int y0 = b * height / bands;
+                    const int y1 = (b + 1) * height / bands;
+                    update_portrait_rect(0, y0, width, y1 - y0);
+                }
+            }
         } else {
             draw_result = epd_hl_update_screen(&display, mode, temperature);
         }

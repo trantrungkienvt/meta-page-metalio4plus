@@ -984,7 +984,7 @@ Page layout_page(Font& font, std::u32string_view text, std::size_t start, const 
             line.ascender = metrics.ascender;
             line.descender = metrics.descender;
         }
-        const int height = std::max(line.height, styles ? line.font_px : line.ascender + line.descender);
+        const int height = std::max(line.height, styles ? line.font_px : spec.font_px);
         if (top + height > spec.top + spec.height) break;
         const int baseline = top + (height - line.ascender - line.descender) / 2 + line.ascender;
         const int justify_gaps = line.content_gaps();

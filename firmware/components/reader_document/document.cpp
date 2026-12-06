@@ -652,6 +652,27 @@ struct Xml {
         return !final || suspended || parse_status(XML_Parse(parser, "", 0, XML_TRUE));
     }
     bool feed(const char* value, std::size_t count, bool final) {
+        if (!bytes && count > 0) {
+            std::string_view sv(value, count);
+            std::size_t bom = sv.substr(0, 3) == "\xef\xbb\xbf" ? 3 : 0;
+            std::size_t first_non_ws = bom;
+            while (first_non_ws < sv.size() &&
+                   (sv[first_non_ws] == ' ' || sv[first_non_ws] == '\t' ||
+                    sv[first_non_ws] == '\r' || sv[first_non_ws] == '\n')) {
+                ++first_non_ws;
+            }
+            if (first_non_ws < sv.size() && sv[first_non_ws] != '<') {
+                std::size_t pos = sv.find("<?xml", first_non_ws);
+                if (pos == std::string_view::npos) pos = sv.find("<!DOCTYPE", first_non_ws);
+                if (pos == std::string_view::npos) pos = sv.find("<!doctype", first_non_ws);
+                if (pos == std::string_view::npos) pos = sv.find("<html", first_non_ws);
+                if (pos == std::string_view::npos) pos = sv.find("<HTML", first_non_ws);
+                if (pos != std::string_view::npos && pos < count) {
+                    value += pos;
+                    count -= pos;
+                }
+            }
+        }
         if (!bytes && allow_html && count >= 14) {
             auto source = std::string_view(value, count);
             if (source.substr(0, 3) == "\xef\xbb\xbf") source.remove_prefix(3);
