@@ -2,14 +2,15 @@
   "manifest": 2,
   "board": "metalio_e_ink4_plus",
   "layout": "ota7",
-  "version": "1.2.0",
-  "published_at": "2026-12-05",
-  "url": "https://raw.githubusercontent.com/trantrungkienvt/meta-page-metalio4plus/gh-pages/meta-page-1.2.0-metalio_e_ink4_plus.bin",
-  "size": 3227888,
-  "sha256": "d9975e34cdf01e76682037a042305a6652f61a3f881dcff0b88648b2dbfc4d1a",
+  "version": "1.3.0",
+  "published_at": "2026-12-06",
+  "url": "https://raw.githubusercontent.com/trantrungkienvt/meta-page-metalio4plus/gh-pages/meta-page-1.3.0-metalio_e_ink4_plus.bin",
+  "size": 3229520,
+  "sha256": "80b4125d94d66d8c689bb5d9caa21068924cc1c04ee040aa2d5452c646fdd9ba",
   "data_schema": {
     "progress": 2,
     "config": 1
   },
-  "notes": "Firmware update for Metalio E-Ink4-Plus."
+  "notes": "## Dark Mode & Bright/Warm Sliders\n- Added **Dark: ON/OFF** toggle right below **Light: ON/OFF** in the reading Tools bar (persisted in `MetaPage/settings.toml`, keeps sleep cover normal).\n- Replaced Cool/Mid/Warm presets and -/+ buttons with interactive **Bright** and **Warm** slider bars supporting both tap and drag, with a muted fill so the percentage stays easy to read.\n\n## Vietnamese Layout & Dynamic Margins\n- Fixed Vietnamese full justification in **Uniform** layout so short lines stretch cleanly to the right margin.\n- Fixed bottom text line clipping above the footer and header accent clipping at the top edge.\n- Automatically reclaim vertical reading space when Header (title & clock) is Off or when only the Progress Bar is enabled at the bottom.\n\n## Controls & Settings Fixes\n- Fixed **AI** (and any button mapped to **Tools**): pressing a second time now cleanly closes Tools instead of triggering a refresh.\n- Unified **Header & Footer** / **Status bar** toggle globally so Publisher and Uniform layouts always stay in sync with Settings > Header & Footer.",
+  "notes_vi": "Thêm Dark Mode ON/OFF ngay dưới Light ON/OFF; chuyển Bright/Warm sang thanh trượt kéo thả mượt; sửa lỗi nút AI gán Tools bấm lần 2 bị Refresh; tối ưu căn đều tiếng Việt ở Uniform, chống cắt dấu Header/Footer và tự thu gọn lề trên/dưới."
 }
