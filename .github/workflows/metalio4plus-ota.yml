@@ -83,12 +83,29 @@ jobs:
           INPUT_NOTES: ${{ github.event.inputs.notes }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          NOTES="${INPUT_NOTES:-}"
-          if [ -z "$NOTES" ] && [[ "${GITHUB_REF}" == refs/tags/* ]]; then
-            NOTES=$(gh release view "${GITHUB_REF_NAME}" --json body --jq '.body' 2>/dev/null || true)
-          fi
-          NOTES="${NOTES:-Firmware update for Metalio E-Ink4-Plus.}"
-          printf '%s\n' "$NOTES" > /tmp/ota-notes.md
+          python3 - <<'PY'
+          import json, os, urllib.request
+          notes = os.environ.get("INPUT_NOTES", "").strip()
+          ref = os.environ.get("GITHUB_REF", "")
+          tag = os.environ.get("GITHUB_REF_NAME", "")
+          repo = os.environ.get("GITHUB_REPOSITORY", "")
+          token = os.environ.get("GITHUB_TOKEN", "")
+          if not notes and ref.startswith("refs/tags/") and repo and token:
+              try:
+                  req = urllib.request.Request(
+                      f"https://api.github.com/repos/{repo}/releases/tags/{tag}",
+                      headers={"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json", "User-Agent": "meta-page-ci"},
+                  )
+                  with urllib.request.urlopen(req, timeout=20) as r:
+                      body = json.loads(r.read().decode("utf-8")).get("body", "").strip()
+                      if body:
+                          notes = body
+              except Exception:
+                  pass
+          if not notes:
+              notes = "Firmware update for Metalio E-Ink4-Plus."
+          open("/tmp/ota-notes.md", "w", encoding="utf-8").write(notes + "\n")
+          PY
           python3 tools/metalio_ota_manifest.py \
             --image "$PWD/build/metalio4plus/meta_page_ota7.bin" \
             --out "$PWD/build/ota-release" \
@@ -111,6 +128,11 @@ jobs:
         run: |
           VERSION=$(python3 -c "import json; print(json.load(open('build/ota-release/manifest.json'))['version'])")
           git clone --branch gh-pages --single-branch "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" /tmp/ota-pages
+          EXISTING_VER=$(python3 -c "import json; print(json.load(open('/tmp/ota-pages/manifest.json')).get('version',''))" 2>/dev/null || true)
+          if [ "${GITHUB_EVENT_NAME}" = "push" ] && [ "$EXISTING_VER" = "$VERSION" ]; then
+            echo "gh-pages already published for version $VERSION, skipping overwrite."
+            exit 0
+          fi
           rm -f /tmp/ota-pages/*-metalio_e_ink4_plus.bin
           cp build/ota-release/manifest.json /tmp/ota-pages/manifest.json
           cp build/ota-release/meta-page-*-metalio_e_ink4_plus.bin /tmp/ota-pages/
