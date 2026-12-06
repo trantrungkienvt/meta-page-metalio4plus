@@ -62,6 +62,17 @@ void ReaderApp::Impl::apply_typography() {
         error(trf("排版未保存。{reason}。", {{"reason", reason(detail)}}));
         return;
     }
+    // Keep fullscreen_reading (Header & Footer visibility) global so toggling Fullscreen in
+    // Publisher or Uniform always persists and stays in sync with Settings > Header & Footer.
+    if (!reset_overrides && book_scope) {
+        const auto global_snap = store.settings_snapshot();
+        if (global_snap.config.settings.fullscreen_reading != saved_values.fullscreen_reading) {
+            auto global_next = global_snap.config.settings;
+            global_next.fullscreen_reading = saved_values.fullscreen_reading;
+            std::string sync_detail;
+            store.apply_settings(global_snap, global_next, false, sync_detail);
+        }
+    }
     const auto effective = store.load_settings(book_path).settings;
     const bool layout_changed = effective.original_epub != settings.original_epub ||
         effective.txt_reflow != settings.txt_reflow || effective.fullscreen_reading != settings.fullscreen_reading ||
@@ -232,6 +243,11 @@ bool ReaderApp::can_long_press_at(int x, int y) const {
     });
 }
 bool ReaderApp::can_drag_selection_at(int x, int y) const {
+    if (impl_->view == View::Tools && impl_->frontlight_supported) {
+        if (std::any_of(impl_->hits.begin(), impl_->hits.end(), [&](const auto& hit) {
+                return (hit.id == FrontlightBrightSlider || hit.id == FrontlightWarmSlider) && hit.contains(x, y);
+            })) return true;
+    }
     return impl_->view == View::Dictionary && std::any_of(impl_->hits.begin(), impl_->hits.end(), [&](const auto& hit) {
         return (hit.id == DictionaryStart || hit.id == DictionaryEnd) && hit.contains(x, y);
     });
@@ -244,6 +260,14 @@ bool ReaderApp::is_tools_library_tap(const AppInput::TouchBounds& bounds) const 
         });
 }
 const graphics::Canvas &ReaderApp::canvas() const {
+    if (impl_->settings.dark_mode && impl_->view != View::Sleeping && impl_->view != View::PowerOff) {
+        impl_->dark_canvas = impl_->canvas;
+        auto* p = impl_->dark_canvas.data();
+        const auto n = impl_->dark_canvas.pixels().size();
+        for (std::size_t i = 0; i < n; ++i) p[i] ^= 0xFFu;
+        return impl_->dark_canvas;
+    }
+    if (!impl_->dark_canvas.pixels().empty()) impl_->dark_canvas = graphics::Canvas(0, 0);
     return impl_->canvas;
 }
 const std::optional<Frame> &ReaderApp::pending_frame() const {

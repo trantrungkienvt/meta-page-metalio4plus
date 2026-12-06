@@ -199,6 +199,7 @@ enum Control {
     FrontlightToggle = 56000, FrontlightBrightDown, FrontlightBrightUp,
     FrontlightWarmDown, FrontlightWarmUp,
     FrontlightCoolPreset, FrontlightNeutralPreset, FrontlightWarmPreset,
+    DarkModeToggle, FrontlightBrightSlider, FrontlightWarmSlider,
     DictionaryPreviousSource, DictionaryNextSource,
     DictionaryStartPrevious, DictionaryStartNext, DictionaryEndPrevious, DictionaryEndNext,
     DictionaryToggleBase = 56000, DictionaryUpBase = 56100, DictionaryDownBase = 56200, DictionarySourceBase = 56400,
@@ -1656,17 +1657,30 @@ struct ReaderApp::Impl final : DisplayBackend {
         deferred = std::move(work);
         overlay();
     }
-    int page_bookmark_height() const { return settings.fullscreen_reading ? fullscreen_margin_y_px - 2 : 44; }
+    static bool has_reading_header(const ReaderSettings& cfg) {
+        return !cfg.fullscreen_reading && (cfg.header_mode != "none" || cfg.header_clock != "none");
+    }
+    int page_bookmark_height() const { return has_reading_header(settings) ? 38 : (fullscreen_margin_y_px - 2); }
     int reading_touch_bottom() const { return settings.fullscreen_reading ? 1216 : footer_top; }
     int reading_status_top() const { return settings.fullscreen_reading ? fullscreen_notice_top : footer_top; }
     static int reading_top(const ReaderSettings& cfg) {
-        if (cfg.fullscreen_reading) return fullscreen_margin_y_px;
-        return (cfg.header_mode != "none" || cfg.header_clock != "none") ? 44 : 20;
+        return has_reading_header(cfg) ? 48 : 12;
+    }
+    static int reading_bottom(const ReaderSettings& cfg) {
+        if (cfg.fullscreen_reading) return 1216 - fullscreen_margin_y_px;
+        const bool has_footer_text = cfg.footer_position != "none" || cfg.footer_battery != "none";
+        const bool has_bar = cfg.progress_bar != "none";
+        if (has_footer_text) return footer_top - 14;
+        if (has_bar) {
+            const int bar_h = cfg.progress_bar_thickness == "thin" ? 3 : cfg.progress_bar_thickness == "thick" ? 10 : 6;
+            return 1216 - bar_h - 18;
+        }
+        return 1216 - fullscreen_margin_y_px;
     }
     graphics::LayoutSpec reading_layout(const ReaderSettings& cfg, bool return_bar = false) {
-        const int bottom = cfg.fullscreen_reading ? 1216 - fullscreen_margin_y_px : footer_top;
+        const int bottom = reading_bottom(cfg);
         auto spec = layout(cfg, return_bar ? 144 : reading_top(cfg), bottom);
-        spec.bleed_to_screen_top = cfg.fullscreen_reading && !return_bar;
+        spec.bleed_to_screen_top = !has_reading_header(cfg) && !return_bar;
         return spec;
     }
     graphics::LayoutSpec layout(const ReaderSettings &cfg, int top, int bottom) {
@@ -2789,6 +2803,9 @@ struct ReaderApp::Impl final : DisplayBackend {
     bool update_layout_supported = true;
     bool frontlight_supported = false;
     ReaderApp::FrontlightApply frontlight_apply;
+    mutable graphics::Canvas dark_canvas{0, 0};
+    int active_slider = 0;  // 0=none, 1=bright, 2=warm
+    bool slider_contact_input(const AppInput& input);
     void apply_frontlight() const {
         if (frontlight_supported && frontlight_apply) {
             frontlight_apply(settings.frontlight_enabled, settings.frontlight_brightness, settings.frontlight_warmth);
@@ -2801,6 +2818,7 @@ struct ReaderApp::Impl final : DisplayBackend {
         values.frontlight_enabled = settings.frontlight_enabled;
         values.frontlight_brightness = settings.frontlight_brightness;
         values.frontlight_warmth = settings.frontlight_warmth;
+        values.dark_mode = settings.dark_mode;
         std::string detail;
         store.apply_settings(snapshot, values, false, detail);
     }

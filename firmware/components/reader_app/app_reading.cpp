@@ -121,14 +121,15 @@ void ReaderApp::Impl::draw_progress_bar(int x, int y, int width, int height, dou
 void ReaderApp::Impl::draw_reading_header_bar() {
     if (settings.fullscreen_reading || link_return) return;
     if (settings.header_mode == "none" && settings.header_clock == "none") return;
-    canvas.fill_rect(0, 0, 684, 38, 15);
+    canvas.fill_rect(0, 0, 684, 42, 15);
     const int left_pad = std::max(24, settings.margin_x_px);
     const int right_pad = left_pad;
     int title_left = left_pad;
     int title_right = 684 - right_pad;
     if (bookmarked(page.start, page.end)) title_right = std::min(title_right, bookmark_cell_left - 8);
     constexpr int header_font_px = 21;
-    const int header_y = top_for_middle(ui, header_font_px, 17);
+    constexpr int header_mid_y = 21;
+    const int header_y = top_for_middle(ui, header_font_px, header_mid_y);
     if (settings.header_clock != "none") {
         const auto clk = reading_footer::clock(std::time(nullptr), 7 * 60);
         const int cw = text_width(clk, header_font_px);
@@ -148,9 +149,9 @@ void ReaderApp::Impl::draw_reading_header_bar() {
             title = chapter_label();
             if (title.empty()) title = document.metadata().title.empty() ? basename(book_path) : document.metadata().title;
         }
-        text(body, title, title_left, top_for_middle(body, header_font_px, 17), header_font_px, title_right - title_left, 2);
+        text(body, title, title_left, top_for_middle(body, header_font_px, header_mid_y), header_font_px, title_right - title_left, 2);
     }
-    canvas.line(left_pad, 34, 683 - right_pad, 34, 12, 1);
+    canvas.line(left_pad, 39, 683 - right_pad, 39, 12, 1);
 }
 
 void ReaderApp::Impl::footer() {
@@ -160,10 +161,28 @@ void ReaderApp::Impl::footer() {
         if (!status.empty()) text(status, 36, top_for_middle(ui, 18, 1204), 18, 612, 3);
         return;
     }
-    canvas.fill_rect(0, footer_top, 684, 1216 - footer_top, 15);
-    const int left_pad = std::max(24, settings.margin_x_px);
+    const bool has_footer_text = settings.footer_position != "none" || settings.footer_battery != "none";
     const int bar_h = settings.progress_bar_thickness == "thin" ? 3 : settings.progress_bar_thickness == "thick" ? 10 : 6;
     const int bar_y = 1216 - bar_h - 4;
+    if (!has_footer_text && notice().empty()) {
+        if (settings.progress_bar != "none") {
+            const int strip_top = bar_y - 4;
+            canvas.fill_rect(0, strip_top, 684, 1216 - strip_top, 15);
+            double frac = 0.0;
+            if (settings.progress_bar == "chapter") {
+                frac = chapter.text.empty() ? 0.0 : static_cast<double>(page.end) / static_cast<double>(chapter.text.size());
+            } else {
+                if (const auto current = current_page(); current && total_pages() > 0)
+                    frac = static_cast<double>(current) / static_cast<double>(total_pages());
+                else
+                    frac = estimated_fraction(page.end);
+            }
+            draw_progress_bar(16, bar_y, 684 - 32, bar_h, frac);
+        }
+        return;
+    }
+    canvas.fill_rect(0, footer_top, 684, 1216 - footer_top, 15);
+    const int left_pad = std::max(24, settings.margin_x_px);
     const int footer_mid_y = settings.progress_bar != "none" ? (bar_y - 16) : 1196;
     constexpr int footer_font_px = 22;
     const int text_y = top_for_middle(ui, footer_font_px, footer_mid_y);

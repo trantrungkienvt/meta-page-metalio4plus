@@ -130,6 +130,7 @@ struct ReaderSettings {
     bool frontlight_enabled = false;  // Global only; dual-channel frontlight switch.
     int frontlight_brightness = 40;  // Global only; 0..100.
     int frontlight_warmth = 50;  // Global only; 0 (cool) .. 100 (warm).
+    bool dark_mode = false;  // Global only; inverted dark reading/UI mode.
     std::string key_vol_up = "prev";       // Global only: prev, next, refresh or tools (K1 / Vol+).
     std::string key_ai = "refresh";        // Global only: refresh, next, prev or tools (K2 / AI top side).
     std::string key_vol_down = "next";     // Global only: next, prev, refresh or tools (K3 / Vol-).

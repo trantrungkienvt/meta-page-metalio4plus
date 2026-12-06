@@ -122,19 +122,69 @@ struct Host {
             if (!texture)
                 return false;
         }
-        app.set_frontlight_handler(true, [](bool enabled, int brightness, int warmth) {
-            std::printf("frontlight enabled=%d brightness=%d warmth=%d\n", enabled ? 1 : 0, brightness, warmth);
+        app.set_frontlight_handler(true, [this](bool enabled, int brightness, int warmth) {
+            fl_enabled = enabled;
+            fl_brightness = std::clamp(brightness, 0, 100);
+            fl_warmth = std::clamp(warmth, 0, 100);
+            std::printf("frontlight enabled=%d brightness=%d warmth=%d\n", enabled ? 1 : 0, fl_brightness, fl_warmth);
+            if (window) {
+                char title[96];
+                if (fl_enabled && fl_brightness > 0)
+                    std::snprintf(title, sizeof(title), "Meta Page  |  Light %d%%  Warm %d%%", fl_brightness, fl_warmth);
+                else
+                    std::snprintf(title, sizeof(title), "Meta Page  |  Light OFF");
+                SDL_SetWindowTitle(window, title);
+            }
+            if (renderer && texture && !app.pending_frame()) {
+                pixels();
+                SDL_UpdateTexture(texture, nullptr, rgba.data(), 684 * 4);
+                SDL_RenderClear(renderer);
+                SDL_RenderCopy(renderer, texture, nullptr, nullptr);
+                SDL_RenderPresent(renderer);
+            }
         });
         if (!app.initialize())
             return false;
         return flush();
     }
+    bool fl_enabled = false;
+    int fl_brightness = 40;
+    int fl_warmth = 50;
     void pixels() {
         const auto &c = app.canvas();
+        double base = 0.78;
+        double lift = 0.0;
+        double r_mul = 0.98, g_mul = 0.99, b_mul = 0.96;
+        if (fl_enabled && fl_brightness > 0) {
+            const double b = fl_brightness / 100.0;
+            const double w = fl_warmth / 100.0;
+            base = 0.76 + 0.24 * b;
+            lift = 16.0 * b;
+            // Smoothly interpolate cool (0%) -> neutral (50%) -> warm amber (100%)
+            if (w <= 0.5) {
+                const double t = w * 2.0;
+                r_mul = 0.91 + 0.09 * t;
+                g_mul = 0.97;
+                b_mul = 1.00 - 0.09 * t;
+            } else {
+                const double t = (w - 0.5) * 2.0;
+                r_mul = 1.00;
+                g_mul = 0.97 - 0.11 * t;
+                b_mul = 0.91 - 0.25 * t;
+            }
+        }
+        const auto clamp_u8 = [](double v) -> std::uint32_t {
+            if (v < 0.0) return 0u;
+            if (v > 255.0) return 255u;
+            return static_cast<std::uint32_t>(v + 0.5);
+        };
         for (int y = 0; y < 1216; ++y)
             for (int x = 0; x < 684; ++x) {
-                const auto gray = c.pixel(x, y) * 17U;
-                rgba[y * 684 + x] = 0xff000000U | (gray << 16) | (gray << 8) | gray;
+                const double v = static_cast<double>(c.pixel(x, y) * 17U);
+                const auto r = clamp_u8(v * base * r_mul + lift * r_mul);
+                const auto g = clamp_u8(v * base * g_mul + lift * g_mul);
+                const auto b = clamp_u8(v * base * b_mul + lift * b_mul);
+                rgba[y * 684 + x] = 0xff000000U | (r << 16) | (g << 8) | b;
             }
     }
     bool flush() {
@@ -401,7 +451,7 @@ int main(int argc, char **argv) {
         }
         if (sleep_requested && (event.type == SDL_KEYDOWN || event.type == SDL_MOUSEBUTTONDOWN ||
                                 event.type == SDL_MOUSEBUTTONUP || event.type == SDL_MOUSEMOTION)) {
-            if (event.type != SDL_KEYDOWN || event.key.keysym.sym != SDLK_SPACE || event.key.repeat) continue;
+            if (event.type != SDL_KEYDOWN || (event.key.keysym.sym != SDLK_SPACE && event.key.keysym.sym != SDLK_RIGHT) || event.key.repeat) continue;
             host.app.cancel_sleep();
             sleep_requested = false;
             continue;
@@ -432,20 +482,31 @@ int main(int argc, char **argv) {
         }
         else if (event.type == SDL_KEYDOWN && !event.key.repeat) {
             switch (event.key.keysym.sym) {
-            case SDLK_LEFT:
+            case SDLK_UP:
             case SDLK_1:
-                host.gesture(Input::K1);
+                host.gesture(Input::K1);  // Vol+
                 break;
+            case SDLK_LEFT:
             case SDLK_r:
             case SDLK_2:
             case SDLK_ESCAPE:
-                host.gesture(Input::K2);
+                host.gesture(Input::K2);  // AI (Top)
+                break;
+            case SDLK_DOWN:
+            case SDLK_3:
+                host.gesture(Input::K3);  // Vol-
+                break;
+            case SDLK_COMMA:
+                host.gesture(Input::TouchOrange);  // Orange dot
+                break;
+            case SDLK_PERIOD:
+                host.gesture(Input::TouchLeft);    // Left pill
+                break;
+            case SDLK_SLASH:
+                host.gesture(Input::TouchRight);   // Right pill
                 break;
             case SDLK_RIGHT:
-            case SDLK_3:
-                host.gesture(Input::K3);
-                break;
-            case SDLK_SPACE:
+            case SDLK_SPACE:  // Power
                 if (mouse_sequence) contact(Phase::Cancel, 0, 0, false, true);
                 if (host.app.view() == View::Sleeping)
                     host.app.wake();

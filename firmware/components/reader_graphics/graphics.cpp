@@ -712,7 +712,7 @@ struct MeasuredLine {
     bool latin = false, east_asian = false;
 
     static constexpr int comfortable_expansion_percent = 33;
-    static constexpr int maximum_expansion_percent = 100;
+    static constexpr int maximum_expansion_percent = 400;
     static constexpr int maximum_compression_percent = 20;
 
     void include(char32_t scalar, std::size_t index, int advance, const Font& font, const GlyphStyle& style,

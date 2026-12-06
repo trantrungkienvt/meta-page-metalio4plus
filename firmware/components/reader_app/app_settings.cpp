@@ -192,6 +192,12 @@ void ReaderApp::Impl::draw_typography(bool prepare_images) {
     } else {
         if (!preview.error.empty() || !draw_page_content(preview, spec, false, &fonts_for(source)))
             text(tr("预览暂不可用"), 36, 96, 28);
+        else if (!draft.fullscreen_reading) {
+            const bool saved_fs = settings.fullscreen_reading;
+            settings.fullscreen_reading = false;
+            draw_reading_header_bar();
+            settings.fullscreen_reading = saved_fs;
+        }
     }
     const int panel_top = font_picker_open ? 500 : typography_strip_top();
     for (const auto& line : preview.lines)
@@ -275,10 +281,10 @@ void ReaderApp::Impl::draw_typography(bool prepare_images) {
     const int row = typography_cards_top();
     panel_navigation_card(FontChoice, tr("字体"), font_name(draft.font), left, row, card_width);
     size_card(right, row);
-    const auto fullscreen = draft.fullscreen_reading ? tr("开") : tr("关");
+    const auto bars_label = draft.fullscreen_reading ? "Off" : "On";
     if (spec.original_epub) {
         margin_card(left, row + pitch);
-        toggle_card(right, row + pitch, card_width, FullscreenToggle, tr("全屏阅读"), fullscreen);
+        toggle_card(right, row + pitch, card_width, FullscreenToggle, "Header & Footer", bars_label);
         const int adjustment = std::clamp(draft.original_weight_adjustment, -1, 3);
         const char* orig_weight_label =
             adjustment < 0 ? tr("稍细") :
@@ -301,7 +307,7 @@ void ReaderApp::Impl::draw_typography(bool prepare_images) {
         stepper_card(left, row + 3 * pitch, tr("首行缩进"), std::to_string(draft.indent_chars) + tr(" 字"), IndentLess, IndentMore,
                      draft.indent_chars > 0, draft.indent_chars < 2);
         constexpr int fullscreen_width = 168, toggle_gap = 12;
-        toggle_card(right, row + 3 * pitch, fullscreen_width, FullscreenToggle, tr("全屏阅读"), fullscreen);
+        toggle_card(right, row + 3 * pitch, fullscreen_width, FullscreenToggle, "Status bar", bars_label);
         toggle_card(right + fullscreen_width + toggle_gap, row + 3 * pitch,
                     card_width - fullscreen_width - toggle_gap, AlignmentToggle, tr("对齐"),
                     draft.justify ? tr("两端对齐") : tr("左对齐"));
@@ -563,6 +569,8 @@ bool ReaderApp::Impl::save_status_bar_settings(const ReaderSettings& values) {
         settings.progress_bar_thickness = values.progress_bar_thickness;
         clear_body_cache();
         clear_prefetch();
+        clear_page_history();
+        reset_pages();
     };
     if (!card_available) {
         apply_mem();

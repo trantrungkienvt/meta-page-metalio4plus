@@ -80,7 +80,7 @@ bool apply(toml_datum_t table, bool book, ReaderSettings& settings, ConfigDiagno
     if (!(book ? allowed_fields(table, {"schema_version", "reader", "display"}, "", diagnostic)
                : allowed_fields(table, {"schema_version", "reader", "display", "library", "power", "frontlight", "controls", "status_bar", "network", "dictionary", "onboarding", "system", "statistics"}, "", diagnostic)) ||
         !allowed_fields(toml_get(table, "reader"), {"font", "font_weight", "original_weight_adjustment", "font_size_px", "line_height", "margin_x_px", "paragraph_gap_lines", "indent_chars", "justify", "fullscreen_reading", "original_epub", "txt_reflow"}, "reader", diagnostic) ||
-        !allowed_fields(toml_get(table, "display"), {"refresh_preset", "balanced_full_refresh_pages", "fast_full_refresh_pages"}, "display", diagnostic) ||
+        !allowed_fields(toml_get(table, "display"), {"refresh_preset", "balanced_full_refresh_pages", "fast_full_refresh_pages", "dark_mode"}, "display", diagnostic) ||
         !allowed_fields(toml_get(table, "library"), {"roots", "view", "sort", "folders"}, "library", diagnostic) ||
         !allowed_fields(toml_get(table, "dictionary"), {"enabled"}, "dictionary", diagnostic) ||
         !allowed_fields(toml_get(table, "system"), {"language"}, "system", diagnostic) ||
@@ -131,7 +131,7 @@ bool apply(toml_datum_t table, bool book, ReaderSettings& settings, ConfigDiagno
         diagnostic.field = "reader.fullscreen_reading";
         diagnostic.detail = "expected a boolean";
         if (value.type != TOML_BOOLEAN) return false;
-        settings.fullscreen_reading = value.u.boolean;
+        if (!book) settings.fullscreen_reading = value.u.boolean;
     }
 
     value = toml_seek(table, "reader.original_epub");
@@ -190,6 +190,13 @@ bool apply(toml_datum_t table, bool book, ReaderSettings& settings, ConfigDiagno
         if (value.type != TOML_INT64 || value.u.int64 < 0 || value.u.int64 > 30) return false;
         (std::strcmp(field, "display.fast_full_refresh_pages") == 0 ? settings.fast_full_refresh_pages
                                                                  : settings.balanced_full_refresh_pages) = static_cast<int>(value.u.int64);
+    }
+    value = toml_seek(table, "display.dark_mode");
+    if (value.type != TOML_UNKNOWN) {
+        diagnostic.field = "display.dark_mode";
+        diagnostic.detail = "expected boolean";
+        if (value.type != TOML_BOOLEAN) return false;
+        settings.dark_mode = value.u.boolean;
     }
     value = toml_seek(table, "onboarding.in_progress");
     if (value.type != TOML_UNKNOWN) {
@@ -509,7 +516,6 @@ SettingValues setting_values(const ReaderSettings& values, bool global = false) 
             {"reader.paragraph_gap_lines", number(values.paragraph_gap_lines)},
             {"reader.indent_chars", std::to_string(values.indent_chars)},
             {"reader.justify", values.justify ? "true" : "false"},
-            {"reader.fullscreen_reading", values.fullscreen_reading ? "true" : "false"},
             {"display.refresh_preset", quoted(values.refresh_preset)},
             {"display.balanced_full_refresh_pages", std::to_string(values.balanced_full_refresh_pages)},
             {"display.fast_full_refresh_pages", std::to_string(values.fast_full_refresh_pages)}};
@@ -540,6 +546,7 @@ SettingValues setting_values(const ReaderSettings& values, bool global = false) 
         fields.emplace_back("frontlight.enabled", values.frontlight_enabled ? "true" : "false");
         fields.emplace_back("frontlight.brightness", std::to_string(values.frontlight_brightness));
         fields.emplace_back("frontlight.warmth", std::to_string(values.frontlight_warmth));
+        fields.emplace_back("display.dark_mode", values.dark_mode ? "true" : "false");
         fields.emplace_back("controls.key_vol_up", quoted(values.key_vol_up));
         fields.emplace_back("controls.key_ai", quoted(values.key_ai));
         fields.emplace_back("controls.key_vol_down", quoted(values.key_vol_down));
@@ -558,6 +565,7 @@ SettingValues setting_values(const ReaderSettings& values, bool global = false) 
         fields.emplace_back("status_bar.footer_battery", quoted(values.footer_battery));
         fields.emplace_back("status_bar.progress_bar", quoted(values.progress_bar));
         fields.emplace_back("status_bar.progress_bar_thickness", quoted(values.progress_bar_thickness));
+        fields.emplace_back("reader.fullscreen_reading", values.fullscreen_reading ? "true" : "false");
     }
     return fields;
 }

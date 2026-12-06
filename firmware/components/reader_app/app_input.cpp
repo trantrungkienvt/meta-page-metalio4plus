@@ -574,6 +574,13 @@ void ReaderApp::Impl::control(int id, PageTurnOrigin turn_origin) {
     if (id == UpdateOpen) { update_open(); return; }
     if (id == SleepCustom) { draft.sleep_screen = "custom"; draw_power(); overlay(); return; }
     if (id == SleepOverlay) { draft.sleep_overlay = !draft.sleep_overlay; draw_power(); overlay(); return; }
+    if (id == DarkModeToggle) {
+        settings.dark_mode = !settings.dark_mode;
+        save_frontlight();
+        draw_tools();
+        overlay(true);
+        return;
+    }
     if (id >= FrontlightToggle && id <= FrontlightWarmPreset && frontlight_supported) {
         if (id == FrontlightToggle) {
             settings.frontlight_enabled = !settings.frontlight_enabled;
@@ -1470,7 +1477,72 @@ void ReaderApp::Impl::control(int id, PageTurnOrigin turn_origin) {
     overlay();
 }
 
+bool ReaderApp::Impl::slider_contact_input(const AppInput& input) {
+    if (view != View::Tools || !frontlight_supported || !input.touch || input.queued) {
+        if (!input.touch || input.event.phase == Phase::End || input.event.phase == Phase::Cancel) active_slider = 0;
+        return false;
+    }
+    constexpr int slider_x = 220, slider_w = 440;
+    constexpr int bright_y = 948, warm_y = 1014, slider_h = 54;
+    const auto pct_for = [](int x) {
+        return std::clamp((x - slider_x) * 100 / slider_w, 0, 100);
+    };
+    const auto update_slider = [&](int which, int pct, bool commit) {
+        bool changed = false;
+        if (which == 1) {
+            if (settings.frontlight_brightness != pct || settings.frontlight_enabled != (pct > 0)) {
+                settings.frontlight_brightness = pct;
+                settings.frontlight_enabled = pct > 0;
+                changed = true;
+            }
+        } else if (which == 2) {
+            if (settings.frontlight_warmth != pct || !settings.frontlight_enabled) {
+                settings.frontlight_warmth = pct;
+                settings.frontlight_enabled = true;
+                changed = true;
+            }
+        }
+        if (changed) apply_frontlight();
+        if (commit) save_frontlight();
+        if ((changed || commit) && !display.busy()) {
+            draw_tools();
+            display.present({{"ui", 0, 0, ++ui_sequence}, {}, FramePurpose::Overlay,
+                             RefreshIntent::Content, RefreshRegion{0, 936, 684, toolbar_top - 936}});
+        }
+    };
+    if (input.event.phase == Phase::Begin) {
+        if (input.x >= slider_x && input.x < slider_x + slider_w) {
+            if (input.y >= bright_y && input.y < bright_y + slider_h) {
+                active_slider = 1;
+                update_slider(1, pct_for(input.x), !input.continuous);
+                return true;
+            }
+            if (input.y >= warm_y && input.y < warm_y + slider_h) {
+                active_slider = 2;
+                update_slider(2, pct_for(input.x), !input.continuous);
+                return true;
+            }
+        }
+        return false;
+    }
+    if (!active_slider) return false;
+    if (input.event.phase == Phase::Move) {
+        const int pct = pct_for(input.x);
+        const int cur = active_slider == 1 ? settings.frontlight_brightness : settings.frontlight_warmth;
+        if (std::abs(pct - cur) >= 2) update_slider(active_slider, pct, false);
+        return true;
+    }
+    if (input.event.phase == Phase::End || input.event.phase == Phase::Cancel) {
+        const int which = std::exchange(active_slider, 0);
+        if (input.event.phase == Phase::End) update_slider(which, pct_for(input.x), true);
+        else save_frontlight();
+        return true;
+    }
+    return false;
+}
+
 void ReaderApp::Impl::input(const AppInput &input) {
+    if (slider_contact_input(input)) return;
     const bool accepted = router.accept(input.event);
     if (dictionary_contact_input(input, accepted)) return;
     if (accepted && view == View::TextEntry && key_input(input)) return;
@@ -1662,6 +1734,7 @@ void ReaderApp::Impl::input(const AppInput &input) {
                     else if (settings.footer_position == "chapter_name") settings.footer_position = "none";
                     else settings.footer_position = "pages_percent";
                 }
+                save_status_bar_settings(settings);
                 footer();
                 display.present({{"ui", 0, 0, ++ui_sequence}, {}, FramePurpose::Overlay,
                                  RefreshIntent::Content, RefreshRegion{0, footer_top, 684, 1216 - footer_top}});
@@ -1713,6 +1786,19 @@ void ReaderApp::Impl::input(const AppInput &input) {
         if (input.event.input == Input::TouchOrange) { execute_reading_action(settings.touch_orange, turn_origin()); return; }
         if (input.event.input == Input::TouchLeft) { execute_reading_action(settings.touch_left, turn_origin()); return; }
         if (input.event.input == Input::TouchRight) { execute_reading_action(settings.touch_right, turn_origin()); return; }
+    }
+    if (view == View::Tools) {
+        const bool is_tools_btn =
+            (input.event.input == Input::K1 && settings.key_vol_up == "tools") ||
+            (input.event.input == Input::K2 && settings.key_ai == "tools") ||
+            (input.event.input == Input::K3 && settings.key_vol_down == "tools") ||
+            (input.event.input == Input::TouchOrange && settings.touch_orange == "tools") ||
+            (input.event.input == Input::TouchLeft && settings.touch_left == "tools") ||
+            (input.event.input == Input::TouchRight && settings.touch_right == "tools");
+        if (is_tools_btn) {
+            back();
+            return;
+        }
     }
     const auto action = map_input(context(), input.event.input);
     if (action == Action::ForceRefresh)

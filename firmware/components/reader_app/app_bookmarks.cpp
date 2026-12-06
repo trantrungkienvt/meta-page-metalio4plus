@@ -97,34 +97,35 @@ void ReaderApp::Impl::draw_frontlight_bar() {
     canvas.line(0, bar_top, 683, bar_top, 1, 2);
 
     const bool on = settings.frontlight_enabled;
+    const bool dark = settings.dark_mode;
     const int bright = std::clamp(settings.frontlight_brightness, 0, 100);
     const int warm = std::clamp(settings.frontlight_warmth, 0, 100);
 
-    // Row 1: Power toggle + Brightness (-) [value] (+)
-    const std::string power_label = on ? (settings.language == i18n::Language::English ? "Light: ON" : "前光: 开")
-                                       : (settings.language == i18n::Language::English ? "Light: OFF" : "前光: 关");
-    button(FrontlightToggle, power_label, 24, bar_top + 12, 180, 54, on, 24);
-    button(FrontlightBrightDown, "−", 224, bar_top + 12, 84, 54, false, 28);
-    const std::string bright_label = (settings.language == i18n::Language::English ? "Bright " : "亮度 ") +
-                                     std::to_string(bright) + "%";
-    center(bright_label, 316, bar_top + 25, 252, 26);
-    button(FrontlightBrightUp, "+", 576, bar_top + 12, 84, 54, false, 28);
+    const auto draw_slider = [&](int id, const std::string& label, int pct, int x, int y, int w, int h) {
+        canvas.fill_rect(x, y, w, h, 15);
+        const int inner_w = w - 4;
+        const int fill_w = std::clamp(pct * inner_w / 100, 0, inner_w);
+        if (fill_w > 0) {
+            // Muted light-gray fill (gray = 11) so the dark percentage text remains crisp and readable.
+            canvas.fill_rect(x + 2, y + 2, fill_w, h - 4, 11);
+            if (fill_w < inner_w) {
+                canvas.fill_rect(x + 2 + fill_w - 1, y + 2, 2, h - 4, 5);
+            }
+        }
+        outline(x, y, w, h, 2, 1);
+        center(label, x, top_for_middle(ui, 24, y + h / 2), w, 24, 0, true);
+        hits.push_back({x, y, w, h, id});
+    };
 
-    // Row 2: Cool / Neutral / Warm presets + Warmth (-) [value] (+)
-    const bool is_cool = on && warm <= 15;
-    const bool is_mid = on && warm > 15 && warm < 85;
-    const bool is_warm = on && warm >= 85;
-    button(FrontlightCoolPreset, settings.language == i18n::Language::English ? "Cool" : "冷光",
-           24, bar_top + 78, 86, 54, is_cool, 22);
-    button(FrontlightNeutralPreset, settings.language == i18n::Language::English ? "Mid" : "均衡",
-           118, bar_top + 78, 86, 54, is_mid, 22);
-    button(FrontlightWarmPreset, settings.language == i18n::Language::English ? "Warm" : "暖光",
-           212, bar_top + 78, 86, 54, is_warm, 22);
-    button(FrontlightWarmDown, "−", 320, bar_top + 78, 80, 54, false, 28);
-    const std::string warm_label = (settings.language == i18n::Language::English ? "Warm " : "暖度 ") +
-                                   std::to_string(warm) + "%";
-    center(warm_label, 406, bar_top + 91, 168, 26);
-    button(FrontlightWarmUp, "+", 580, bar_top + 78, 80, 54, false, 28);
+    // Row 1: Light ON/OFF + Bright slider bar
+    const std::string power_label = on ? "Light: ON" : "Light: OFF";
+    button(FrontlightToggle, power_label, 24, bar_top + 12, 180, 54, on, 24);
+    draw_slider(FrontlightBrightSlider, "Bright  " + std::to_string(bright) + "%", bright, 220, bar_top + 12, 440, 54);
+
+    // Row 2: Dark Mode ON/OFF + Warm slider bar
+    const std::string dark_label = dark ? "Dark: ON" : "Dark: OFF";
+    button(DarkModeToggle, dark_label, 24, bar_top + 78, 180, 54, dark, 24);
+    draw_slider(FrontlightWarmSlider, "Warm  " + std::to_string(warm) + "%", warm, 220, bar_top + 78, 440, 54);
 }
 
 void ReaderApp::Impl::draw_tools() {
