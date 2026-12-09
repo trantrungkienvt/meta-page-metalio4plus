@@ -23,11 +23,11 @@ void ReaderApp::Impl::draw_import() {
         button(WifiSettings, tr("Wi-Fi 设置"), 24, y + 104, 636, 84);
         y += 208;
     } else if (readable && !networks.empty()) {
-        entry_row(WifiSettings, tr("Wi-Fi 设置"), trf("已保存 {count} 个网络", {{"count", std::to_string(networks.size())}}), network_label(), y, 106);
-        text(tr("Wi-Fi 传书"), 36, y + 122, 24, 612, 3);
-        entry_row(WifiUploadStation, tr("经已保存的 Wi-Fi 传书"), tr("手机连同一网络，传书时仍能上网"), "", y + 156, 108);
-        entry_row(WifiUpload, tr("经设备热点传书"), tr("不需要路由器，手机暂时无法访问互联网"), "", y + 264, 108);
-        y += 388;
+        entry_row(WifiSettings, tr("Wi-Fi 设置"), trf("已保存 {count} 个网络", {{"count", std::to_string(networks.size())}}), network_label(), y, 100);
+        text(tr("Wi-Fi 传书"), 36, y + 112, 24, 612, 3);
+        entry_row(WifiUploadStation, tr("经已保存的 Wi-Fi 传书"), tr("手机连同一网络，传书时仍能上网"), "", y + 144, 102);
+        entry_row(WifiUpload, tr("经设备热点传书"), tr("不需要路由器，手机暂时无法访问互联网"), "", y + 246, 102);
+        y += 360;
     } else {
         const int height = readable ? 100 : 112;
         entry_row(WifiSettings, tr("Wi-Fi 设置"), readable ? "" : tr("MetaPage/network.toml 无效"),
@@ -35,14 +35,16 @@ void ReaderApp::Impl::draw_import() {
         entry_row(WifiUpload, tr("Wi-Fi 传书"), tr("经设备热点，不需要路由器"), "", y + height, 112);
         y += height + 128;
     }
-    if (card_available && y <= 880) {
+    if (card_available) {
         canvas.line(36, y, 647, y, 12, 2);
-        text("SD Card", 36, y + 18, 24, 612, 3);
-        entry_row(FileExplorerOpen, "File Explorer", "Browse folders, open books & delete files", "", y + 52, 108);
+        text("SD Card", 36, y + 16, 24, 612, 3);
+        entry_row(FileExplorerOpen, "File Explorer", "Browse folders, open books & delete files", "", y + 48, 102);
+        y += 156;
     }
     if (!notice().empty()) {
-        canvas.line(0, 1012, 683, 1012, 1, 3);
-        wrapped(message, 36, 1044, 612, 24);
+        const int note_line = std::max(1012, y + 8);
+        canvas.line(0, note_line, 683, note_line, 1, 3);
+        wrapped(message, 36, note_line + 24, 612, 24);
     }
 }
 
