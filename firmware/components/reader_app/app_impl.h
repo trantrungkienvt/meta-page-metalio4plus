@@ -38,8 +38,8 @@
 namespace pico_page {
 namespace app_detail {
 using graphics::decode_utf8;
-inline constexpr int footer_top = 1160, toolbar_top = 1080;
-inline constexpr int fullscreen_margin_y_px = 24;
+inline constexpr int footer_top = 1172, toolbar_top = 1080;
+inline constexpr int fullscreen_margin_y_px = 16;
 inline constexpr int fullscreen_notice_top = 1216 - fullscreen_margin_y_px + 2;
 inline constexpr std::size_t kSleepWaitFooterBytes = 342U * (1216U - footer_top);
 inline constexpr char kProjectHome[] = "trantrungkienvt.github.io/meta-page-metalio4plus";
@@ -1689,16 +1689,16 @@ struct ReaderApp::Impl final : DisplayBackend {
     int reading_touch_bottom() const { return settings.fullscreen_reading ? 1216 : footer_top; }
     int reading_status_top() const { return settings.fullscreen_reading ? fullscreen_notice_top : footer_top; }
     static int reading_top(const ReaderSettings& cfg) {
-        return has_reading_header(cfg) ? 48 : 12;
+        return has_reading_header(cfg) ? 50 : 22;
     }
     static int reading_bottom(const ReaderSettings& cfg) {
         if (cfg.fullscreen_reading) return 1216 - fullscreen_margin_y_px;
         const bool has_footer_text = cfg.footer_position != "none" || cfg.footer_battery != "none";
         const bool has_bar = cfg.progress_bar != "none";
-        if (has_footer_text) return footer_top - 14;
+        if (has_footer_text) return footer_top - 2;
         if (has_bar) {
             const int bar_h = cfg.progress_bar_thickness == "thin" ? 3 : cfg.progress_bar_thickness == "thick" ? 10 : 6;
-            return 1216 - bar_h - 18;
+            return 1216 - bar_h - 14;
         }
         return 1216 - fullscreen_margin_y_px;
     }

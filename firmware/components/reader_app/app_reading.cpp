@@ -183,7 +183,7 @@ void ReaderApp::Impl::footer() {
     }
     canvas.fill_rect(0, footer_top, 684, 1216 - footer_top, 15);
     const int left_pad = std::max(24, settings.margin_x_px);
-    const int footer_mid_y = settings.progress_bar != "none" ? (bar_y - 16) : 1196;
+    const int footer_mid_y = settings.progress_bar != "none" ? (bar_y - 15) : 1195;
     constexpr int footer_font_px = 22;
     const int text_y = top_for_middle(ui, footer_font_px, footer_mid_y);
     std::string left_text;
