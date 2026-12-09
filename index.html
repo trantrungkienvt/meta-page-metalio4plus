@@ -96,6 +96,40 @@
       margin: 0 0 12px;
       font-size: 17px;
     }
+    .release-head {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+    .release-head h2 {
+      margin: 0;
+    }
+    .version-picker {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 13px;
+      color: var(--muted);
+    }
+    .version-picker select {
+      font-weight: 600;
+      color: var(--ink);
+      min-width: 190px;
+    }
+    .older-banner {
+      display: none;
+      margin-bottom: 12px;
+      padding: 9px 12px;
+      border-radius: 8px;
+      border: 1px solid #f0d7a7;
+      background: #fff9ec;
+      color: var(--warn);
+      font-size: 13px;
+    }
+    .older-banner.show { display: block; }
     .meta-grid {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
@@ -298,7 +332,16 @@
     <div id="browserWarning" class="alert err hidden" data-i18n-html="browserWarning"></div>
 
     <section class="card">
-      <h2 data-i18n="latestTitle">Phiên bản mới nhất</h2>
+      <div class="release-head">
+        <h2 data-i18n="latestTitle">Chọn phiên bản Firmware</h2>
+        <label class="version-picker">
+          <span data-i18n="lblSelectVersion">Phiên bản nạp:</span>
+          <select id="versionSelect" disabled>
+            <option>…</option>
+          </select>
+        </label>
+      </div>
+      <div id="olderVersionBanner" class="older-banner" data-i18n-html="olderVersionNotice"></div>
       <div class="meta-grid">
         <div class="meta-item">
           <div class="meta-label" data-i18n="lblVersion">Phiên bản</div>
@@ -324,7 +367,7 @@
       <h2 data-i18n="flashTitle">Cài đặt / Nạp Firmware</h2>
 
       <div class="tabs">
-        <button class="tab active" id="tabOfficial" type="button" data-i18n="tabOfficial">Bản mới nhất (Khuyên dùng)</button>
+        <button class="tab active" id="tabOfficial" type="button" data-i18n="tabOfficial">Bản phát hành chính thức</button>
         <button class="tab" id="tabCustom" type="button" data-i18n="tabCustom">Nạp file .bin từ máy tính</button>
       </div>
 
@@ -412,13 +455,16 @@
         title: "Meta Page cho Metalio E-Ink4-Plus",
         subtitle: "Nạp firmware mã nguồn mở trực tiếp từ trình duyệt Chrome hoặc Edge qua cáp USB — không cần cài Python hay esptool.",
         browserWarning: "Trình duyệt của bạn không hỗ trợ <strong>Web Serial API</strong>. Vui lòng mở trang này bằng <strong>Google Chrome</strong> hoặc <strong>Microsoft Edge</strong> trên máy tính.",
-        latestTitle: "Phiên bản mới nhất",
+        latestTitle: "Chọn phiên bản Firmware",
+        lblSelectVersion: "Phiên bản nạp:",
+        tagLatest: "Mới nhất",
+        olderVersionNotice: "<strong>Lưu ý:</strong> Bạn đang chọn một <strong>phiên bản cũ hơn</strong> bản mới nhất. Hãy kiểm tra kỹ nếu bạn muốn hạ cấp firmware.",
         lblVersion: "Phiên bản",
         lblDate: "Ngày phát hành",
         lblSize: "Dung lượng",
         lblFont: "Font mặc định",
         flashTitle: "Cài đặt / Nạp Firmware",
-        tabOfficial: "Bản mới nhất (Khuyên dùng)",
+        tabOfficial: "Bản phát hành chính thức",
         tabCustom: "Nạp file .bin từ máy tính",
         migrationNotice: "<strong>Lưu ý bản 1.0.0:</strong> Nếu chuyển từ firmware gốc hoặc các bản cũ (0.9.x) sang <strong>Meta Page 1.0.0</strong>, bắt buộc chọn <strong>Cài mới toàn bộ (Xóa sạch Flash)</strong>. Từ <strong>1.0.0</strong> trở đi, các bản sau sẽ cập nhật trực tiếp qua Wi-Fi OTA.",
         optStandard: "<strong>Cài đặt chuẩn / Nâng cấp</strong> — giữ nguyên <code>nvs</code> &amp; <code>phy_init</code> (chỉ dùng cho máy đã cài sẵn Meta Page 1.0.0+)",
@@ -432,6 +478,7 @@
         baud115: "115200 (Chậm / Dự phòng)",
         baud921: "921600 (Nhanh)",
         btnFlash: "Kết nối & Nạp Metalio",
+        btnFlashVer: (ver) => `Kết nối & Nạp v${ver}`,
         btnClear: "Xóa nhật ký",
         guideTitle: "Hướng dẫn nạp firmware",
         steps: [
@@ -472,13 +519,16 @@
         title: "Meta Page for Metalio E-Ink4-Plus",
         subtitle: "Flash the latest open-source firmware directly from Chrome or Edge over USB — no Python or esptool required.",
         browserWarning: "Your browser does not support the <strong>Web Serial API</strong>. Please open this page in desktop <strong>Google Chrome</strong> or <strong>Microsoft Edge</strong>.",
-        latestTitle: "Latest Official Release",
+        latestTitle: "Select Firmware Version",
+        lblSelectVersion: "Target version:",
+        tagLatest: "Latest",
+        olderVersionNotice: "<strong>Note:</strong> You have selected an <strong>older release</strong>. Make sure you intend to downgrade before flashing.",
         lblVersion: "Version",
         lblDate: "Published",
         lblSize: "App Size",
         lblFont: "Default Font",
         flashTitle: "Install / Flash Firmware",
-        tabOfficial: "Latest Release (Recommended)",
+        tabOfficial: "Official Releases",
         tabCustom: "Custom Local .bin",
         migrationNotice: "<strong>Meta Page 1.0.0 Notice:</strong> Switching from stock firmware or older 0.9.x builds to <strong>Meta Page 1.0.0</strong> requires <strong>Full Clean Install (Erase Flash)</strong> once. From <strong>1.0.0</strong> onward, future updates install over Wi-Fi OTA.",
         optStandard: "<strong>Standard Install / Upgrade</strong> — keeps <code>nvs</code> &amp; <code>phy_init</code> (for devices already running Meta Page 1.0.0+)",
@@ -492,6 +542,7 @@
         baud115: "115200 (Slow / Fallback)",
         baud921: "921600 (Fast)",
         btnFlash: "Connect & Flash Metalio",
+        btnFlashVer: (ver) => `Connect & Flash v${ver}`,
         btnClear: "Clear Log",
         guideTitle: "How to Flash",
         steps: [
@@ -538,12 +589,44 @@
     const progressPct = $("progressPct");
 
     let lang = localStorage.getItem("metalio_flasher_lang") === "en" ? "en" : "vi";
+    let releases = [];
+    let latestVersion = "";
     let manifest = null;
     let mode = "official";
     let busy = false;
     let hasUserLog = false;
 
     function t(key) { return I18N[lang][key]; }
+
+    function renderVersionSelect() {
+      const sel = $("versionSelect");
+      if (!releases.length) {
+        sel.disabled = true;
+        return;
+      }
+      const currentVer = manifest ? manifest.version : releases[0].version;
+      sel.innerHTML = "";
+      releases.forEach((rel) => {
+        const opt = document.createElement("option");
+        opt.value = rel.version;
+        const suffix = rel.version === latestVersion ? ` (${t("tagLatest")})` : "";
+        opt.textContent = `v${rel.version}${suffix} · ${rel.published_at || ""}`;
+        if (rel.version === currentVer) opt.selected = true;
+        sel.appendChild(opt);
+      });
+      sel.disabled = busy;
+    }
+
+    function renderSelectedRelease() {
+      if (!manifest) return;
+      $("relVersion").textContent = "v" + manifest.version;
+      $("relDate").textContent = manifest.published_at || "—";
+      $("relSize").textContent = (manifest.size / (1024 * 1024)).toFixed(2) + " MB";
+      $("relNotes").textContent = (lang === "vi" && manifest.notes_vi) ? manifest.notes_vi : (manifest.notes || "—");
+      const isOlder = latestVersion && manifest.version !== latestVersion;
+      $("olderVersionBanner").classList.toggle("show", Boolean(isOlder));
+      updateFlashButton();
+    }
 
     function applyLang(next) {
       lang = next === "en" ? "en" : "vi";
@@ -560,8 +643,9 @@
         el.innerHTML = t(el.dataset.i18nHtml);
       });
       $("guideSteps").innerHTML = t("steps").map((s) => `<li>${s}</li>`).join("");
+      renderVersionSelect();
       if (manifest) {
-        $("relNotes").textContent = (lang === "vi" && manifest.notes_vi) ? manifest.notes_vi : (manifest.notes || "—");
+        renderSelectedRelease();
       }
       if (!hasUserLog) logBox.textContent = t("logReady");
     }
@@ -603,12 +687,26 @@
     }
 
     function updateFlashButton() {
+      if (mode === "official" && manifest) {
+        btnFlash.textContent = t("btnFlashVer")(manifest.version);
+      } else {
+        btnFlash.textContent = t("btnFlash");
+      }
+      $("versionSelect").disabled = busy || !releases.length;
       if (!("serial" in navigator) || busy) {
         btnFlash.disabled = true;
         return;
       }
       btnFlash.disabled = mode === "official" ? !manifest : !$("customFile").files.length;
     }
+
+    $("versionSelect").onchange = () => {
+      const chosen = releases.find((r) => r.version === $("versionSelect").value);
+      if (chosen) {
+        manifest = chosen;
+        renderSelectedRelease();
+      }
+    };
 
     $("tabOfficial").onclick = () => {
       mode = "official";
@@ -638,17 +736,30 @@
 
     async function loadManifest() {
       try {
+        const relRes = await fetch("./releases.json", { cache: "no-store" });
+        if (relRes.ok) {
+          const data = await relRes.json();
+          if (Array.isArray(data.releases) && data.releases.length) {
+            releases = data.releases;
+            latestVersion = data.latest || releases[0].version;
+            manifest = releases.find((r) => r.version === latestVersion) || releases[0];
+            renderVersionSelect();
+            renderSelectedRelease();
+            return;
+          }
+        }
         const res = await fetch("./manifest.json", { cache: "no-store" });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        manifest = await res.json();
-        $("relVersion").textContent = "v" + manifest.version;
-        $("relDate").textContent = manifest.published_at || "—";
-        $("relSize").textContent = (manifest.size / (1024 * 1024)).toFixed(2) + " MB";
-        $("relNotes").textContent = (lang === "vi" && manifest.notes_vi) ? manifest.notes_vi : (manifest.notes || "—");
+        const single = await res.json();
+        releases = [single];
+        latestVersion = single.version;
+        manifest = single;
+        renderVersionSelect();
+        renderSelectedRelease();
       } catch (err) {
         $("relVersion").textContent = "Error";
-        $("relNotes").textContent = "Could not load manifest.json: " + err.message;
-        log("ERROR loading manifest.json: " + err.message);
+        $("relNotes").textContent = "Could not load releases: " + err.message;
+        log("ERROR loading releases: " + err.message);
       } finally {
         updateFlashButton();
       }
@@ -678,7 +789,7 @@
 
         let fileArray = [];
         if (mode === "official") {
-          const appName = manifest.url.split("/").pop();
+          const appName = manifest.file || manifest.url.split("/").pop();
           setStatus(t("stDownloading"), "warn");
           setProgress(2, t("prDownloading"));
           const [boot, part, app, otadata] = await Promise.all([
