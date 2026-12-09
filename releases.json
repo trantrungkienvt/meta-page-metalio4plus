@@ -1,8 +1,17 @@
 {
   "board": "metalio_e_ink4_plus",
   "layout": "ota7",
-  "latest": "1.4.0",
+  "latest": "1.5.0",
   "releases": [
+    {
+      "version": "1.5.0",
+      "published_at": "2026-12-09",
+      "file": "meta-page-1.5.0-metalio_e_ink4_plus.bin",
+      "size": 3269232,
+      "sha256": "ac66939958df0b3a354a2285d6eeec3f92eeadba41ec57b6e1d186b629c9460b",
+      "notes": "## Meta Page 1.5.0 (Metalio E-Ink4-Plus)\n- Real 1% Battery & CX25601N Charger Init: Reads true 1% SOC directly from BQ27220 (0x2C), initializes CX25601N charger IC (exits OTG/HIZ, disables 40s watchdog), polls every 3s.\n- Library Status Widget: Transparent 3-tier battery %, horizontal battery icon, and live clock right next to Library.\n- Upgraded Frontlight Curve & Anti-Flash Wake: Night-friendly non-linear brightness curve, constant-luminance cool/warm mixing, safe 40% ceiling, anti-flash sleep/wake hold, 30% balanced default on fresh flash, and build-time RTC sync.\n- On-Device File Explorer: Browse all SD card folders in Import > File Explorer, open EPUB/TXT directly, paginate cleanly, and recursively delete files/folders (including hidden folders like .crosspoint).\n- Clean /Books/ Folder: Per-book metadata moved to MetaPage/books/<hash>/ (with automatic fallback for legacy .metapage/ folders) and auto-deleted when deleting books in Explorer.\n- Reading & Typography Polish: Full-page vertical fill optimization, removed header underline, cleaner Tools top bar, fixed on-device Footnote Popup under async content, and fixed Vietnamese & bracket line wrapping.",
+      "notes_vi": "## Meta Page 1.5.0 (Metalio E-Ink4-Plus)\n• Pin thật từng 1% & khởi tạo IC sạc CX25601N: Đọc % pin thật từ thanh ghi BQ27220 (0x2C), thoát chế độ OTG/HIZ & tắt watchdog 40s trên CX25601N, cập nhật pin mỗi 3 giây.\n• Thanh trạng thái Library 3 tầng trong suốt: Hiển thị % pin, biểu tượng pin ngang và đồng hồ ngay cạnh chữ Library.\n• Nâng cấp đèn nền trắng/vàng & chống nháy khi mở khóa: Đường cong độ sáng mịn cho ban đêm, trộn trắng/vàng giữ độ sáng tổng ổn định, trần an toàn 40%, nạp mới mặc định 30% cân bằng và tự đồng bộ giờ hệ thống lần đầu.\n• Trình duyệt tập tin (File Explorer) trên máy: Nằm trong Import > File Explorer — duyệt toàn bộ thẻ nhớ, mở thẳng EPUB/TXT, phân trang mượt và xóa đệ quy cả thư mục ẩn (như .crosspoint).\n• Thư mục /Books/ luôn sạch sẽ: Gom toàn bộ dữ liệu đọc/bookmark/cấu hình từng sách sang MetaPage/books/<hash>/ (vẫn tự đọc lại tiến độ cũ từ .metapage/ để không mất dữ liệu).\n• Tối ưu hiển thị & sửa lỗi: Dàn chữ đầy trang hơn, bỏ đường kẻ dưới Header, tối giản thanh Tools, sửa lỗi mất popup chú thích trên máy thật và sửa lỗi ngắt dòng tiếng Việt / dấu ngoặc ()."
+    },
     {
       "version": "1.4.0",
       "published_at": "2026-12-06",
