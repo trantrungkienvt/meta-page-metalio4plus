@@ -1,61 +1,61 @@
 {
-  "board": "metalio_e_ink4_plus",
-  "layout": "ota7",
-  "latest": "1.5.0",
-  "releases": [
-    {
-      "version": "1.5.0",
-      "published_at": "2026-12-09",
-      "file": "meta-page-1.5.0-metalio_e_ink4_plus.bin",
-      "size": 3269232,
-      "sha256": "ac66939958df0b3a354a2285d6eeec3f92eeadba41ec57b6e1d186b629c9460b",
-      "notes": "## Meta Page 1.5.0 (Metalio E-Ink4-Plus)\n- Real 1% Battery & CX25601N Charger Init: Reads true 1% SOC directly from BQ27220 (0x2C), initializes CX25601N charger IC (exits OTG/HIZ, disables 40s watchdog), polls every 3s.\n- Library Status Widget: Transparent 3-tier battery %, horizontal battery icon, and live clock right next to Library.\n- Upgraded Frontlight Curve & Anti-Flash Wake: Night-friendly non-linear brightness curve, constant-luminance cool/warm mixing, safe 40% ceiling, anti-flash sleep/wake hold, 30% balanced default on fresh flash, and build-time RTC sync.\n- On-Device File Explorer: Browse all SD card folders in Import > File Explorer, open EPUB/TXT directly, paginate cleanly, and recursively delete files/folders (including hidden folders like .crosspoint).\n- Clean /Books/ Folder: Per-book metadata moved to MetaPage/books/<hash>/ (with automatic fallback for legacy .metapage/ folders) and auto-deleted when deleting books in Explorer.\n- Reading & Typography Polish: Full-page vertical fill optimization, removed header underline, cleaner Tools top bar, fixed on-device Footnote Popup under async content, and fixed Vietnamese & bracket line wrapping.",
-      "notes_vi": "## Meta Page 1.5.0 (Metalio E-Ink4-Plus)\n• Pin thật từng 1% & khởi tạo IC sạc CX25601N: Đọc % pin thật từ thanh ghi BQ27220 (0x2C), thoát chế độ OTG/HIZ & tắt watchdog 40s trên CX25601N, cập nhật pin mỗi 3 giây.\n• Thanh trạng thái Library 3 tầng trong suốt: Hiển thị % pin, biểu tượng pin ngang và đồng hồ ngay cạnh chữ Library.\n• Nâng cấp đèn nền trắng/vàng & chống nháy khi mở khóa: Đường cong độ sáng mịn cho ban đêm, trộn trắng/vàng giữ độ sáng tổng ổn định, trần an toàn 40%, nạp mới mặc định 30% cân bằng và tự đồng bộ giờ hệ thống lần đầu.\n• Trình duyệt tập tin (File Explorer) trên máy: Nằm trong Import > File Explorer — duyệt toàn bộ thẻ nhớ, mở thẳng EPUB/TXT, phân trang mượt và xóa đệ quy cả thư mục ẩn (như .crosspoint).\n• Thư mục /Books/ luôn sạch sẽ: Gom toàn bộ dữ liệu đọc/bookmark/cấu hình từng sách sang MetaPage/books/<hash>/ (vẫn tự đọc lại tiến độ cũ từ .metapage/ để không mất dữ liệu).\n• Tối ưu hiển thị & sửa lỗi: Dàn chữ đầy trang hơn, bỏ đường kẻ dưới Header, tối giản thanh Tools, sửa lỗi mất popup chú thích trên máy thật và sửa lỗi ngắt dòng tiếng Việt / dấu ngoặc ()."
-    },
-    {
-      "version": "1.4.0",
-      "published_at": "2026-12-06",
-      "file": "meta-page-1.4.0-metalio_e_ink4_plus.bin",
-      "size": 3259184,
-      "sha256": "587503b50f98db3f43c09b52024a6db76dfa289b64204243323bed8a87fdddd4",
-      "notes": "## Meta Page 1.4.0 (Metalio E-Ink4-Plus)\n- Footnote Popup Overlay: Tap EPUB footnote markers (e.g. [*]) to view footnotes in a justified popup card with Vietnamese word wrapping and a jump button.\n- Page-Turn Effects: Fixed on-device selection for Ripple, Diagonal, and TouchPosition effects.\n- Factory Panel VCOM: Reads per-device factory VCOM from ble_chip slot 470 (NVS cached, -1200 mV fallback) to fix edge dark bands.\n- Publisher & Uniform Layout: Added Line spacing (1.20 - 1.80) in Publisher layout, fixed <1.50 spacing with Literata, expanded Margins to 0-52 px.\n- Better EPUB compatibility: Auto-skips stray bytes before <?xml in malformed XHTML chapters.",
-      "notes_vi": "## Meta Page 1.4.0 (Metalio E-Ink4-Plus)\n• Chú thích dạng Popup (Footnote Popup Overlay): Chạm vào ký hiệu chú thích trong sách EPUB (VD: [*]) để xem chú thích ngay trên trang đọc dạng hộp nổi có viền, canh đều 2 bên, tự ngắt dòng tiếng Việt, kèm nút nhảy tới trang chú thích.\n• Hiệu ứng lật trang (Page-Turn Effects): Sửa lỗi không chọn được trên máy thật; hỗ trợ đầy đủ Ripple, Diagonal và TouchPosition.\n• VCOM chuẩn xuất xưởng theo từng máy: Đọc VCOM từ ble_chip slot 470 để xử lý triệt để lỗi vệt đen mờ ở viền màn hình.\n• Nâng cấp bố cục đọc: Thêm Line spacing (1.20 - 1.80) cho Publisher layout, sửa lỗi chỉnh <1.50 với font Literata, mở rộng Margins 0-52 px.\n• Tương thích EPUB tốt hơn: Bỏ qua ký tự rác trước <?xml trong các file XHTML bị lỗi cấu trúc."
-    },
-    {
-      "version": "1.3.0",
-      "published_at": "2026-12-06",
-      "file": "meta-page-1.3.0-metalio_e_ink4_plus.bin",
-      "size": 3229568,
-      "sha256": "5a8b318e6fe5cf54656df9af9b7bc9d3bc138ef98a98e2035d80f5b771aa273d",
-      "notes": "## Dark Mode & Bright/Warm Sliders\n- Added Dark: ON/OFF toggle right below Light: ON/OFF in the reading Tools bar (persisted in MetaPage/settings.toml, keeps sleep cover normal).\n- Replaced Cool/Mid/Warm presets and -/+ buttons with interactive Bright and Warm slider bars supporting tap and drag.\n\n## Vietnamese Layout & Dynamic Margins\n- Fixed Vietnamese full justification in Uniform layout.\n- Fixed bottom text line clipping above the footer and header accent clipping at the top edge.\n- Automatically reclaim vertical reading space when Header or Footer items are Off.\n\n## Controls & Settings Fixes\n- Fixed AI (and any button mapped to Tools): pressing a second time closes Tools instead of triggering a refresh.\n- Unified Header & Footer / Status bar toggle globally across Publisher and Uniform layouts.",
-      "notes_vi": "• Thêm Dark Mode ON/OFF ngay dưới Light ON/OFF trong thanh Tools (lưu cấu hình, giữ nguyên ảnh màn hình ngủ).\n• Chuyển Bright & Warm sang thanh trượt (slider bar) hỗ trợ chạm và kéo thả mượt, nền xám dịu dễ đọc số %.\n• Sửa lỗi nút AI (và các nút gán Tools): bấm lần 2 đóng Tools thay vì Refresh.\n• Tối ưu căn đều 2 bên tiếng Việt ở Uniform, chống cắt dấu Header/Footer và tự thu gọn khoảng trống trên/dưới."
-    },
-    {
-      "version": "1.2.0",
-      "published_at": "2026-12-05",
-      "file": "meta-page-1.2.0-metalio_e_ink4_plus.bin",
-      "size": 3227888,
-      "sha256": "d9975e34cdf01e76682037a042305a6652f61a3f881dcff0b88648b2dbfc4d1a",
-      "notes": "Meta Page 1.2.0: Stability & reading experience improvements for Metalio E-Ink4-Plus.",
-      "notes_vi": "Meta Page 1.2.0: Cải thiện độ ổn định và trải nghiệm đọc sách cho Metalio E-Ink4-Plus."
-    },
-    {
-      "version": "1.1.0",
-      "published_at": "2026-12-05",
-      "file": "meta-page-1.1.0-metalio_e_ink4_plus.bin",
-      "size": 3213728,
-      "sha256": "29e2e753c0323cf0aa0c749a0cb04011cec52ed5fd03cd464581603628107308",
-      "notes": "## Custom Controls & Touch\n- Configure all 3 right-side buttons (AI Top, Vol+, Vol-) to Next, Prev, Refresh, or Tools in Settings > Controls & Touch.\n- Configure all 3 bottom capacitive keys (Orange dot, Left pill, Right pill), including a dedicated Library option for Orange dot.\n- Customize every cell in the 3x3 reading touch grid and reset to defaults anytime.\n\n## Global Orange dot > Library\n- When Orange dot is set to Library, pressing it from any screen saves your reading position and returns straight to the main Library.\n\n## Help & Onboarding\n- Updated Settings > Help and first-boot Onboarding to match Metalio 4 Plus hardware buttons and touch zones.",
-      "notes_vi": "• Tùy chỉnh toàn bộ 6 phím (AI, Vol+, Vol-, Orange dot, Left pill, Right pill) và 9 vùng chạm 3x3 khi đọc sách.\n• Nút Orange dot hỗ trợ quay về Library từ mọi màn hình (tự động lưu vị trí đọc).\n• Cập nhật hướng dẫn sử dụng (Help) & màn hình khởi động lần đầu cho Metalio 4 Plus."
-    },
-    {
-      "version": "1.0.0",
-      "published_at": "2026-12-05",
-      "file": "meta-page-1.0.0-metalio_e_ink4_plus.bin",
-      "size": 3196688,
-      "sha256": "bd39af4d9d726715b88d2dca5cde320e7b521c80c2178c269b70bbbd3fcf0f94",
-      "notes": "Meta Page 1.0.0: Unified Meta Page firmware (meta_page_ota7, MetaPage/ TF storage, Literata OFL 1.1 default font, accurate Metalio 4 Plus META default sleep cover, redesigned Metalio onboarding, vector Library sort arrows, EPUB Title & Author metadata, Balanced GL16 fix, 40 MHz SDMMC). Requires Full Clean Install when migrating from older firmware.",
-      "notes_vi": "Meta Page 1.0.0: Firmware thống nhất hoàn toàn sang Meta Page (mã ứng dụng meta_page_ota7, thư mục thẻ nhớ MetaPage/, font mặc định Literata OFL 1.1, hình nền sleep mặc định đúng máy Metalio 4 Plus, hướng dẫn khởi động thiết kế lại cho Metalio 4 Plus, hiển thị Tên sách & Tác giả từ metadata EPUB, sửa mờ chữ chế độ Balanced GL16, đọc thẻ SDMMC 40 MHz). Bắt buộc chọn Cài mới toàn bộ (Xóa sạch Flash) khi chuyển từ firmware cũ sang."
-    }
-  ]
+    "board":  "metalio_e_ink4_plus",
+    "layout":  "ota7",
+    "latest":  "1.5.0",
+    "releases":  [
+                     {
+                         "version":  "1.5.0",
+                         "published_at":  "2026-12-09",
+                         "file":  "meta-page-1.5.0-metalio_e_ink4_plus.bin",
+                         "size":  3269232,
+                         "sha256":  "524be14256dc85b358800a6bc99966d9a78e8c5fdbd43d4e661e713c4ccba672",
+                         "notes":  "## Meta Page 1.5.0 (Metalio E-Ink4-Plus)\n- Real 1% Battery \u0026 CX25601N Charger Init: Reads true 1% SOC directly from BQ27220 (0x2C), initializes CX25601N charger IC (exits OTG/HIZ, disables 40s watchdog), polls every 3s.\n- Library Status Widget: Transparent 3-tier battery %, horizontal battery icon, and live clock right next to Library.\n- Upgraded Frontlight Curve \u0026 Anti-Flash Wake: Night-friendly non-linear brightness curve, constant-luminance cool/warm mixing, safe 40% ceiling, anti-flash sleep/wake hold, 30% balanced default on fresh flash, and build-time RTC sync.\n- On-Device File Explorer: Browse all SD card folders in Import \u003e File Explorer, open EPUB/TXT directly, paginate cleanly, and recursively delete files/folders (including hidden folders like .crosspoint).\n- Clean /Books/ Folder: Per-book metadata moved to MetaPage/books/\u003chash\u003e/ (with automatic fallback for legacy .metapage/ folders) and auto-deleted when deleting books in Explorer.\n- Reading \u0026 Typography Polish: Full-page vertical fill optimization, removed header underline, cleaner Tools top bar, fixed on-device Footnote Popup under async content, and fixed Vietnamese \u0026 bracket line wrapping.",
+                         "notes_vi":  "## Meta Page 1.5.0 (Metalio E-Ink4-Plus)\n• Pin thật từng 1% \u0026 khởi tạo IC sạc CX25601N: Đọc % pin thật từ thanh ghi BQ27220 (0x2C), thoát chế độ OTG/HIZ \u0026 tắt watchdog 40s trên CX25601N, cập nhật pin mỗi 3 giây.\n• Thanh trạng thái Library 3 tầng trong suốt: Hiển thị % pin, biểu tượng pin ngang và đồng hồ ngay cạnh chữ Library.\n• Nâng cấp đèn nền trắng/vàng \u0026 chống nháy khi mở khóa: Đường cong độ sáng mịn cho ban đêm, trộn trắng/vàng giữ độ sáng tổng ổn định, trần an toàn 40%, nạp mới mặc định 30% cân bằng và tự đồng bộ giờ hệ thống lần đầu.\n• Trình duyệt tập tin (File Explorer) trên máy: Nằm trong Import \u003e File Explorer — duyệt toàn bộ thẻ nhớ, mở thẳng EPUB/TXT, phân trang mượt và xóa đệ quy cả thư mục ẩn (như .crosspoint).\n• Thư mục /Books/ luôn sạch sẽ: Gom toàn bộ dữ liệu đọc/bookmark/cấu hình từng sách sang MetaPage/books/\u003chash\u003e/ (vẫn tự đọc lại tiến độ cũ từ .metapage/ để không mất dữ liệu).\n• Tối ưu hiển thị \u0026 sửa lỗi: Dàn chữ đầy trang hơn, bỏ đường kẻ dưới Header, tối giản thanh Tools, sửa lỗi mất popup chú thích trên máy thật và sửa lỗi ngắt dòng tiếng Việt / dấu ngoặc ()."
+                     },
+                     {
+                         "version":  "1.4.0",
+                         "published_at":  "2026-12-06",
+                         "file":  "meta-page-1.4.0-metalio_e_ink4_plus.bin",
+                         "size":  3259184,
+                         "sha256":  "587503b50f98db3f43c09b52024a6db76dfa289b64204243323bed8a87fdddd4",
+                         "notes":  "## Meta Page 1.4.0 (Metalio E-Ink4-Plus)\n- Footnote Popup Overlay: Tap EPUB footnote markers (e.g. [*]) to view footnotes in a justified popup card with Vietnamese word wrapping and a jump button.\n- Page-Turn Effects: Fixed on-device selection for Ripple, Diagonal, and TouchPosition effects.\n- Factory Panel VCOM: Reads per-device factory VCOM from ble_chip slot 470 (NVS cached, -1200 mV fallback) to fix edge dark bands.\n- Publisher \u0026 Uniform Layout: Added Line spacing (1.20 - 1.80) in Publisher layout, fixed \u003c1.50 spacing with Literata, expanded Margins to 0-52 px.\n- Better EPUB compatibility: Auto-skips stray bytes before \u003c?xml in malformed XHTML chapters.",
+                         "notes_vi":  "## Meta Page 1.4.0 (Metalio E-Ink4-Plus)\n• Chú thích dạng Popup (Footnote Popup Overlay): Chạm vào ký hiệu chú thích trong sách EPUB (VD: [*]) để xem chú thích ngay trên trang đọc dạng hộp nổi có viền, canh đều 2 bên, tự ngắt dòng tiếng Việt, kèm nút nhảy tới trang chú thích.\n• Hiệu ứng lật trang (Page-Turn Effects): Sửa lỗi không chọn được trên máy thật; hỗ trợ đầy đủ Ripple, Diagonal và TouchPosition.\n• VCOM chuẩn xuất xưởng theo từng máy: Đọc VCOM từ ble_chip slot 470 để xử lý triệt để lỗi vệt đen mờ ở viền màn hình.\n• Nâng cấp bố cục đọc: Thêm Line spacing (1.20 - 1.80) cho Publisher layout, sửa lỗi chỉnh \u003c1.50 với font Literata, mở rộng Margins 0-52 px.\n• Tương thích EPUB tốt hơn: Bỏ qua ký tự rác trước \u003c?xml trong các file XHTML bị lỗi cấu trúc."
+                     },
+                     {
+                         "version":  "1.3.0",
+                         "published_at":  "2026-12-06",
+                         "file":  "meta-page-1.3.0-metalio_e_ink4_plus.bin",
+                         "size":  3229568,
+                         "sha256":  "5a8b318e6fe5cf54656df9af9b7bc9d3bc138ef98a98e2035d80f5b771aa273d",
+                         "notes":  "## Dark Mode \u0026 Bright/Warm Sliders\n- Added Dark: ON/OFF toggle right below Light: ON/OFF in the reading Tools bar (persisted in MetaPage/settings.toml, keeps sleep cover normal).\n- Replaced Cool/Mid/Warm presets and -/+ buttons with interactive Bright and Warm slider bars supporting tap and drag.\n\n## Vietnamese Layout \u0026 Dynamic Margins\n- Fixed Vietnamese full justification in Uniform layout.\n- Fixed bottom text line clipping above the footer and header accent clipping at the top edge.\n- Automatically reclaim vertical reading space when Header or Footer items are Off.\n\n## Controls \u0026 Settings Fixes\n- Fixed AI (and any button mapped to Tools): pressing a second time closes Tools instead of triggering a refresh.\n- Unified Header \u0026 Footer / Status bar toggle globally across Publisher and Uniform layouts.",
+                         "notes_vi":  "• Thêm Dark Mode ON/OFF ngay dưới Light ON/OFF trong thanh Tools (lưu cấu hình, giữ nguyên ảnh màn hình ngủ).\n• Chuyển Bright \u0026 Warm sang thanh trượt (slider bar) hỗ trợ chạm và kéo thả mượt, nền xám dịu dễ đọc số %.\n• Sửa lỗi nút AI (và các nút gán Tools): bấm lần 2 đóng Tools thay vì Refresh.\n• Tối ưu căn đều 2 bên tiếng Việt ở Uniform, chống cắt dấu Header/Footer và tự thu gọn khoảng trống trên/dưới."
+                     },
+                     {
+                         "version":  "1.2.0",
+                         "published_at":  "2026-12-05",
+                         "file":  "meta-page-1.2.0-metalio_e_ink4_plus.bin",
+                         "size":  3227888,
+                         "sha256":  "d9975e34cdf01e76682037a042305a6652f61a3f881dcff0b88648b2dbfc4d1a",
+                         "notes":  "Meta Page 1.2.0: Stability \u0026 reading experience improvements for Metalio E-Ink4-Plus.",
+                         "notes_vi":  "Meta Page 1.2.0: Cải thiện độ ổn định và trải nghiệm đọc sách cho Metalio E-Ink4-Plus."
+                     },
+                     {
+                         "version":  "1.1.0",
+                         "published_at":  "2026-12-05",
+                         "file":  "meta-page-1.1.0-metalio_e_ink4_plus.bin",
+                         "size":  3213728,
+                         "sha256":  "29e2e753c0323cf0aa0c749a0cb04011cec52ed5fd03cd464581603628107308",
+                         "notes":  "## Custom Controls \u0026 Touch\n- Configure all 3 right-side buttons (AI Top, Vol+, Vol-) to Next, Prev, Refresh, or Tools in Settings \u003e Controls \u0026 Touch.\n- Configure all 3 bottom capacitive keys (Orange dot, Left pill, Right pill), including a dedicated Library option for Orange dot.\n- Customize every cell in the 3x3 reading touch grid and reset to defaults anytime.\n\n## Global Orange dot \u003e Library\n- When Orange dot is set to Library, pressing it from any screen saves your reading position and returns straight to the main Library.\n\n## Help \u0026 Onboarding\n- Updated Settings \u003e Help and first-boot Onboarding to match Metalio 4 Plus hardware buttons and touch zones.",
+                         "notes_vi":  "• Tùy chỉnh toàn bộ 6 phím (AI, Vol+, Vol-, Orange dot, Left pill, Right pill) và 9 vùng chạm 3x3 khi đọc sách.\n• Nút Orange dot hỗ trợ quay về Library từ mọi màn hình (tự động lưu vị trí đọc).\n• Cập nhật hướng dẫn sử dụng (Help) \u0026 màn hình khởi động lần đầu cho Metalio 4 Plus."
+                     },
+                     {
+                         "version":  "1.0.0",
+                         "published_at":  "2026-12-05",
+                         "file":  "meta-page-1.0.0-metalio_e_ink4_plus.bin",
+                         "size":  3196688,
+                         "sha256":  "bd39af4d9d726715b88d2dca5cde320e7b521c80c2178c269b70bbbd3fcf0f94",
+                         "notes":  "Meta Page 1.0.0: Unified Meta Page firmware (meta_page_ota7, MetaPage/ TF storage, Literata OFL 1.1 default font, accurate Metalio 4 Plus META default sleep cover, redesigned Metalio onboarding, vector Library sort arrows, EPUB Title \u0026 Author metadata, Balanced GL16 fix, 40 MHz SDMMC). Requires Full Clean Install when migrating from older firmware.",
+                         "notes_vi":  "Meta Page 1.0.0: Firmware thống nhất hoàn toàn sang Meta Page (mã ứng dụng meta_page_ota7, thư mục thẻ nhớ MetaPage/, font mặc định Literata OFL 1.1, hình nền sleep mặc định đúng máy Metalio 4 Plus, hướng dẫn khởi động thiết kế lại cho Metalio 4 Plus, hiển thị Tên sách \u0026 Tác giả từ metadata EPUB, sửa mờ chữ chế độ Balanced GL16, đọc thẻ SDMMC 40 MHz). Bắt buộc chọn Cài mới toàn bộ (Xóa sạch Flash) khi chuyển từ firmware cũ sang."
+                     }
+                 ]
 }
