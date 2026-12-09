@@ -148,6 +148,20 @@ void ReaderApp::Impl::back() {
         draw_refresh(); overlay(); return;
     }
     if (view == View::Help && !help_from_settings) { draw_library(); overlay(); return; }
+    if (view == View::FileExplorer) {
+        if (explorer_delete_target) {
+            explorer_delete_target.reset();
+            draw_explorer(); overlay(); return;
+        }
+        if (!explorer_dir.empty()) {
+            const auto slash = explorer_dir.find_last_of('/');
+            explorer_dir = slash == std::string::npos ? "" : explorer_dir.substr(0, slash);
+            explorer_page = 0;
+            scan_explorer();
+            draw_explorer(); overlay(); return;
+        }
+        draw_import(); overlay(); return;
+    }
     if (view == View::Help || view == View::About || view == View::WifiSettings || view == View::PowerSettings || view == View::StorageSettings || view == View::InputSettings || view == View::LanguageSettings || view == View::ControlsSettings || view == View::StatusBarSettings ||
         view == View::SyncSettings || (view == View::Import && import_from_settings) ||
         (view == View::Refresh && refresh_from_settings)) {
@@ -587,7 +601,7 @@ void ReaderApp::Impl::control(int id, PageTurnOrigin turn_origin) {
         if (id == FrontlightToggle) {
             settings.frontlight_enabled = !settings.frontlight_enabled;
             if (settings.frontlight_enabled && settings.frontlight_brightness == 0)
-                settings.frontlight_brightness = 40;
+                settings.frontlight_brightness = 30;
         } else if (id == FrontlightBrightDown) {
             settings.frontlight_brightness = std::max(0, settings.frontlight_brightness - 10);
             if (settings.frontlight_brightness == 0) settings.frontlight_enabled = false;
@@ -648,6 +662,7 @@ void ReaderApp::Impl::control(int id, PageTurnOrigin turn_origin) {
     }
     if (usb_prepared && id != UsbExit && id != UsbExitConfirm && id != UsbCancel)
         return;
+    if (id >= FileExplorerOpen) { explorer_control(id); return; }
     if (id >= ContentsJumpOpen && id <= ContentsJumpDigit9) { contents_jump_control(id); return; }
     if (view == View::Contents && contents_jump_open && (id == Prev || id == Next)) return;
     if (id == WifiSettings || (id == WifiModeOpen && view == View::Sync)) {
@@ -670,7 +685,14 @@ void ReaderApp::Impl::control(int id, PageTurnOrigin turn_origin) {
     if ((id == WifiUpload || id == UsbStart) && view == View::Library) import_from_settings = false;
     if (id == WifiUpload || id == WifiUploadStation) {
         if (!wifi_enabled()) {
-            if (view == View::Library) { draw_import(); overlay(); return; }
+            if (view == View::FileExplorer) {
+            constexpr std::size_t per_page = 8;
+            const std::size_t pages = std::max<std::size_t>(1, (explorer_items.size() + per_page - 1) / per_page);
+            if (id == Prev && explorer_page > 0) { --explorer_page; draw_explorer(); overlay(); }
+            else if (id == Next && explorer_page + 1 < pages) { ++explorer_page; draw_explorer(); overlay(); }
+            return;
+        }
+        if (view == View::Library) { draw_import(); overlay(); return; }
             wifi_page = wifi_entry_page = WifiPage::Home; draw_wifi(); overlay(); return;
         }
         ++portal_generation;
@@ -1319,7 +1341,14 @@ void ReaderApp::Impl::control(int id, PageTurnOrigin turn_origin) {
         return;
     case Prev:
     case Next:
-        if (view == View::LockScreens) {
+        if (view == View::FileExplorer) {
+            constexpr std::size_t per_page = 8;
+            const std::size_t pages = std::max<std::size_t>(1, (explorer_items.size() + per_page - 1) / per_page);
+            if (id == Prev && explorer_page > 0) --explorer_page;
+            else if (id == Next && explorer_page + 1 < pages) ++explorer_page;
+            else return;
+            draw_explorer();
+        } else if (view == View::LockScreens) {
             if (id == Prev && lock_screen_page) --lock_screen_page;
             else if (id == Next) ++lock_screen_page;
             draw_lock_screens();
@@ -1494,15 +1523,13 @@ bool ReaderApp::Impl::slider_contact_input(const AppInput& input) {
     const auto update_slider = [&](int which, int pct, bool commit) {
         bool changed = false;
         if (which == 1) {
-            if (settings.frontlight_brightness != pct || settings.frontlight_enabled != (pct > 0)) {
+            if (settings.frontlight_brightness != pct) {
                 settings.frontlight_brightness = pct;
-                settings.frontlight_enabled = pct > 0;
                 changed = true;
             }
         } else if (which == 2) {
-            if (settings.frontlight_warmth != pct || !settings.frontlight_enabled) {
+            if (settings.frontlight_warmth != pct) {
                 settings.frontlight_warmth = pct;
-                settings.frontlight_enabled = true;
                 changed = true;
             }
         }

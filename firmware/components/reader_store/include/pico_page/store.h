@@ -127,8 +127,8 @@ struct ReaderSettings {
     std::string sleep_screen = "cover";  // Global only: cover, reading, simple or custom.
     std::string sleep_image;  // Global only; empty selects alphabetical rotation.
     bool sleep_overlay = false;  // Global only; composite transparent PNGs over the pre-sleep frame.
-    bool frontlight_enabled = false;  // Global only; dual-channel frontlight switch.
-    int frontlight_brightness = 40;  // Global only; 0..100.
+    bool frontlight_enabled = true;  // Global only; dual-channel frontlight switch (30% balanced on first flash).
+    int frontlight_brightness = 30;  // Global only; 0..100.
     int frontlight_warmth = 50;  // Global only; 0 (cool) .. 100 (warm).
     bool dark_mode = false;  // Global only; inverted dark reading/UI mode.
     std::string key_vol_up = "prev";       // Global only: prev, next, refresh or tools (K1 / Vol+).
@@ -507,5 +507,11 @@ private:
     std::uint64_t position_signature(const std::string& path, const ReadingRecord& record) const;
     std::string root_;
 };
+
+/**
+ * Returns the card-relative metadata directory for one book outside Books/:
+ * "MetaPage/books/<16-hex-fnv1a64>".
+ */
+std::string book_data_dir(const std::string& book_path);
 
 }

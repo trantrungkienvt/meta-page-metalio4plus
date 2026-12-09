@@ -36,6 +36,9 @@ public:
     /** @brief 读取电池电流，单位 mA，正值为充电 */
     bool ReadCurrentMa(int16_t& current_ma);
 
+    /** @brief 读取 BQ27220 硬件 StateOfCharge (0x2C)，单位 1% (0..100) */
+    bool ReadSocPercent(uint16_t& soc);
+
     /** @brief 读取电池电压，单位为 mV，底层读取失败时返回 false */
     bool GetVoltageMv(uint16_t& mv) {
         return ReadVoltageMv(mv);
@@ -69,7 +72,7 @@ private:
     int ApplyMonoStep(int target_pct, bool charging);
 
     static constexpr int kFilterSize = 60;
-    static constexpr int kSocStepPct = BOARD_BATTERY_STEP_PERCENT;
+    static constexpr int kSocStepPct = 1;
     static constexpr int64_t kStartupDelayUs = 3LL * 1000 * 1000;
     static constexpr int64_t kSamplePeriodUs = 1000LL * 1000;
     static constexpr int64_t kSocStepUs = 30LL * 1000 * 1000;

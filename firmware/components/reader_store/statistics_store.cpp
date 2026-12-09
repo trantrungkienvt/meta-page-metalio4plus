@@ -179,7 +179,7 @@ std::string book_directory(std::uint64_t id) {
     return std::string(directory) + "books/" + std::to_string(static_cast<std::uint32_t>(id)) + "/";
 }
 
-std::string marker(const std::string& book) { return book + ".metapage/statistics-id"; }
+std::string marker(const std::string& book) { return book_data_dir(book) + "/statistics-id"; }
 
 struct Segment {
     unsigned index = 0, slot = 0;

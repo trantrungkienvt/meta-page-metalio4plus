@@ -210,7 +210,9 @@ enum Control {
     ContentsJumpOpen = 58000, ContentsJumpBack, ContentsJumpChapter, ContentsJumpPercent,
     ContentsJumpMinus, ContentsJumpPlus, ContentsJumpLocate, ContentsJumpGo, ContentsJumpClear, ContentsJumpBackspace,
     ContentsJumpDigit0, ContentsJumpDigit1, ContentsJumpDigit2, ContentsJumpDigit3, ContentsJumpDigit4,
-    ContentsJumpDigit5, ContentsJumpDigit6, ContentsJumpDigit7, ContentsJumpDigit8, ContentsJumpDigit9
+    ContentsJumpDigit5, ContentsJumpDigit6, ContentsJumpDigit7, ContentsJumpDigit8, ContentsJumpDigit9,
+    FileExplorerOpen = 59000, FileExplorerUp, FileExplorerRefresh, FileExplorerDeleteCancel, FileExplorerDeleteConfirm,
+    FileExplorerRowBase = 59100, FileExplorerDelBase = 59500
 };
 static_assert(ContentsBookmarks < EntryBase);
 struct PageEffectChoice {
@@ -889,6 +891,14 @@ struct ReaderApp::Impl final : DisplayBackend {
     bool try_open_footnote_popup(std::size_t target_chapter, const std::string& fragment, const Hit& anchor);
     void draw_footnote_popup();
     void close_footnote_popup(bool redraw = true);
+    struct ExplorerItem { std::string name; std::string rel_path; std::uint64_t size = 0; bool is_dir = false; };
+    std::string explorer_dir;
+    std::vector<ExplorerItem> explorer_items;
+    std::size_t explorer_page = 0;
+    std::optional<ExplorerItem> explorer_delete_target;
+    void scan_explorer();
+    void draw_explorer();
+    void explorer_control(int id);
     static constexpr const char *kFallbackFontNotice = "所选字体不可用，已使用替代字体";
     static constexpr const char *kWeightUnavailableNotice = "所选字重不可用，保留字体原有字重";
     static constexpr const char *kBuiltinFontNotice = "未找到正文字体，已使用内置字体";
@@ -1306,7 +1316,12 @@ struct ReaderApp::Impl final : DisplayBackend {
               int max_width = 612, std::uint8_t gray = 1, bool bold = false);
     static bool word_scalar(char32_t c) {
         return (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
-               c == '.' || c == '_' || c == '-' || c == '/' || c == '%';
+               (c >= 0x00C0 && c <= 0x02AF) || (c >= 0x0300 && c <= 0x036F) ||
+               (c >= 0x0370 && c <= 0x052F) || (c >= 0x1E00 && c <= 0x1EFF) ||
+               c == '.' || c == '_' || c == '-' || c == '/' || c == '%' || c == '\'' ||
+               c == '(' || c == ')' || c == '[' || c == ']' || c == '{' || c == '}' ||
+               c == '"' || c == U'“' || c == U'”' || c == U'‘' || c == U'’' ||
+               c == U'«' || c == U'»';
     }
     static int run_width(graphics::Font& font, const std::u32string &scalars, std::size_t index) {
         if (!word_scalar(scalars[index]) || (index && word_scalar(scalars[index - 1]))) return 0;
@@ -2009,6 +2024,7 @@ struct ReaderApp::Impl final : DisplayBackend {
     }
     void footer();
     void draw_battery_icon(int center_x, int center_y);
+    void draw_library_battery();
     std::size_t readable_offset(std::size_t start) const {
         return pico_page::readable_offset(chapter, start, settings.original_epub);
     }

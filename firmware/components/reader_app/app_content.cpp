@@ -211,7 +211,7 @@ ReaderApp::Impl::Origin ReaderApp::Impl::origin_for(View source) const {
         return onboarding_from_help ? Origin::Settings : Origin::Library;
     case View::Help:
         return help_from_settings ? Origin::Settings : Origin::Library;
-    case View::Import: case View::UsbTransfer: case View::Portal:
+    case View::Import: case View::UsbTransfer: case View::Portal: case View::FileExplorer:
         return import_from_settings ? Origin::Settings : Origin::Library;
     case View::Settings: case View::WifiSettings: case View::PowerSettings: case View::StorageSettings:
     case View::LanguageSettings:

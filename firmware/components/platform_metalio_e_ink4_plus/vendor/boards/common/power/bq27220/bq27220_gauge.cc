@@ -8,6 +8,7 @@
 
 static constexpr uint8_t kRegVoltage = 0x08;
 static constexpr uint8_t kRegCurrent = 0x0C;
+static constexpr uint8_t kRegSoc = 0x2C;
 static constexpr int kI2cTimeoutMs = 200;  // 含时钟拉伸
 static constexpr int kProbeTimeoutMs = 100;
 static constexpr uint16_t kBatteryEmptyMv = 3300;
@@ -98,6 +99,21 @@ bool Bq27220Gauge::ReadCurrentMa(int16_t& current_ma) {
         return false;
     }
     current_ma = static_cast<int16_t>(raw);
+    return true;
+}
+
+bool Bq27220Gauge::ReadSocPercent(uint16_t& soc) {
+    if (!bus_valid_) {
+        return false;
+    }
+    if (!ready_ && !Begin(&bus_, addr_)) {
+        return false;
+    }
+    uint16_t raw = 0;
+    if (!ReadU16(kRegSoc, &raw) || raw > 100) {
+        return false;
+    }
+    soc = raw;
     return true;
 }
 

@@ -110,8 +110,9 @@ graphics::Page plan_author_content(graphics::Font& font, const Chapter& source, 
             return css_pixels(length(style.margin_px[i], css::ComputedStyle::margin_percent << i, spec.width) +
                               length(style.padding_px[i], css::ComputedStyle::padding_percent << i, spec.width), 1, 0, limit);
         };
-        const int before = first_line ? side(0, spec.height / 6) : 0;
-        const int after = side(2, spec.height / 6);
+        const int v_limit = block->kind == BlockKind::Paragraph ? spec.line_height : spec.height / 8;
+        const int before = first_line ? side(0, v_limit) : 0;
+        const int after = side(2, v_limit);
         graphics::LayoutSpec part = spec;
         const int left = side(3, spec.width / 4), right = side(1, spec.width / 4);
         part.left += left;
@@ -185,8 +186,9 @@ graphics::Page plan_author_content(graphics::Font& font, const Chapter& source, 
             if (section.end <= cursor) break;
             const bool complete = section.end == block->end;
             const bool keep_with_next = block->kind == BlockKind::Heading || style.break_after == css::Break::Avoid;
+            const bool avoid_inside = style.break_inside == css::Break::Avoid && block->kind != BlockKind::Paragraph;
             if (page_started && first_line &&
-                ((!complete && (keep_with_next || style.break_inside == css::Break::Avoid)) ||
+                ((!complete && (keep_with_next || avoid_inside)) ||
                  (complete && keep_with_next && std::next(block) != source.blocks.end() &&
                   section.next_top + after + spec.line_height > bottom))) break;
             page.lines.insert(page.lines.end(), section.lines.begin(), section.lines.end());
@@ -219,7 +221,10 @@ void spread_bottom_slack(graphics::Page& page, const graphics::LayoutSpec& spec)
     const int slack = spec.top + spec.height - content_bottom;
     std::sort(row_tops.begin(), row_tops.end());
     row_tops.erase(std::unique(row_tops.begin(), row_tops.end()), row_tops.end());
-    if (slack <= 0 || slack >= tallest_line || row_tops.size() < 2) return;
+    const int max_slack = row_tops.size() >= 6
+        ? std::min(tallest_line * 2, static_cast<int>(row_tops.size() - 1) * 6)
+        : tallest_line;
+    if (slack <= 0 || slack >= max_slack || row_tops.size() < 2) return;
     const auto shift = [&](int top) {
         const auto row = std::lower_bound(row_tops.begin(), row_tops.end(), top) - row_tops.begin();
         return static_cast<int>(slack * row / static_cast<std::ptrdiff_t>(row_tops.size() - 1));
@@ -1276,13 +1281,16 @@ void read_library_labels(const FileStore& store, const std::string& root, const 
     char record[512] = {};
     std::size_t length = 0;
     bool unreadable = false;
-    for (const auto* suffix : {"/progress.json", "/progress.json.bak"}) {
-        if (auto* file = std::fopen((root + "/" + path + ".metapage" + suffix).c_str(), "rb")) {
-            length = std::fread(record, 1, sizeof(record) - 1, file);
-            unreadable = unreadable || std::ferror(file);
-            std::fclose(file);
-            if (length) break;
-        } else if (errno != ENOENT) unreadable = true;
+    for (const auto& dir : {book_data_dir(path), path + ".metapage"}) {
+        for (const auto* suffix : {"/progress.json", "/progress.json.bak"}) {
+            if (auto* file = std::fopen((root + "/" + dir + suffix).c_str(), "rb")) {
+                length = std::fread(record, 1, sizeof(record) - 1, file);
+                unreadable = unreadable || std::ferror(file);
+                std::fclose(file);
+                if (length) break;
+            } else if (errno != ENOENT) unreadable = true;
+        }
+        if (length) break;
     }
     item.status = i18n::text(language, unreadable ? "位置未知" : length && !std::strstr(record, "\"cleared\"") ?
                              "在读" : recently_opened ? "已打开" : "未读");

@@ -112,6 +112,9 @@ bool performance_high = false;
 
 Battery battery_state{};
 std::int64_t last_battery_poll = 0;
+bool charger_initialized = false;
+std::int64_t charger_retry_at = 0;
+std::int64_t charge_valid_at = 0;
 
 std::atomic<std::uint64_t> sequence{0};
 QueueHandle_t input_events = nullptr;
@@ -169,28 +172,25 @@ void apply_frontlight_pwm(bool enabled, int brightness, int warmth) {
     if (!frontlight_ready) return;
     const int b = enabled ? std::clamp(brightness, 0, 100) : 0;
     if (b <= 0) {
-        ledc_stop(kFlLedcMode, kFlChCool, 0);
-        ledc_stop(kFlLedcMode, kFlChWarm, 0);
+        ledc_set_duty(kFlLedcMode, kFlChCool, 0);
+        ledc_update_duty(kFlLedcMode, kFlChCool);
+        ledc_set_duty(kFlLedcMode, kFlChWarm, 0);
+        ledc_update_duty(kFlLedcMode, kFlChWarm);
         return;
     }
     const int w = std::clamp(warmth, 0, 100);
-    const std::uint32_t duty = (kFlDutyMax * static_cast<std::uint32_t>(b) * BOARD_FRONTLIGHT_MAX_OUTPUT_PERCENT) / 10000;
-    const std::uint32_t cool_mix = std::min<std::uint32_t>(100, static_cast<std::uint32_t>(2 * (100 - w)));
-    const std::uint32_t warm_mix = std::min<std::uint32_t>(100, static_cast<std::uint32_t>(2 * w));
-    const std::uint32_t cool_duty = duty * cool_mix / 100;
-    const std::uint32_t warm_duty = duty * warm_mix / 100;
-    if (cool_duty == 0) {
-        ledc_stop(kFlLedcMode, kFlChCool, 0);
-    } else {
-        ledc_set_duty(kFlLedcMode, kFlChCool, cool_duty);
-        ledc_update_duty(kFlLedcMode, kFlChCool);
-    }
-    if (warm_duty == 0) {
-        ledc_stop(kFlLedcMode, kFlChWarm, 0);
-    } else {
-        ledc_set_duty(kFlLedcMode, kFlChWarm, warm_duty);
-        ledc_update_duty(kFlLedcMode, kFlChWarm);
-    }
+    // Safe 40% PWM ceiling with KiikoRead-style half-track low-light curve (0..50 -> 0..20%, 50..100 -> 20..100%)
+    // and constant-luminance cool/warm mixing so total brightness stays even across all warmth levels.
+    constexpr double kFlMaxOutputPercent = 40.0;
+    const double eff_b = (b <= 50) ? (b * 20.0 / 50.0) : (20.0 + (b - 50) * 80.0 / 50.0);
+    std::uint32_t total = static_cast<std::uint32_t>(std::lround(eff_b * kFlDutyMax * kFlMaxOutputPercent / 10000.0));
+    if (total == 0) total = 1;
+    const std::uint32_t cool_duty = (total * static_cast<std::uint32_t>(100 - w) + 50) / 100;
+    const std::uint32_t warm_duty = (total * static_cast<std::uint32_t>(w) + 50) / 100;
+    ledc_set_duty(kFlLedcMode, kFlChCool, cool_duty);
+    ledc_update_duty(kFlLedcMode, kFlChCool);
+    ledc_set_duty(kFlLedcMode, kFlChWarm, warm_duty);
+    ledc_update_duty(kFlLedcMode, kFlChWarm);
 }
 
 void init_frontlight_pwm() {
@@ -237,6 +237,28 @@ void force_frontlight_off(bool latch_for_sleep = false) {
         }
     }
     frontlight_ready = false;
+}
+
+void sleep_frontlight_hold() {
+    if (frontlight_ready) {
+        ledc_set_duty(kFlLedcMode, kFlChCool, 0);
+        ledc_update_duty(kFlLedcMode, kFlChCool);
+        ledc_set_duty(kFlLedcMode, kFlChWarm, 0);
+        ledc_update_duty(kFlLedcMode, kFlChWarm);
+        vTaskDelay(pdMS_TO_TICKS(10));
+        gpio_hold_en(FL_COOL_PIN);
+        gpio_hold_en(FL_WARM_PIN);
+    } else {
+        force_frontlight_off(true);
+    }
+}
+
+void wake_frontlight_restore() {
+    if (!frontlight_ready) init_frontlight_pwm();
+    // Program target PWM duty BEFORE releasing sleep holds so the LEDs never flash bright on wake.
+    apply_frontlight_pwm(frontlight_state.enabled, frontlight_state.brightness, frontlight_state.warmth);
+    gpio_hold_dis(FL_COOL_PIN);
+    gpio_hold_dis(FL_WARM_PIN);
 }
 
 bool check_s31_dma_buffer(int slot, const void* buffer, std::size_t size) {
@@ -649,26 +671,97 @@ void system_event(EventKind kind, Event& event) {
     event = {kind, EventPhase::Begin, ++sequence};
 }
 
-void poll_battery(std::int64_t now) {
-    if (now - last_battery_poll < 1'000'000) return;
-    last_battery_poll = now;
-    auto& gauge = Bq27220Gauge::GetInstance();
-    if (!gauge.IsReady()) return;
+constexpr std::uint8_t kCx25601nAddr = 0x6B;
 
-    int level = 0;
-    bool charging = false;
-    bool discharging = false;
-    const bool ok = gauge.GetBatteryLevel(level, charging, discharging);
-    std::uint16_t mv = 0;
-    const bool mv_ok = gauge.ReadVoltageMv(mv);
-    if (ok) {
-        battery_state.valid = true;
-        battery_state.percent = std::clamp(level, 0, 100);
-        battery_state.charging = charging;
+bool cx25601n_read(std::uint8_t reg, std::uint8_t& val) {
+    if (!shared_i2c_bus_lock(kI2cTimeoutMs)) return false;
+    const esp_err_t res = shared_i2c_bus_transmit_receive_locked(kI2cPort, kCx25601nAddr, &reg, 1, &val, 1, kI2cTimeoutMs);
+    shared_i2c_bus_unlock();
+    return res == ESP_OK;
+}
+
+bool cx25601n_write(std::uint8_t reg, std::uint8_t val) {
+    if (!shared_i2c_bus_lock(kI2cTimeoutMs)) return false;
+    const esp_err_t res = shared_i2c_bus_write_reg_locked(kI2cPort, kCx25601nAddr, reg, &val, 1, kI2cTimeoutMs);
+    shared_i2c_bus_unlock();
+    return res == ESP_OK;
+}
+
+bool cx25601n_update(std::uint8_t reg, std::uint8_t mask, std::uint8_t value) {
+    std::uint8_t prev = 0;
+    if (!cx25601n_read(reg, prev)) return false;
+    const std::uint8_t next = static_cast<std::uint8_t>((prev & ~mask) | (value & mask));
+    if (next != prev && !cx25601n_write(reg, next)) return false;
+    std::uint8_t verified = 0;
+    return cx25601n_read(reg, verified) && (verified & mask) == (next & mask);
+}
+
+bool cx25601n_init() {
+    std::uint8_t part = 0;
+    if (!cx25601n_read(0x38, part)) {
+        charger_initialized = false;
+        return false;
     }
+    // Exit OTG (reg 0x18 bit 6 = 0), exit HIZ, enable charging, and disable 40s charger watchdog (reg 0x16).
+    const bool ok = cx25601n_update(0x18, 0x40, 0x00) && cx25601n_update(0x16, 0x33, 0x20);
+    charger_initialized = ok;
+    ESP_LOGI(tag, "CX25601N charger init=%s part=0x%02x", ok ? "ok" : "failed", part);
+    return ok;
+}
+
+void poll_battery(std::int64_t now) {
+    if (last_battery_poll != 0 && now - last_battery_poll < 3'000'000) return;
+    last_battery_poll = now;
+
+    if (!charger_initialized && now >= charger_retry_at) {
+        cx25601n_init();
+        charger_retry_at = now + 30'000'000;
+    }
+
+    auto& gauge = Bq27220Gauge::GetInstance();
+    const bool was_charging = battery_state.charging;
+
+    std::uint16_t mv = 0;
+    const bool mv_ok = gauge.ReadVoltageMv(mv) && mv >= 2500 && mv <= 5000;
+    std::uint16_t soc = 0;
+    const bool soc_ok = mv_ok && gauge.ReadSocPercent(soc);
+    std::int16_t current_ma = 0;
+    const bool current_ok = gauge.ReadCurrentMa(current_ma);
+
     if (mv_ok) {
         battery_state.millivolts = static_cast<int>(mv);
     }
+    if (soc_ok) {
+        battery_state.valid = true;
+        battery_state.percent = std::clamp<int>(static_cast<int>(soc), 0, 100);
+    } else if (gauge.IsReady()) {
+        int level = 0;
+        bool chg = false, dis = false;
+        if (gauge.GetBatteryLevel(level, chg, dis)) {
+            battery_state.valid = true;
+            battery_state.percent = std::clamp(level, 0, 100);
+        }
+    }
+
+    std::uint8_t chg_status = 0, chg_ctrl = 0, chg_otg = 0;
+    const bool status_ok = cx25601n_read(0x1E, chg_status);
+    const bool ctrl_ok = cx25601n_read(0x16, chg_ctrl);
+    const bool otg_ok = cx25601n_read(0x18, chg_otg);
+    const bool charger_ok = status_ok && ctrl_ok && otg_ok;
+    const bool disabled = (ctrl_ok && !(chg_ctrl & 0x20)) || (otg_ok && (chg_otg & 0x40));
+
+    bool known = true;
+    bool charging = false;
+    if (disabled) charging = false;
+    else if (charger_ok && ((chg_status >> 3) & 3) != 0) charging = true;
+    else if (current_ok && current_ma > 5) charging = true;
+    else if (current_ok && current_ma < -5) charging = false;
+    else if (charger_ok) charging = ((chg_status >> 3) & 3) != 0;
+    else if (!current_ok) known = false;
+
+    if (known) charge_valid_at = now;
+    else charging = was_charging && charge_valid_at != 0 && (now - charge_valid_at < 6'000'000);
+    battery_state.charging = charging;
 }
 
 int read_panel_temperature() {
@@ -808,6 +901,7 @@ bool initialize(std::string& error) {
     const power_i2c_t power_bus = {kI2cPort, shared_i2c_bus_lock, shared_i2c_bus_unlock,
                                    shared_i2c_bus_device_locked};
     Bq27220Gauge::GetInstance().Begin(&power_bus);
+    cx25601n_init();
     if (Pcf8563::GetInstance().Begin(&power_bus, PCF8563_I2C_ADDR)) {
         rtc_clock::restore();
     } else {
@@ -1165,7 +1259,7 @@ bool sleep(std::string& error, bool& entered_sleep) {
     suppress_touch = true;
     xQueueReset(input_events);
     touch_moves.clear();
-    force_frontlight_off(true);
+    sleep_frontlight_hold();
 
     // ESP32-S31 loses SDMMC controller state across light sleep; cleanly unmount before
     // sleeping and remount on wake (matching Metalio power_hw_sd_park/restore).
@@ -1218,8 +1312,7 @@ bool sleep(std::string& error, bool& entered_sleep) {
             ESP_LOGW(tag, "SD remount after sleep failed: %s", sd_err.c_str());
         }
     }
-    init_frontlight_pwm();
-    apply_frontlight_pwm(frontlight_state.enabled, frontlight_state.brightness, frontlight_state.warmth);
+    wake_frontlight_restore();
     if (touch_present.load(std::memory_order_relaxed)) {
         init_ft6336();
     }

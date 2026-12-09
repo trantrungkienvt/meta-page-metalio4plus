@@ -186,16 +186,24 @@ bool ReaderApp::open_book(const std::string &path) {
     return !impl_->usb_prepared && impl_->open(path);
 }
 void ReaderApp::set_battery(std::optional<int> percent, bool charging, bool allow_refresh) {
+    const auto prev_percent = impl_->battery_percent;
+    const bool prev_charging = impl_->battery_charging;
     impl_->battery_percent = percent && *percent >= 0 && *percent <= 100 ? percent : std::nullopt;
     impl_->battery_charging = charging;
-    if (allow_refresh && !impl_->settings.fullscreen_reading && impl_->footer_charging != charging &&
-        impl_->view == View::Reading &&
-        impl_->footer_device == reading_footer::Device::Battery &&
-        !impl_->display.busy() && !impl_->content_loading && !impl_->image_viewing &&
+    if (allow_refresh && !impl_->display.busy() && !impl_->content_loading && !impl_->image_viewing &&
         !impl_->sleep_wait_footer && !impl_->sleep_wait_restore_pending && !impl_->sleep_destination_captured) {
-        impl_->footer();
-        impl_->display.present({{"ui", 0, 0, ++impl_->ui_sequence}, {}, FramePurpose::Overlay,
-            RefreshIntent::Content, RefreshRegion{0, footer_top, 684, 1216 - footer_top}});
+        if (impl_->view == View::Library && impl_->folder.empty() &&
+            (prev_percent != impl_->battery_percent || prev_charging != impl_->battery_charging)) {
+            impl_->draw_library_battery();
+            impl_->display.present({{"ui", 0, 0, ++impl_->ui_sequence}, {}, FramePurpose::Overlay,
+                RefreshIntent::Content, RefreshRegion{154, 6, 66, 92}});
+        } else if (!impl_->settings.fullscreen_reading && impl_->view == View::Reading &&
+                   (impl_->footer_charging != charging || prev_percent != impl_->battery_percent) &&
+                   impl_->settings.footer_battery != "none" && impl_->settings.footer_battery != "clock") {
+            impl_->footer();
+            impl_->display.present({{"ui", 0, 0, ++impl_->ui_sequence}, {}, FramePurpose::Overlay,
+                RefreshIntent::Content, RefreshRegion{0, footer_top, 684, 1216 - footer_top}});
+        }
     }
 }
 void ReaderApp::set_firmware_version(const std::string& version) { impl_->running_version = version; }

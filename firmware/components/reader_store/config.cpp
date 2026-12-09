@@ -708,7 +708,7 @@ StoreStatus validate_snapshot(const std::string& root, const SettingsSnapshot& s
     }
     for (const bool book : {false, true}) {
         if (book && snapshot.book_path.empty()) continue;
-        const auto path = book ? snapshot.book_path + ".metapage/settings.toml" : "MetaPage/settings.toml";
+        const auto path = book ? book_data_dir(snapshot.book_path) + "/settings.toml" : "MetaPage/settings.toml";
         const auto& expected = book ? snapshot.book_source : snapshot.global_source;
         std::string current;
         const auto status = store_internal::read_file(root, path, config_limit, current);
@@ -769,7 +769,7 @@ StoreStatus save_settings(const std::string& root, const SettingsSnapshot& snaps
         error = diagnostic.field + ": " + diagnostic.detail;
         return diagnostic.status;
     }
-    const auto path = book_only ? snapshot.book_path + ".metapage/settings.toml" : "MetaPage/settings.toml";
+    const auto path = book_only ? book_data_dir(snapshot.book_path) + "/settings.toml" : "MetaPage/settings.toml";
     const auto& expected = book_only ? snapshot.book_source : snapshot.global_source;
     std::string source = expected.value_or("schema_version = 1\n");
     const auto previous = setting_values(book_only ? effective : global, !book_only);
@@ -834,7 +834,11 @@ SettingsSnapshot FileStore::settings_snapshot(const std::string& book_path) cons
         if (!store_internal::relative_path(book_path)) {
             result.config.diagnostics.push_back({StoreStatus::UnsafePath, book_path, {}, "expected a card-relative book path"});
         } else {
-            load_layer(root_, book_path + ".metapage/settings.toml", true, result.config, result.book_source);
+            load_layer(root_, book_data_dir(book_path) + "/settings.toml", true, result.config, result.book_source);
+            if (!result.book_source) {
+                std::optional<std::string> legacy_source;
+                load_layer(root_, book_path + ".metapage/settings.toml", true, result.config, legacy_source);
+            }
             std::string extension = book_path.substr(book_path.size() < 4 ? 0 : book_path.size() - 4);
             for (auto& c : extension) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
             if (extension == ".txt") result.config.settings.original_epub = false;

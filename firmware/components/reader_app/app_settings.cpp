@@ -831,7 +831,7 @@ void ReaderApp::Impl::draw_storage() {
     value_row(0, tr("书籍与文章"), "", roots.size() == 1 ? roots.front() + "/" : tr("多个目录（见设置文件）"), 438, 70);
     value_row(0, tr("自行添加的字体"), "", "Fonts/", 508, 70);
     value_row(0, tr("设备设置"), "", "MetaPage/settings.toml", 578, 70);
-    value_row(0, tr("阅读进度"), "", tr("原书旁的 .metapage/"), 648, 70);
+    value_row(0, tr("阅读进度"), "", "MetaPage/books/", 648, 70);
     const std::string notes[] = {notice().empty() ? tr("文章可放扫描目录下的 Articles/；保留 MetaPage/。") : message,
         tr("保留书籍、设置和阅读进度。"), tr("清理后首次开书或查词可能较慢。")};
     int notes_height = 0;

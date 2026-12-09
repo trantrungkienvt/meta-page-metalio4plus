@@ -49,9 +49,16 @@ int ReaderApp::Impl::title_lines(graphics::Font& font, const std::string &value,
     const auto closing = [](char32_t c) {
         return std::u32string_view(U"，。！？、：；）】》」』〉’”﹐﹑﹒﹔﹕﹖﹗﹚﹜﹞｡､｣,.!?;:)]}").find(c) != std::u32string_view::npos;
     };
+    const auto opening = [](char32_t c) {
+        return std::u32string_view(U"（【《「『〈‘“([{«").find(c) != std::u32string_view::npos;
+    };
     std::size_t begin = 0;
     int rows = 0;
     for (; begin < scalars.size() && rows < max_rows; ++rows) {
+        if (rows > 0) {
+            while (begin < scalars.size() && scalars[begin] == U' ') ++begin;
+            if (begin >= scalars.size()) break;
+        }
         std::size_t end = begin;
         int used = 0;
         while (end < scalars.size()) {
@@ -68,12 +75,17 @@ int ReaderApp::Impl::title_lines(graphics::Font& font, const std::string &value,
             while (end > begin && used + mark > width) used -= font.advance(scalars[--end]);
         } else if (end < scalars.size()) {
             while (end > begin + 1 && closing(scalars[end])) --end;
+            while (end > begin + 1 && opening(scalars[end - 1])) --end;
+        }
+        std::size_t draw_end = end;
+        if (!ellipsis) {
+            while (draw_end > begin && scalars[draw_end - 1] == U' ') --draw_end;
         }
         int row_width = ellipsis ? font.advance(U'…') : 0;
-        if (centered) for (auto i = begin; i < end; ++i) row_width += font.advance(scalars[i]);
+        if (centered) for (auto i = begin; i < draw_end; ++i) row_width += font.advance(scalars[i]);
         int offset = centered ? std::max(0, (width - row_width) / 2) : 0;
         const int baseline = y + metrics.ascender + rows * line_height;
-        for (auto i = begin; i < end; ++i) {
+        for (auto i = begin; i < draw_end; ++i) {
             if (draw) font.draw(canvas, scalars[i], x + offset, baseline, gray, bold);
             offset += font.advance(scalars[i]);
         }
@@ -120,14 +132,11 @@ void ReaderApp::Impl::reading_header(bool panel) {
     text(back_label, 28, 32, 28, chapter_left - 32);
     hits.push_back({0, 0, chapter_left - 4, 104, panel ? Back : Library});
     const bool tools_open = view == View::Tools;
-    constexpr int device_column_width = 84;
-    constexpr int meta_battery_gap = 12;
+    constexpr int meta_gap = 16;
     constexpr int top_row_center = 33, bottom_row_center = 76;
-    const int column_left = bookmark_cell_left - device_column_width;
-    const int right = tools_open ? column_left - meta_battery_gap : 660;
-    const auto progress = tools_open ? trf("已读 {percent}", {{"percent", book_percent()}}) : " · " + book_percent();
-    const int progress_width = text_width(progress, 22);
-    const int title_gap = tools_open ? 16 : 0;
+    const int right = tools_open ? bookmark_cell_left - meta_gap : 660;
+    const auto progress = tools_open ? std::string{} : " · " + book_percent();
+    const int progress_width = progress.empty() ? 0 : text_width(progress, 22);
     const auto title = reading_footer::display_label(document.metadata().title);
     bool use_body_font = !tools_open;
     if (tools_open) {
@@ -139,33 +148,18 @@ void ReaderApp::Impl::reading_header(bool panel) {
         }
     }
     auto& title_font = use_body_font ? body : ui;
-    const int title_width = std::clamp(right - chapter_left - progress_width - title_gap,
+    const int title_width = std::clamp(right - chapter_left - progress_width,
                                        0, text_width(title_font, title, 22));
-    if (tools_open) {
-        const auto clock_label = reading_footer::clock(std::time(nullptr), 7 * 60);
-        const int clock_width = text_width(clock_label, 22);
-        const int clock_left = std::max(chapter_left, right - clock_width);
-        const int chapter_width = std::max(0, clock_left - chapter_left - 16);
-        if (chapter_width > 0)
-            text(body, chapter_label(), chapter_left, top_for_middle(body, 30, top_row_center, true),
-                 30, chapter_width, 1, true);
-        text(clock_label, clock_left, top_for_middle(ui, 22, top_row_center), 22, clock_width, 3);
-    } else {
-        text(body, chapter_label(), chapter_left, top_for_middle(body, 30, top_row_center, true),
-             30, right - chapter_left, 1, true);
-    }
-    const int progress_left = tools_open
-        ? std::max(chapter_left, right - progress_width)
-        : chapter_left + (title_width ? title_width + title_gap : 0);
+    text(body, chapter_label(), chapter_left, top_for_middle(body, 30, top_row_center, true),
+         30, std::max(0, right - chapter_left), 1, true);
     if (title_width > 0)
         text(title_font, title, chapter_left, top_for_middle(title_font, 22, bottom_row_center),
              22, title_width, 3);
-    text(progress, progress_left, top_for_middle(ui, 22, bottom_row_center), 22, progress_width, 3);
+    if (!progress.empty()) {
+        const int progress_left = chapter_left + title_width;
+        text(progress, progress_left, top_for_middle(ui, 22, bottom_row_center), 22, progress_width, 3);
+    }
     if (tools_open) {
-        const std::string battery_label = battery_percent ? std::to_string(*battery_percent) + "%" : "--%";
-        center(battery_label, column_left, top_for_middle(ui, 22, top_row_center),
-               device_column_width, 22, 3);
-        draw_battery_icon(column_left + device_column_width / 2, bottom_row_center);
         const bool present = !page_bookmarks().empty();
         canvas.line(bookmark_cell_left, 16, bookmark_cell_left, 87, 12, 2);
         bookmark_ribbon(bookmark_cell_left + 50, 14, 38, present);

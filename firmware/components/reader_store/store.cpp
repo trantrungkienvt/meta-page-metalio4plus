@@ -918,21 +918,66 @@ StoreStatus FileStore::read_asset_head(const std::string& path, std::uint64_t& s
     return result;
 }
 
+std::string book_data_dir(const std::string& book_path) {
+    std::uint64_t hash = 14695981039346656037ULL;
+    for (unsigned char c : book_path) {
+        hash ^= c;
+        hash *= 1099511628211ULL;
+    }
+    char hex[17];
+    std::snprintf(hex, sizeof(hex), "%016llx", static_cast<unsigned long long>(hash));
+    return std::string("MetaPage/books/") + hex;
+}
+
+namespace {
+StoreStatus ensure_directory_tree(const std::string& root, const std::string& relative) {
+    std::string current;
+    std::size_t pos = 0;
+    while (pos < relative.size()) {
+        const auto slash = relative.find('/', pos);
+        const auto part = relative.substr(pos, slash == std::string::npos ? std::string::npos : slash - pos);
+        pos = slash == std::string::npos ? relative.size() : slash + 1;
+        if (part.empty()) continue;
+        const std::string parent = current;
+        current = current.empty() ? part : (current + "/" + part);
+        const auto safe = store_internal::safe_path(root, current);
+        if (safe == StoreStatus::Missing) {
+            if (mkdir((root + "/" + current).c_str(), 0700) != 0 && errno != EEXIST) {
+                return StoreStatus::IoError;
+            }
+            if (!sync_directory(parent.empty() ? root : root + "/" + parent)) {
+                return StoreStatus::IoError;
+            }
+        } else if (safe != StoreStatus::Ok) {
+            return safe;
+        }
+    }
+    return StoreStatus::Ok;
+}
+}
+
 ProgressResult FileStore::load_progress(const std::string& book_path, const std::string& book_id,
                                        const std::string& content_revision) const {
     const auto safe = store_internal::safe_path(root_, book_path);
     if (safe != StoreStatus::Ok) return {safe, {}, false, book_path};
-    const auto path = book_path + ".metapage/progress.json";
-    auto main = read_progress(root_, path, book_id, content_revision);
-    if (main.status != StoreStatus::Missing && main.status != StoreStatus::Invalid) return main;
-    auto backup = read_progress(root_, path + ".bak", book_id, content_revision);
-    if (backup.status == StoreStatus::Ok) {
-        backup.recovered_backup = true;
-        backup.detail = "recovered committed backup: " + path + ".bak";
-        return backup;
-    }
-    if (backup.status != StoreStatus::Missing) return backup;
-    return main;
+    const auto load_from = [&](const std::string& dir) -> ProgressResult {
+        const auto path = dir + "/progress.json";
+        auto main = read_progress(root_, path, book_id, content_revision);
+        if (main.status != StoreStatus::Missing && main.status != StoreStatus::Invalid) return main;
+        auto backup = read_progress(root_, path + ".bak", book_id, content_revision);
+        if (backup.status == StoreStatus::Ok) {
+            backup.recovered_backup = true;
+            backup.detail = "recovered committed backup: " + path + ".bak";
+            return backup;
+        }
+        if (backup.status != StoreStatus::Missing) return backup;
+        return main;
+    };
+    auto primary = load_from(book_data_dir(book_path));
+    if (primary.status != StoreStatus::Missing) return primary;
+    auto legacy = load_from(book_path + ".metapage");
+    if (legacy.status != StoreStatus::Missing) return legacy;
+    return primary;
 }
 
 ProgressResult FileStore::save_progress(const std::string& book_path, const ReadingRecord& record,
@@ -940,11 +985,9 @@ ProgressResult FileStore::save_progress(const std::string& book_path, const Read
     if (!valid_record(record)) return {StoreStatus::Invalid, {}, false, "invalid reading record"};
     const auto safe = store_internal::safe_path(root_, book_path);
     if (safe != StoreStatus::Ok) return {safe, {}, false, book_path};
-    const auto directory = book_path + ".metapage";
-    const auto safe_directory = store_internal::safe_path(root_, directory);
-    if (safe_directory == StoreStatus::Missing) {
-        if (mkdir((root_ + "/" + directory).c_str(), 0700) != 0) return {StoreStatus::IoError, {}, false, directory};
-    } else if (safe_directory != StoreStatus::Ok) return {safe_directory, {}, false, directory};
+    const auto directory = book_data_dir(book_path);
+    const auto dir_status = ensure_directory_tree(root_, directory);
+    if (dir_status != StoreStatus::Ok) return {dir_status, {}, false, directory};
     const auto slash = directory.rfind('/');
     if (!sync_directory(slash == std::string::npos ? root_ : root_ + "/" + directory.substr(0, slash))) {
         return {StoreStatus::IoError, {}, false, "sidecar directory sync failed"};
@@ -992,36 +1035,49 @@ BookmarkList FileStore::load_bookmarks(const std::string& book_path, const std::
     BookmarkList result;
     const auto safe = store_internal::safe_path(root_, book_path);
     if (safe != StoreStatus::Ok) { result.status = safe; result.detail = book_path; return result; }
-    const auto path = book_path + ".metapage/bookmarks.json";
-    std::optional<std::string> main, backup;
-    auto status = read_slot(root_, path, main);
-    if (status != StoreStatus::Ok) { result.status = status; result.detail = path; return result; }
-    const auto main_digest = digest(main);
-    if (main) {
-        result = decode_bookmarks(*main, book_id, content_revision);
-        if (result.status != StoreStatus::Ok) result.detail = path + ": " + result.detail;
-        main.reset();
-    }
-    status = read_slot(root_, path + ".bak", backup);
-    if (status != StoreStatus::Ok) {
-        result = BookmarkList{};
-        result.status = status; result.detail = path + ".bak";
-        return result;
-    }
-    if (main_digest && backup && (result.status == StoreStatus::Ok || result.status == StoreStatus::IdentityMismatch)) {
-        if (decode_bookmarks(*backup, book_id, content_revision).status == StoreStatus::UnsupportedVersion) {
-            result = BookmarkList{};
-            result.status = StoreStatus::UnsupportedVersion;
-            result.detail = path + ".bak: unsupported bookmark schema_version";
+    const auto load_from = [&](const std::string& dir) -> BookmarkList {
+        BookmarkList out;
+        const auto path = dir + "/bookmarks.json";
+        std::optional<std::string> main, backup;
+        auto status = read_slot(root_, path, main);
+        if (status != StoreStatus::Ok) { out.status = status; out.detail = path; return out; }
+        const auto main_digest = digest(main);
+        if (main) {
+            out = decode_bookmarks(*main, book_id, content_revision);
+            if (out.status != StoreStatus::Ok) out.detail = path + ": " + out.detail;
+            main.reset();
         }
-    } else if (!main_digest && backup) {
-        result = decode_bookmarks(*backup, book_id, content_revision);
-        result.recovered_backup = result.status == StoreStatus::Ok;
-        result.detail = result.recovered_backup ? "recovered committed backup: " + path + ".bak"
-                                                : path + ".bak: " + result.detail;
+        status = read_slot(root_, path + ".bak", backup);
+        if (status != StoreStatus::Ok) {
+            out = BookmarkList{};
+            out.status = status; out.detail = path + ".bak";
+            return out;
+        }
+        if (main_digest && backup && (out.status == StoreStatus::Ok || out.status == StoreStatus::IdentityMismatch)) {
+            if (decode_bookmarks(*backup, book_id, content_revision).status == StoreStatus::UnsupportedVersion) {
+                out = BookmarkList{};
+                out.status = StoreStatus::UnsupportedVersion;
+                out.detail = path + ".bak: unsupported bookmark schema_version";
+            }
+        } else if (!main_digest && backup) {
+            out = decode_bookmarks(*backup, book_id, content_revision);
+            out.recovered_backup = out.status == StoreStatus::Ok;
+            out.detail = out.recovered_backup ? "recovered committed backup: " + path + ".bak"
+                                              : path + ".bak: " + out.detail;
+        }
+        out.source = main_digest;
+        out.backup_source = digest(backup);
+        return out;
+    };
+    result = load_from(book_data_dir(book_path));
+    if (result.status == StoreStatus::Missing && !result.source && !result.backup_source) {
+        auto legacy = load_from(book_path + ".metapage");
+        if (legacy.status == StoreStatus::Ok) {
+            legacy.source.reset();
+            legacy.backup_source.reset();
+            return legacy;
+        }
     }
-    result.source = main_digest;
-    result.backup_source = digest(backup);
     return result;
 }
 
@@ -1037,7 +1093,7 @@ StoreStatus FileStore::save_bookmarks(const std::string& book_path, const std::s
     if (bytes.empty() || bytes.size() > kBookmarkFileLimit) return StoreStatus::Invalid;
     const auto safe = store_internal::safe_path(root_, book_path);
     if (safe != StoreStatus::Ok) return safe;
-    const auto directory = book_path + ".metapage";
+    const auto directory = book_data_dir(book_path);
     const auto path = directory + "/bookmarks.json";
     const auto foreign = [&](const std::optional<std::string>& slot) {
         return slot && decode_bookmarks(*slot, book_id, content_revision).status == StoreStatus::IdentityMismatch;
@@ -1099,7 +1155,7 @@ StoreStatus FileStore::book_snapshot(const std::string& path, BookSnapshot& snap
     auto status = asset_digest(root_, path, snapshot.size, snapshot.crc32);
     if (status != StoreStatus::Ok) return status;
     snapshot.path = path;
-    const auto progress = path + ".metapage/progress.json";
+    const auto progress = book_data_dir(path) + "/progress.json";
     for (const auto& slot : {std::make_pair(progress, &snapshot.progress),
                              std::make_pair(progress + ".bak", &snapshot.backup)}) {
         std::string bytes;
@@ -1140,7 +1196,7 @@ StoreStatus FileStore::manage_book(const BookSnapshot& snapshot, bool delete_ori
     if (!printed) return StoreStatus::IoError;
     const std::string bytes(printed);
     cJSON_free(printed);
-    const auto path = snapshot.path + ".metapage/progress.json";
+    const auto path = book_data_dir(snapshot.path) + "/progress.json";
     std::string error;
     auto committed = store_internal::commit_file(root_, path + ".bak", snapshot.backup, bytes, progress_limit, error, true);
     if (committed != StoreStatus::Ok) return committed;

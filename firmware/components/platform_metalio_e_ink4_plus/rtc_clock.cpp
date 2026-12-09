@@ -55,18 +55,29 @@ bool read_rtc_utc(std::int64_t& unix_sec) {
 }
 
 void restore() {
-    if (::time(nullptr) >= clock_time::floor) return;
-    std::int64_t unix_sec = 0;
-    if (!read_rtc_utc(unix_sec)) {
-        ESP_LOGW(tag, "PCF8563 RTC unavailable or unset; waiting for network time");
-        return;
+    std::int64_t unix_sec = ::time(nullptr);
+    if (unix_sec < clock_time::floor) {
+        std::int64_t rtc_sec = 0;
+        if (read_rtc_utc(rtc_sec)) {
+            timeval time{static_cast<time_t>(rtc_sec), 0};
+            if (settimeofday(&time, nullptr) == 0) {
+                unix_sec = rtc_sec;
+                ESP_LOGI(tag, "System clock restored from PCF8563 (%lld)", static_cast<long long>(unix_sec));
+            }
+        }
     }
-    timeval time{static_cast<time_t>(unix_sec), 0};
-    if (settimeofday(&time, nullptr) != 0) {
-        ESP_LOGW(tag, "Cannot restore system clock from PCF8563");
-        return;
+#ifdef PICO_PAGE_BUILD_EPOCH
+    constexpr std::int64_t kBuildEpoch = PICO_PAGE_BUILD_EPOCH;
+    if (clock_time::valid(kBuildEpoch) && unix_sec < kBuildEpoch) {
+        timeval build_time{static_cast<time_t>(kBuildEpoch), 0};
+        if (settimeofday(&build_time, nullptr) == 0) {
+            pending.store(true);
+            persist();
+            ESP_LOGI(tag, "System clock & PCF8563 initialized from PC build time (%lld)",
+                     static_cast<long long>(kBuildEpoch));
+        }
     }
-    ESP_LOGI(tag, "System clock restored from PCF8563 (%lld)", static_cast<long long>(unix_sec));
+#endif
 }
 
 void begin_sntp(bool defer_update) {

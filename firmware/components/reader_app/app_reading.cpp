@@ -152,7 +152,6 @@ void ReaderApp::Impl::draw_reading_header_bar() {
         }
         text(body, title, title_left, top_for_middle(body, header_font_px, header_mid_y), header_font_px, title_right - title_left, 2);
     }
-    canvas.line(left_pad, 39, 683 - right_pad, 39, 12, 1);
 }
 
 void ReaderApp::Impl::footer() {
@@ -913,7 +912,20 @@ bool ReaderApp::Impl::try_open_footnote_popup(std::size_t target_chapter, const 
             std::uint32_t ignored = 0;
             return part.fragment_offset(fragment, ignored);
         };
-        if (find_content(store, document, target_chapter, loaded, detail, ChapterLoad::Reading, holds) &&
+        EpubDocument local_doc;
+        EpubDocument* reader = &document;
+        if (async_content) {
+            if (chapter_session && chapter_session.use_count() == 1) {
+                reader = &chapter_session->document;
+            } else if (!book_path.empty() &&
+                       local_doc.open_verified(root + "/" + book_path, document.metadata(), detail, {},
+                                               document.book_index())) {
+                reader = &local_doc;
+            } else {
+                reader = nullptr;
+            }
+        }
+        if (reader && find_content(store, *reader, target_chapter, loaded, detail, ChapterLoad::Reading, holds) &&
             loaded.fragment_offset(fragment, pos)) {
             source = &loaded;
         }

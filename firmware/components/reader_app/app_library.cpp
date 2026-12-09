@@ -327,8 +327,10 @@ void ReaderApp::Impl::draw_library(bool decode, bool keep_cover_attempts) {
     auto& font = library_text_font();
     hits.clear();
     canvas.clear();
-    if (folder.empty()) header(tr("书库"), 0, "", card_available ? 212 : 388);
-    else {
+    if (folder.empty()) {
+        header(tr("书库"), 0, "", card_available ? 152 : 388);
+        draw_library_battery();
+    } else {
         const auto slash = folder.find_last_of('/');
         const auto parent = slash == std::string::npos ? "" : folder.substr(0, slash);
         const bool parent_is_library = folder_root || parent.empty() || parent == library_home_root;
@@ -551,6 +553,47 @@ void ReaderApp::Impl::draw_library(bool decode, bool keep_cover_attempts) {
             draw_library(true);
             overlay();
         };
+}
+
+void ReaderApp::Impl::draw_library_battery() {
+    constexpr int area_x = 152, area_y = 4, area_w = 68, area_h = 96;
+    canvas.fill_rect(area_x, area_y, area_w, area_h, 15);
+    const int cx = area_x + area_w / 2;
+    const auto clk = reading_footer::clock(std::time(nullptr), 7 * 60);
+    if (battery_percent || battery_charging) {
+        if (battery_percent) {
+            const std::string pct = std::to_string(*battery_percent) + "%";
+            constexpr int font_px = 17;
+            const int tw = text_width(pct, font_px);
+            text(pct, cx - tw / 2, top_for_middle(ui, font_px, 22), font_px, area_w, 1);
+        }
+        // Clean horizontal battery icon vertically centered
+        constexpr int w = 36, h = 16, term_w = 3, term_h = 8;
+        const int bx = cx - (w + term_w) / 2;
+        const int by = 42;
+        outline(bx, by, w, h, 2, 1);
+        canvas.fill_rect(bx + w, by + (h - term_h) / 2, term_w, term_h, 1);
+        if (battery_charging) {
+            static constexpr std::uint8_t bolt[] = {0x0C, 0x18, 0x30, 0x7E, 0x7E, 0x0C, 0x18, 0x30};
+            for (int row = 0; row < 8; ++row)
+                for (int col = 0; col < 8; ++col)
+                    if (bolt[row] & (1U << (7 - col)))
+                        canvas.pixel(bx + (w - 8) / 2 + col, by + (h - 8) / 2 + row, 1);
+        } else if (battery_percent) {
+            const int inner_w = w - 8;
+            const int fill_w = std::clamp((*battery_percent * inner_w + 50) / 100, 0, inner_w);
+            if (fill_w > 0) canvas.fill_rect(bx + 4, by + 4, fill_w, h - 8, 1);
+        }
+        if (!clk.empty()) {
+            constexpr int clk_px = 17;
+            const int cw = text_width(clk, clk_px);
+            text(clk, cx - cw / 2, top_for_middle(ui, clk_px, 78), clk_px, area_w, 2);
+        }
+    } else if (!clk.empty()) {
+        constexpr int clk_px = 20;
+        const int cw = text_width(clk, clk_px);
+        text(clk, cx - cw / 2, top_for_middle(ui, clk_px, 50), clk_px, area_w, 2);
+    }
 }
 
 void ReaderApp::Impl::schedule_library_details() {

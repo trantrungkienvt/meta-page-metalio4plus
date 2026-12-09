@@ -143,6 +143,7 @@ struct Host {
                 SDL_RenderPresent(renderer);
             }
         });
+        app.set_battery(100, false, false);
         if (!app.initialize())
             return false;
         return flush();
@@ -158,22 +159,16 @@ struct Host {
         double lift = 0.0;
         double r_mul = 0.98, g_mul = 0.99, b_mul = 0.96;
         if (fl_enabled && fl_brightness > 0) {
-            const double b = fl_brightness / 100.0;
+            const double eff_b = (fl_brightness <= 50)
+                ? (fl_brightness * 0.20 / 50.0)
+                : (0.20 + (fl_brightness - 50) * 0.80 / 50.0);
             const double w = fl_warmth / 100.0;
-            base = 0.76 + 0.24 * b;
-            lift = 16.0 * b;
-            // Smoothly interpolate cool (0%) -> neutral (50%) -> warm amber (100%)
-            if (w <= 0.5) {
-                const double t = w * 2.0;
-                r_mul = 0.91 + 0.09 * t;
-                g_mul = 0.97;
-                b_mul = 1.00 - 0.09 * t;
-            } else {
-                const double t = (w - 0.5) * 2.0;
-                r_mul = 1.00;
-                g_mul = 0.97 - 0.11 * t;
-                b_mul = 0.91 - 0.25 * t;
-            }
+            base = 0.76 + 0.24 * eff_b;
+            lift = 16.0 * eff_b;
+            // Constant-luminance cool (0%) -> neutral (50%) -> warm amber (100%)
+            r_mul = 0.91 + 0.09 * w;
+            g_mul = 0.97 - 0.10 * w;
+            b_mul = 1.00 - 0.34 * w;
         }
         const auto clamp_u8 = [](double v) -> std::uint32_t {
             if (v < 0.0) return 0u;

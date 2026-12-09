@@ -81,6 +81,9 @@ idf_component_register(
         bootloader_support
 )
 
+string(TIMESTAMP PICO_PAGE_BUILD_EPOCH "%s" UTC)
+target_compile_definitions(${COMPONENT_LIB} PRIVATE PICO_PAGE_BUILD_EPOCH=${PICO_PAGE_BUILD_EPOCH}LL)
+
 target_compile_features(${COMPONENT_LIB} PUBLIC cxx_std_17)
 target_compile_options(${COMPONENT_LIB} PRIVATE -O2)
 
