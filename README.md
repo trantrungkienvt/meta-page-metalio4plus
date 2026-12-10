@@ -8,10 +8,10 @@ Open-source e-reader firmware for the **Metalio E-Ink4-Plus** (`ESP32-S31NRV16`,
 
 <p align="center">
   <a href="docs/screenshots/readme-device-gallery.png">
-    <img src="docs/screenshots/readme-device-gallery.png" width="880" alt="Four Metalio E-Ink4-Plus devices showing Library, Vietnamese Reading View, Layout Tools, and File Explorer">
+    <img src="docs/screenshots/readme-device-gallery.png" width="880" alt="Four Metalio E-Ink4-Plus devices showing Library, Vietnamese Reading View, Layout Tools, and Controls & Touch & Vibrate">
   </a>
 </p>
-<p align="center">Library · Reading View · Layout &amp; Tools · File Explorer</p>
+<p align="center">Library · Reading View · Layout &amp; Tools · Controls &amp; Touch &amp; Vibrate</p>
 
 > [!NOTE]
 > **Meta Page** is built specifically for **Metalio E-Ink4-Plus** (latest: **`1.6.0`**). The [Web Flasher](https://trantrungkienvt.github.io/meta-page-metalio4plus/) supports flashing the latest release or any older version (`1.0.0` – `1.6.0`). See [Releases](https://github.com/trantrungkienvt/meta-page-metalio4plus/releases) for changelogs.
