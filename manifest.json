@@ -11,6 +11,6 @@
                         "progress":  2,
                         "config":  1
                     },
-    "notes":  "• Overnight sleep power optimization: cuts P05 + P14 rails, parks SDIO pins, hibernates FT6336U touch \u0026 adds staged hardware power-off.\n• Configurable Auto Sleep (0–60 min, step 5) \u0026 Auto Power Off (0–360 min, step 30) in Power \u0026 Sleep.\n• Added Vibrate ON/OFF haptic feedback in Controls \u0026 Touch \u0026 Vibrate.\n• Book Cover sleep screen now shows your latest book cover when sleeping from Library.\n• Instant estimated page count (~X / Y) on Pages / Pages \u0026 % footer \u0026 updated Help/titles.",
-    "notes_vi":  "• Tối ưu pin khi sleep qua đêm: ngắt nguồn P05 + P14, chốt SDIO, Hibernate cảm ứng FT6336U và tự tắt nguồn phần cứng.\n• Thêm tùy chọn Auto Sleep (0–60p, bước 5p) \u0026 Auto Power Off (0–360p, bước 30p) trong Power \u0026 Sleep.\n• Thêm rung phản hồi Vibrate ON/OFF trong Controls \u0026 Touch \u0026 Vibrate.\n• Chế độ Book Cover hiện bìa cuốn sách gần nhất kể cả khi ngủ từ Library.\n• Hiển thị tức thì số trang ước lượng (~X / Y) ở footer Pages \u0026 cập nhật tiêu đề/Help."
+    "notes":  "• Overnight sleep battery optimization.\n• Configurable Auto Sleep (0–60 min) \u0026 Auto Power Off (0–360 min).\n• Added Vibrate toggle in Controls \u0026 Touch \u0026 Vibrate.\n• Show latest book cover when sleeping from Library.\n• Instant page count display on Pages footer.",
+    "notes_vi":  "• Tối ưu pin khi sleep qua đêm.\n• Thêm tùy chỉnh Auto Sleep (0–60p) \u0026 Auto Power Off (0–360p).\n• Thêm bật/tắt rung phản hồi (Vibrate).\n• Hiện bìa sách gần nhất khi ngủ từ Library.\n• Hiển thị ngay số trang ở footer Pages."
 }
