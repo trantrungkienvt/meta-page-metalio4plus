@@ -87,9 +87,9 @@ bool apply(toml_datum_t table, bool book, ReaderSettings& settings, ConfigDiagno
         !allowed_fields(toml_get(table, "onboarding"), {"done", "in_progress"}, "onboarding", diagnostic) ||
         !allowed_fields(toml_get(table, "statistics"), {"enabled", "minimum_seconds", "maximum_seconds", "language"}, "statistics", diagnostic) ||
         !allowed_fields(toml_get(table, "network"), {"wifi_enabled"}, "network", diagnostic) ||
-        !allowed_fields(toml_get(table, "power"), {"auto_sleep_minutes", "sleep_screen", "sleep_image", "sleep_overlay"}, "power", diagnostic) ||
+        !allowed_fields(toml_get(table, "power"), {"auto_sleep_minutes", "auto_power_off_minutes", "sleep_screen", "sleep_image", "sleep_overlay"}, "power", diagnostic) ||
      !allowed_fields(toml_get(table, "frontlight"), {"enabled", "brightness", "warmth"}, "frontlight", diagnostic) ||
-     !allowed_fields(toml_get(table, "controls"), {"key_vol_up", "key_ai", "key_vol_down", "touch_orange", "touch_left", "touch_right", "touch_zones"}, "controls", diagnostic) ||
+     !allowed_fields(toml_get(table, "controls"), {"key_vol_up", "key_ai", "key_vol_down", "touch_orange", "touch_left", "touch_right", "touch_zones", "vibrate"}, "controls", diagnostic) ||
      !allowed_fields(toml_get(table, "status_bar"), {"header_mode", "header_clock", "footer_position", "footer_battery", "progress_bar", "progress_bar_thickness"}, "status_bar", diagnostic)) return false;
 
     auto value = toml_seek(table, "system.language");
@@ -279,7 +279,14 @@ bool apply(toml_datum_t table, bool book, ReaderSettings& settings, ConfigDiagno
         diagnostic.field = "power.auto_sleep_minutes";
         diagnostic.detail = "expected integer in range 0..240";
         if (value.type != TOML_INT64 || value.u.int64 < 0 || value.u.int64 > 240) return false;
-        settings.auto_sleep_minutes = static_cast<int>(value.u.int64);
+        settings.auto_sleep_minutes = std::clamp(static_cast<int>(value.u.int64), 0, 60);
+    }
+    value = toml_seek(table, "power.auto_power_off_minutes");
+    if (value.type != TOML_UNKNOWN) {
+        diagnostic.field = "power.auto_power_off_minutes";
+        diagnostic.detail = "expected integer in range 0..360";
+        if (value.type != TOML_INT64 || value.u.int64 < 0 || value.u.int64 > 360) return false;
+        settings.auto_power_off_minutes = static_cast<int>(value.u.int64);
     }
     value = toml_seek(table, "frontlight.enabled");
     if (value.type != TOML_UNKNOWN) {
@@ -360,6 +367,13 @@ bool apply(toml_datum_t table, bool book, ReaderSettings& settings, ConfigDiagno
         }
         if (idx != 9 || raw.find(',', pos) != std::string::npos) return false;
         settings.touch_zones = std::move(parsed);
+    }
+    value = toml_seek(table, "controls.vibrate");
+    if (value.type != TOML_UNKNOWN) {
+        diagnostic.field = "controls.vibrate";
+        diagnostic.detail = "expected boolean";
+        if (value.type != TOML_BOOLEAN) return false;
+        settings.vibrate_enabled = value.u.boolean;
     }
     value = toml_seek(table, "status_bar.header_mode");
     if (value.type != TOML_UNKNOWN) {
@@ -540,6 +554,7 @@ SettingValues setting_values(const ReaderSettings& values, bool global = false) 
         fields.emplace_back("library.sort", quoted(values.library_sort));
         fields.emplace_back("library.folders", quoted(values.library_folders));
         fields.emplace_back("power.auto_sleep_minutes", std::to_string(values.auto_sleep_minutes));
+    fields.emplace_back("power.auto_power_off_minutes", std::to_string(values.auto_power_off_minutes));
         fields.emplace_back("power.sleep_screen", quoted(values.sleep_screen));
         fields.emplace_back("power.sleep_image", quoted(values.sleep_image));
         fields.emplace_back("power.sleep_overlay", values.sleep_overlay ? "true" : "false");
@@ -559,6 +574,7 @@ SettingValues setting_values(const ReaderSettings& values, bool global = false) 
             zones += values.touch_zones[i];
         }
         fields.emplace_back("controls.touch_zones", quoted(zones));
+    fields.emplace_back("controls.vibrate", values.vibrate_enabled ? "true" : "false");
         fields.emplace_back("status_bar.header_mode", quoted(values.header_mode));
         fields.emplace_back("status_bar.header_clock", quoted(values.header_clock));
         fields.emplace_back("status_bar.footer_position", quoted(values.footer_position));
@@ -755,7 +771,7 @@ StoreStatus save_settings(const std::string& root, const SettingsSnapshot& snaps
                        values.wifi_enabled != effective.wifi_enabled ||
                        values.onboarding_done != effective.onboarding_done ||
                        values.onboarding_in_progress != effective.onboarding_in_progress ||
-                       values.auto_sleep_minutes != effective.auto_sleep_minutes || values.sleep_screen != effective.sleep_screen || values.sleep_image != effective.sleep_image ||
+                       values.auto_sleep_minutes != effective.auto_sleep_minutes || values.auto_power_off_minutes != effective.auto_power_off_minutes || values.sleep_screen != effective.sleep_screen || values.sleep_image != effective.sleep_image ||
                        values.sleep_overlay != effective.sleep_overlay))) {
         error = "library.roots is read-only; library.view, library.sort, library.folders, power, network, statistics and dictionary fields are global only";
         return StoreStatus::Invalid;

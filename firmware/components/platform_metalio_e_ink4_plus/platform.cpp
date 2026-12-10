@@ -32,11 +32,14 @@ extern "C" {
 #include "driver/ledc.h"
 #include "driver/sdmmc_host.h"
 #include "driver/uart.h"
+#include "driver/usb_serial_jtag.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_memory_utils.h"
 #include "esp_pm.h"
 #include "esp_private/esp_cache_private.h"
+#include "esp_private/esp_gpio_reserve.h"
+#include "esp_rom_gpio.h"
 #include "esp_sleep.h"
 #include "esp_timer.h"
 #include "esp_vfs_fat.h"
@@ -47,6 +50,8 @@ extern "C" {
 #include "freertos/task.h"
 #include "nvs.h"
 #include "sdmmc_cmd.h"
+#include "soc/cnnt_io_mux_struct.h"
+#include "soc/gpio_sig_map.h"
 
 namespace {
 constexpr char tag[] = "metalio_platform";
@@ -54,6 +59,8 @@ constexpr i2c_port_t kI2cPort = I2C_NUM_1;
 constexpr int kI2cTimeoutMs = 50;
 constexpr std::uint8_t kFtRegTdStatus = 0x02;
 constexpr std::uint8_t kFtRegIntMode = 0xA4;
+constexpr std::uint8_t kFtRegPmode = 0xA5;
+constexpr std::uint8_t kFtPmodeHibernate = 0x03;
 constexpr std::uint8_t kFtRegChipId = 0xA3;
 constexpr int kFtEventDown = 0;
 constexpr int kFtEventUp = 1;
@@ -62,6 +69,45 @@ constexpr std::size_t kSdDmaBytes = 16384;
 constexpr std::size_t kSdDmaFallbackBytes = 4096;
 constexpr std::int64_t kDebounceUs = 30'000;
 constexpr std::int64_t kPowerLongPressUs = 1'500'000;
+std::atomic<int> auto_power_off_minutes_cfg{30};
+std::atomic<bool> haptic_enabled{false};
+std::atomic<bool> haptic_stopped{false};
+SemaphoreHandle_t haptic_mutex = nullptr;
+TaskHandle_t haptic_task = nullptr;
+portMUX_TYPE haptic_lock = portMUX_INITIALIZER_UNLOCKED;
+std::int64_t last_haptic_us = 0;
+
+void haptic_worker(void*) {
+    for (;;) {
+        ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+        if (!haptic_mutex) continue;
+        xSemaphoreTake(haptic_mutex, portMAX_DELAY);
+        if (!haptic_enabled.load(std::memory_order_relaxed) || haptic_stopped.load(std::memory_order_relaxed)) {
+            xSemaphoreGive(haptic_mutex);
+            continue;
+        }
+        if (epd_board_adapter_motor_set(true) == ESP_OK) {
+            vTaskDelay(pdMS_TO_TICKS(25));
+        }
+        if (epd_board_adapter_motor_set(false) != ESP_OK) {
+            (void)epd_board_adapter_motor_set(false);
+        }
+        xSemaphoreGive(haptic_mutex);
+    }
+}
+
+void haptic_stop() {
+    haptic_stopped.store(true, std::memory_order_release);
+    if (haptic_mutex) {
+        xSemaphoreTake(haptic_mutex, portMAX_DELAY);
+        (void)epd_board_adapter_motor_set(false);
+        xSemaphoreGive(haptic_mutex);
+    }
+}
+
+void haptic_resume() {
+    haptic_stopped.store(false, std::memory_order_release);
+}
 constexpr ledc_mode_t kFlLedcMode = LEDC_LOW_SPEED_MODE;
 constexpr ledc_timer_t kFlLedcTimer = LEDC_TIMER_0;
 constexpr ledc_channel_t kFlChCool = LEDC_CHANNEL_0;
@@ -79,6 +125,40 @@ extern "C" void SdmmcStorage_ReleaseHold(void) {
     for (const gpio_num_t pin : kSdPins) {
         gpio_hold_dis(pin);
     }
+    CNNT_PAD_CTRL.sdio_clk.sdio_clk_fun_wpd = 0;     CNNT_PAD_CTRL.sdio_clk.sdio_clk_fun_wpu = 1;
+    CNNT_PAD_CTRL.sdio_cmd.sdio_cmd_fun_wpd = 0;     CNNT_PAD_CTRL.sdio_cmd.sdio_cmd_fun_wpu = 1;
+    CNNT_PAD_CTRL.sdio_data0.sdio_data0_fun_wpd = 0; CNNT_PAD_CTRL.sdio_data0.sdio_data0_fun_wpu = 1;
+    CNNT_PAD_CTRL.sdio_data1.sdio_data1_fun_wpd = 0; CNNT_PAD_CTRL.sdio_data1.sdio_data1_fun_wpu = 1;
+    CNNT_PAD_CTRL.sdio_data2.sdio_data2_fun_wpd = 0; CNNT_PAD_CTRL.sdio_data2.sdio_data2_fun_wpu = 1;
+    CNNT_PAD_CTRL.sdio_data3.sdio_data3_fun_wpd = 0; CNNT_PAD_CTRL.sdio_data3.sdio_data3_fun_wpu = 1;
+}
+
+namespace {
+void sd_park_pins_for_sleep() {
+    // Release dedicated SDIO mux, switch pad pull-ups to pull-downs, drive low and latch
+    // before cutting P14 (VOUT) so the TF card cannot back-power through signal lines.
+    CNNT_PAD_CTRL.sdio_clk.sdio_clk_fun_wpu = 0;     CNNT_PAD_CTRL.sdio_clk.sdio_clk_fun_wpd = 1;
+    CNNT_PAD_CTRL.sdio_cmd.sdio_cmd_fun_wpu = 0;     CNNT_PAD_CTRL.sdio_cmd.sdio_cmd_fun_wpd = 1;
+    CNNT_PAD_CTRL.sdio_data0.sdio_data0_fun_wpu = 0; CNNT_PAD_CTRL.sdio_data0.sdio_data0_fun_wpd = 1;
+    CNNT_PAD_CTRL.sdio_data1.sdio_data1_fun_wpu = 0; CNNT_PAD_CTRL.sdio_data1.sdio_data1_fun_wpd = 1;
+    CNNT_PAD_CTRL.sdio_data2.sdio_data2_fun_wpu = 0; CNNT_PAD_CTRL.sdio_data2.sdio_data2_fun_wpd = 1;
+    CNNT_PAD_CTRL.sdio_data3.sdio_data3_fun_wpu = 0; CNNT_PAD_CTRL.sdio_data3.sdio_data3_fun_wpd = 1;
+    CNNT_PAD_CTRL.ctrl.sdio_pad_pin_ctrl_ded_sel = 0;
+    for (const gpio_num_t pin : kSdPins) {
+        gpio_hold_dis(pin);
+        esp_gpio_revoke(1ULL << static_cast<unsigned>(pin));
+        esp_rom_gpio_connect_out_signal(pin, SIG_GPIO_OUT_IDX, false, false);
+        gpio_config_t cfg{};
+        cfg.pin_bit_mask = 1ULL << static_cast<unsigned>(pin);
+        cfg.mode = GPIO_MODE_INPUT_OUTPUT;
+        cfg.pull_up_en = GPIO_PULLUP_DISABLE;
+        cfg.pull_down_en = GPIO_PULLDOWN_DISABLE;
+        cfg.intr_type = GPIO_INTR_DISABLE;
+        gpio_config(&cfg);
+        gpio_set_level(pin, 0);
+        gpio_hold_en(pin);
+    }
+}
 }
 
 namespace pico_page::platform {
@@ -931,6 +1011,10 @@ bool initialize(std::string& error) {
 
     input_events = xQueueCreate(16, sizeof(Event));
     input_lock = xSemaphoreCreateMutex();
+    if (!haptic_mutex) haptic_mutex = xSemaphoreCreateMutex();
+    if (!haptic_task && haptic_mutex) {
+        xTaskCreate(haptic_worker, "haptic_worker", 2048, nullptr, 2, &haptic_task);
+    }
     if (!input_events || !input_lock ||
         xTaskCreate(sample_inputs, "metalio_input", 4096, nullptr, 5, &sampler) != pdPASS) {
         return failure(error, "Input sampler task", ESP_ERR_NO_MEM);
@@ -1027,6 +1111,7 @@ bool power_off(std::string& error) {
 
     xSemaphoreTake(input_lock, portMAX_DELAY);
     sampler_paused.store(true, std::memory_order_release);
+    haptic_stop();
     force_frontlight_off();
     epd_board_adapter_tps_enter_sleep();
     epd_board_adapter_bus_hold_low();
@@ -1036,6 +1121,7 @@ bool power_off(std::string& error) {
     // If hardware power-off did not cut power (e.g., USB connected), restore rails.
     epd_board_adapter_sleep_restore_rails();
     epd_board_adapter_bus_restore();
+    haptic_resume();
     sampler_paused.store(false, std::memory_order_release);
     xSemaphoreGive(input_lock);
     return true;
@@ -1244,6 +1330,44 @@ bool input_waiting_before(std::int64_t time_us) {
     return input_events && xQueuePeek(input_events, &next, 0) == pdTRUE && next.time_us < time_us;
 }
 
+bool usb_vbus_present() {
+    if (usb_serial_jtag_is_connected()) return true;
+    std::uint8_t chg_status = 0;
+    if (cx25601n_read(0x1E, chg_status)) {
+        // VBUS_STAT [7:5] != 0 or CHRG_STAT [4:3] != 0 or PG_STAT [2] != 0
+        if ((chg_status & 0xFC) != 0) return true;
+    }
+    return false;
+}
+
+void set_auto_power_off_minutes(int minutes) {
+    auto_power_off_minutes_cfg.store(std::clamp(minutes, 0, 360), std::memory_order_relaxed);
+}
+
+void set_haptic_enabled(bool enabled) {
+    haptic_enabled.store(enabled, std::memory_order_relaxed);
+    if (!enabled && haptic_mutex) {
+        xSemaphoreTake(haptic_mutex, portMAX_DELAY);
+        (void)epd_board_adapter_motor_set(false);
+        xSemaphoreGive(haptic_mutex);
+    }
+}
+
+void haptic_click() {
+    if (!haptic_enabled.load(std::memory_order_relaxed) || haptic_stopped.load(std::memory_order_relaxed) || !haptic_task) {
+        return;
+    }
+    const std::int64_t now = esp_timer_get_time();
+    bool accepted = false;
+    portENTER_CRITICAL(&haptic_lock);
+    if (now - last_haptic_us >= 100'000) {
+        last_haptic_us = now;
+        accepted = true;
+    }
+    portEXIT_CRITICAL(&haptic_lock);
+    if (accepted) xTaskNotifyGive(haptic_task);
+}
+
 bool sleep(std::string& error, bool& entered_sleep) {
     entered_sleep = false;
     error.clear();
@@ -1256,18 +1380,25 @@ bool sleep(std::string& error, bool& entered_sleep) {
 
     xSemaphoreTake(input_lock, portMAX_DELAY);
     sampler_paused.store(true, std::memory_order_release);
+    haptic_stop();
     suppress_touch = true;
     xQueueReset(input_events);
     touch_moves.clear();
     sleep_frontlight_hold();
 
-    // ESP32-S31 loses SDMMC controller state across light sleep; cleanly unmount before
-    // sleeping and remount on wake (matching Metalio power_hw_sd_park/restore).
+    // Put capacitive touch controller (FT6336U) into Hibernate (<50 uA) during sleep.
+    if (touch_present.load(std::memory_order_relaxed)) {
+        ft6336_write(kFtRegPmode, kFtPmodeHibernate);
+    }
+
+    // ESP32-S31 loses SDMMC controller state across light sleep; cleanly unmount and
+    // park SDIO pins low before cutting P14 (VOUT) so the card cannot back-power.
     const bool sd_was_mounted = mounted;
     if (sd_was_mounted) {
         std::string sd_err;
         unmount_sd_card(sd_err);
     }
+    sd_park_pins_for_sleep();
 
     esp_err_t res = epd_board_adapter_tps_enter_sleep();
     if (res == ESP_OK) {
@@ -1293,18 +1424,54 @@ bool sleep(std::string& error, bool& entered_sleep) {
 
     bool slept = false;
     if (wake_armed) {
-        S31SleepBeginCycle();
-        S31SleepCheckpoint(S31SleepPhase::WakeArmed, 0);
-        res = S31SleepLightSleep(0);
-        if (res == ESP_OK) {
+        // Two-stage sleep (KiikoRead-style):
+        // Stage 1: Light Sleep for instant wake with RAM/book/font retained.
+        // Stage 2 (if auto_power_off_minutes > 0 and unplugged): Hardware power-off via TCA9555 P13 (~0 mA).
+        const int off_minutes = auto_power_off_minutes_cfg.load(std::memory_order_relaxed);
+        const std::int64_t staged_off_us = off_minutes > 0 ? static_cast<std::int64_t>(off_minutes) * 60LL * 1'000'000LL : 0;
+        std::int64_t power_off_at = staged_off_us > 0 ? (esp_timer_get_time() + staged_off_us) : 0;
+        for (;;) {
+            if (staged_off_us > 0) {
+                const std::int64_t now = esp_timer_get_time();
+                const std::int64_t remaining = std::max<std::int64_t>(1'000'000, power_off_at - now);
+                esp_sleep_enable_timer_wakeup(static_cast<std::uint64_t>(remaining));
+            } else {
+                esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_TIMER);
+            }
+            S31SleepBeginCycle();
+            S31SleepCheckpoint(S31SleepPhase::WakeArmed, 0);
+            res = S31SleepLightSleep(0);
+            if (res != ESP_OK) break;
             entered_sleep = true;
             slept = true;
+
+            const std::uint32_t causes = esp_sleep_get_wakeup_causes();
+            const bool timer_wake = (causes & (1u << ESP_SLEEP_WAKEUP_TIMER)) != 0;
+            const bool key_wake = (causes & (1u << ESP_SLEEP_WAKEUP_EXT1)) != 0;
+            if (key_wake || !timer_wake || staged_off_us <= 0) {
+                break;
+            }
+            // Timer fired after configured auto power-off delay: power off if not connected to USB/charger.
+            if (usb_vbus_present()) {
+                ESP_LOGI(tag, "Staged power-off deferred (USB/charger connected)");
+                power_off_at = esp_timer_get_time() + staged_off_us;
+                continue;
+            }
+            ESP_LOGI(tag, "Auto power-off timeout (%d min) reached; syncing RTC and cutting system power (P13)", off_minutes);
+            rtc_clock::persist();
+            esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_ALL);
+            epd_board_adapter_pwr_key_pulse_train();
+            vTaskDelay(pdMS_TO_TICKS(1000));
+            // Only reached if power cut did not take effect (e.g. cable attached right at cutoff).
+            ESP_LOGW(tag, "Staged power-off did not cut power; restoring wake state");
+            break;
         }
-        esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_EXT1);
+        esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_ALL);
     }
 
     epd_board_adapter_ioexp_restore_keys();
     epd_board_adapter_sleep_restore_rails();
+    SdmmcStorage_ReleaseHold();
     epd_board_adapter_bus_restore();
     if (sd_was_mounted) {
         std::string sd_err;
@@ -1324,6 +1491,7 @@ bool sleep(std::string& error, bool& entered_sleep) {
         suppress_power.store(true, std::memory_order_relaxed);
         power_ignore_until.store(esp_timer_get_time() + 300'000, std::memory_order_relaxed);
     }
+    haptic_resume();
     sampler_paused.store(false, std::memory_order_release);
     xSemaphoreGive(input_lock);
 

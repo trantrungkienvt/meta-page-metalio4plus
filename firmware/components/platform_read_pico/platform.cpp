@@ -870,6 +870,10 @@ bool input_waiting_before(std::int64_t time_us) {
     return touch_events && xQueuePeek(touch_events, &next, 0) == pdTRUE && next.time_us < time_us;
 }
 
+void set_auto_power_off_minutes(int) {}
+void set_haptic_enabled(bool) {}
+void haptic_click() {}
+
 bool sleep(std::string& error, bool& entered_sleep) {
     entered_sleep = false;
     error.clear();

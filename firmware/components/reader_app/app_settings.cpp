@@ -397,10 +397,14 @@ void ReaderApp::Impl::draw_settings() {
         y += row_pitch;
     };
     const auto wifi = wifi_summary();
-    row(Import, tr("网络与传输"), (wifi.rfind("Wi-Fi", 0) == 0 || wifi.rfind(tr("设备热点"), 0) == 0 ? wifi : "Wi-Fi " + wifi) + " · " +
+    row(Import,
+        settings.language == i18n::Language::English
+            ? "Wi-Fi & Transfer & File Explorer"
+            : (std::string(tr("网络与传输")) + " · File Explorer"),
+        (wifi.rfind("Wi-Fi", 0) == 0 || wifi.rfind(tr("设备热点"), 0) == 0 ? wifi : "Wi-Fi " + wifi) + " · " +
         (std::time(nullptr) >= provision::clock_floor ? tr("时间已校准") : tr("时间未校准")));
     row(SyncSettings, tr("KOReader 同步"), configured ? server_name(account) + " · " + account.username : tr("未配置"));
-    row(ControlsSettings, "Controls & Touch", "AI/Vol · Bottom keys · 3x3 touch");
+    row(ControlsSettings, "Controls & Touch & Vibrate", "AI/Vol · Bottom keys · 3x3 touch · Vibrate");
     const std::string sb_summary = values.fullscreen_reading
         ? "Off (Fullscreen reading)"
         : std::string(values.header_mode == "book" ? "Book" : values.header_mode == "chapter" ? "Chapter" : "No header") +
@@ -474,6 +478,7 @@ bool ReaderApp::Impl::save_controls_settings(const ReaderSettings& values) {
         settings.touch_left = values.touch_left;
         settings.touch_right = values.touch_right;
         settings.touch_zones = values.touch_zones;
+        settings.vibrate_enabled = values.vibrate_enabled;
         return true;
     }
     const auto snapshot = store.settings_snapshot();
@@ -485,6 +490,7 @@ bool ReaderApp::Impl::save_controls_settings(const ReaderSettings& values) {
     next.touch_left = values.touch_left;
     next.touch_right = values.touch_right;
     next.touch_zones = values.touch_zones;
+    next.vibrate_enabled = values.vibrate_enabled;
     std::string detail;
     if (store.apply_settings(snapshot, next, false, detail) != StoreStatus::Ok) {
         message = "Could not save control settings.";
@@ -497,6 +503,7 @@ bool ReaderApp::Impl::save_controls_settings(const ReaderSettings& values) {
     settings.touch_left = next.touch_left;
     settings.touch_right = next.touch_right;
     settings.touch_zones = next.touch_zones;
+    settings.vibrate_enabled = next.vibrate_enabled;
     return true;
 }
 
@@ -504,7 +511,7 @@ void ReaderApp::Impl::draw_controls_settings() {
     view = View::ControlsSettings;
     hits.clear();
     canvas.clear();
-    header("Controls & Touch", Back, tr("设置"));
+    header("Controls & Touch & Vibrate", Back, tr("设置"));
 
     const auto action_label = [](const std::string& a) -> const char* {
         if (a == "prev") return "Prev";
@@ -532,10 +539,10 @@ void ReaderApp::Impl::draw_controls_settings() {
     key_card(ControlTouchLeft,   "Left pill",  settings.touch_left,   244, 282, 196, 80);
     key_card(ControlTouchRight,  "Right pill", settings.touch_right,  452, 282, 196, 80);
 
-    text("Reading Touch Zones (3x3)", 36, 384, 22, 612, 3);
-    text("Tap any button or cell to cycle: Next · Prev · Refresh · Tools", 36, 414, 21, 612, 3);
+    text("Reading Touch Zones (3x3)", 36, 376, 22, 612, 3);
+    text("Tap any button or cell to cycle: Next · Prev · Refresh · Tools", 36, 404, 21, 612, 3);
 
-    const int gx = 72, gy = 456, gw = 540, gh = 468;
+    const int gx = 72, gy = 438, gw = 540, gh = 414;
     outline(gx, gy, gw, gh, 2, 1);
     for (int r = 0; r < 3; ++r) {
         for (int c = 0; c < 3; ++c) {
@@ -556,7 +563,23 @@ void ReaderApp::Impl::draw_controls_settings() {
         canvas.line(gx, gy + gh * i / 3, gx + gw - 1, gy + gh * i / 3, 10, 2);
     }
 
-    button(ControlResetDefaults, "Reset to defaults", 36, 976, 612, 84, false, 26);
+    // Vibrate toggle row right below Reading Touch Zones
+    const int vy = 876, vh = 88;
+    canvas.line(36, vy, 647, vy, 12, 2);
+    text("Vibrate", 36, vy + 14, 28, 420, 1, true);
+    text("Haptic feedback on button & tap", 36, vy + 50, 22, 420, 3);
+    const int sw_x = 508, sw_y = vy + 18, sw_w = 140, sw_h = 52;
+    if (settings.vibrate_enabled) {
+        canvas.fill_rect(sw_x, sw_y, sw_w, sw_h, 1);
+        center("ON", sw_x, top_for_middle(ui, 24, sw_y + sw_h / 2), sw_w, 24, 15, true);
+    } else {
+        outline(sw_x, sw_y, sw_w, sw_h, 2, 1);
+        center("OFF", sw_x, top_for_middle(ui, 24, sw_y + sw_h / 2), sw_w, 24, 1, true);
+    }
+    hits.push_back({24, vy, 636, vh, ControlVibrateToggle});
+    canvas.line(36, vy + vh, 647, vy + vh, 12, 2);
+
+    button(ControlResetDefaults, "Reset to defaults", 36, 988, 612, 80, false, 26);
     footer_bar(message.empty() ? "Tap any button or grid cell to customize" : message);
 }
 
@@ -758,7 +781,7 @@ void ReaderApp::Impl::draw_help_demo() {
         canvas.fill_rect(24, 620, 636, 196, 15); outline(24, 620, 636, 196);
         center("Interactive Demo · Reading position unchanged", 36, 646, 612, 24, 1, true);
         center("Default: top-center opens tools, rest turns next", 36, 700, 612, 22);
-        center("Customize all 9 zones in Settings > Controls & Touch", 36, 754, 612, 22);
+        center("Customize all 9 zones in Controls & Touch & Vibrate", 36, 754, 612, 22);
         const char* positions[] = {tr("第 12 / 340 页"), "3.53%", tr("第 2 / 10 章"), tr("第一章 从一页开始"), ""};
         text(positions[help_position], 36, 1154, 24, 476, help_zone == HelpPosition ? 15 : 1);
         const char* devices[] = {"84%", "12:00", ""};
@@ -775,7 +798,7 @@ void ReaderApp::Impl::draw_help_demo() {
         text(labels[i], 342, y + 22, 24, 306, active ? 15 : 1);
         hits.push_back({330, y, 330, 88, id});
     }
-    text("Tap diagram or row to inspect · Customize in Controls & Touch", 36, 786, 22, 612, 3);
+    text("Tap diagram or row · Customize in Controls & Touch & Vibrate", 36, 786, 21, 612, 3);
     const char* key_labels[] = {"Vol+ (Up)", "AI (Top)", "Vol- (Down)"};
     for (int i = 0; i < 3; ++i) {
         const int x = 24 + i * 212;
@@ -788,12 +811,12 @@ void ReaderApp::Impl::draw_help_demo() {
     canvas.fill_rect(236, 842, 2, 88, 1);
     canvas.fill_rect(448, 842, 2, 88, 1);
     const char* description = help_key == HelpKey2
-        ? "AI (top side) & Orange dot (bottom-left): Default Full Refresh. Independently customizable in Controls & Touch."
+        ? "AI (top side) & Orange dot (bottom-left): Default Full Refresh. Customizable in Controls & Touch & Vibrate."
         : help_key == HelpKey1
         ? "Vol+ & Left pill (bottom): Default Previous page while reading; previous screen in lists."
         : "Vol- & Right pill (bottom): Default Next page while reading; next screen in lists.";
     wrapped(description, 36, 942, 612, 24);
-    title_lines("Customize AI, Vol+, Vol-, Orange dot, Left/Right pills & 3x3 touch in Settings > Controls & Touch.", 36, 1030, 612, 22, false, 2, 3);
+    title_lines("Customize AI, Vol+, Vol-, Orange dot, Left/Right pills, 3x3 touch & Vibrate in Settings > Controls & Touch & Vibrate.", 36, 1030, 612, 22, false, 2, 3);
     footer_bar("", help_page, kHelpPages.size());
 }
 

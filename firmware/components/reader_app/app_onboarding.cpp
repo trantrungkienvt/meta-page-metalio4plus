@@ -95,7 +95,7 @@ void ReaderApp::Impl::draw_onboarding() {
         const char* items[] = {
             "3x3 touch zones & swipe gestures",
             "Side keys (AI, Vol+, Vol-) & bottom touch keys",
-            "Customize all keys & zones in Controls & Touch",
+            "Customize keys, zones & Vibrate in Controls & Touch & Vibrate",
         };
         for (int i = 0; i < 3; ++i) {
             text(std::to_string(i + 1), 36, 588 + i * 88, 26, 52, 1, true);
@@ -137,7 +137,7 @@ void ReaderApp::Impl::draw_onboarding() {
         title_lines(descriptions[i], 36 + label_width, y + (76 - text_height) / 2, 612 - label_width, 26);
         canvas.line(36, y + 75, 648, y + 75, 12);
     }
-    center("Customize AI, Vol+, Vol- & 3x3 touch in Settings > Controls & Touch", 36, 1016, 612, 21, 3);
+    center("Customize keys, 3x3 touch & Vibrate in Controls & Touch & Vibrate", 36, 1016, 612, 20, 3);
     primary(OnboardingFinish, finish, 1072);
 }
 

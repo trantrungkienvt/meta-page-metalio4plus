@@ -222,6 +222,8 @@ class ReaderApp {
     void set_page_effect(PageEffect effect);
     /** Idle minutes before sleep from the global settings loaded at start or book open; 0 disables. */
     int auto_sleep_minutes() const;
+    int auto_power_off_minutes() const;
+    bool vibrate_enabled() const;
     i18n::Language language() const;
     /** Reloads global settings when idle; uses the admitted network state, and rejects access during a bookmark commit. */
     bool wifi_enabled() const;

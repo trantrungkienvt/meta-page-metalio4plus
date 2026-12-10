@@ -29,6 +29,14 @@ Battery battery();
  * USB storage must be stopped; connected diagnostic-console handles may need to reopen.
  * Incomplete peripheral recovery blocks sampling/display until restoration succeeds.
  */
+/** Sets the staged auto power-off delay during sleep in minutes (0 disables auto power-off). */
+void set_auto_power_off_minutes(int minutes);
+
+/** Enables or disables haptic vibration feedback on button/touch clicks. */
+void set_haptic_enabled(bool enabled);
+/** Triggers a short non-blocking haptic click pulse (25 ms) if enabled. */
+void haptic_click();
+
 bool sleep(std::string& error, bool& entered_sleep);
 
 /** Stops display power and attempts storage release after all file consumers stop. Failure does not resume I/O. */

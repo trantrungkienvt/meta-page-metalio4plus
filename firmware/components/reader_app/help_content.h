@@ -18,9 +18,9 @@ inline constexpr std::array<HelpPage, 13> kHelpPages{{
         {"Opening & resuming", "Tap a book in Library to start reading, or tap a folder to browse inside. Reopening a book restores your last saved position; Continue Reading on top jumps straight back to your latest book."},
         {"Layout & frontlight", "Tap the top-center zone while reading to open the toolbar. Adjust font, size, line spacing, and warm/cool frontlight directly from the toolbar. Built-in Literata (OFL 1.1) supports English and Vietnamese out of the box."}
     }}},
-    {"Buttons & Touch", {{
-        {"Side & bottom keys", "Right side: AI (top) = Refresh, Vol+ = Prev, Vol- = Next, Power (bottom) = Sleep/Wake. Bottom chin touch keys: Orange dot = Refresh, Left pill = Prev, Right pill = Next. Customize all 6 keys independently in Settings > Controls & Touch."},
-        {"3x3 touch zones", "The reading screen is divided into a 3x3 touch grid. By default, top-center opens the toolbar and the other 8 zones turn to the next page. Swipe left/right to turn pages, or customize all 9 zones in Settings > Controls & Touch."},
+    {"Buttons & Touch & Vibrate", {{
+        {"Side & bottom keys", "Right side: AI (top) = Refresh, Vol+ = Prev, Vol- = Next, Power (bottom) = Sleep/Wake. Bottom chin touch keys: Orange dot = Refresh, Left pill = Prev, Right pill = Next. Customize all 6 keys independently in Settings > Controls & Touch & Vibrate."},
+        {"3x3 touch & Vibrate", "The reading screen is divided into a 3x3 touch grid (top-center opens toolbar; other 8 zones turn page). Customize all 9 zones and toggle haptic Vibrate feedback ON/OFF in Settings > Controls & Touch & Vibrate."},
         {"Long-press actions", "Long-press a book in Library to view details, statistics, or reset/delete. Long-press an image while reading to zoom in (tap top-right for contrast, top-left to return). Long-press a word to look it up in installed StarDict dictionaries."}
     }}},
     {"Touch Zones", {{{"", ""}, {"", ""}, {"", ""}}}},
@@ -31,19 +31,19 @@ inline constexpr std::array<HelpPage, 13> kHelpPages{{
         {"Reading footer", "Tap the bottom-left footer to cycle page number, percentage, chapter number, chapter title, or hidden. Tap the bottom-right footer to cycle battery, clock, or hidden."}
     }}},
     {"Refresh & Progress", {{
-        {"Manual full refresh", "Press AI (top side button) anytime to run a full refresh and clear ghosting. You can also reassign AI, Vol+, or Vol- to Refresh in Settings > Controls & Touch."},
+        {"Manual full refresh", "Press AI (top side button) anytime to run a full refresh and clear ghosting. You can also reassign AI, Vol+, or Vol- to Refresh in Settings > Controls & Touch & Vibrate."},
         {"Automatic refresh", "In Settings > Reading, choose Clean (full refresh every page), Balanced (symmetric GL16 with customizable interval 0–30 pages), or Fast (0–30 pages)."},
         {"Saving progress", "Reading progress saves automatically when you pause, exit a book, sleep, sync, or enter USB transfer. If an unsaved warning appears, check the microSD card and tap retry."}
     }}},
     {"USB Transfer & Fonts", {{
-        {"USB file transfer", "Connect to a computer and open Settings > Network & Transfer > Start USB Transfer. The microSD card mounts as Meta Page USB storage; reading and sync pause during transfer."},
+        {"USB file transfer", "Connect to a computer and open Settings > Wi-Fi & Transfer & File Explorer > Start USB Transfer. The microSD card mounts as Meta Page USB storage; reading and sync pause during transfer."},
         {"Safe ejection", "Always safely eject the microSD drive on your computer first, then tap Exit & Restart on the device. Never unplug while the computer is still writing files."},
         {"Custom fonts", "Copy extra TTF or OTF fonts into Fonts/ on the microSD card and restart (or upload via Wi-Fi Transfer without restarting), then select them in Layout."}
     }}},
-    {"Wi-Fi & Wireless Transfer", {{
+    {"Wi-Fi, Transfer & File Explorer", {{
         {"On-demand Wi-Fi", "Wi-Fi stays off while reading to save battery and connects only during Sync, Wi-Fi Transfer, or Firmware Update. Supports 2.4 GHz networks (up to 5 saved networks)."},
-        {"Adding a network", "Open Settings > Network & Transfer > Wi-Fi Settings > Add Network, choose your network, and enter the password on screen. The network is saved once connected."},
-        {"Wi-Fi file transfer", "Transfer EPUB, TXT, TTF/OTF fonts, and PNG/JPEG lock screens from your phone or PC browser via device hotspot (no router needed) or your local Wi-Fi network."}
+        {"Wi-Fi file transfer", "Open Import or Settings > Wi-Fi & Transfer & File Explorer to add networks and transfer EPUB, TXT, fonts, or lock screens from your phone or PC via Wi-Fi or device hotspot."},
+        {"File Explorer", "Open SD Card > File Explorer inside Wi-Fi & Transfer & File Explorer to browse all microSD folders, open EPUB/TXT directly, and delete files or folders (including hidden folders)."}
     }}},
     {"KOReader Sync", {{
         {"Matching EPUBs", "Use the exact same EPUB file and the same KOSync account on both devices. Configure your account in Settings > KOReader Sync. TXT files stay local only."},
@@ -51,8 +51,8 @@ inline constexpr std::array<HelpPage, 13> kHelpPages{{
         {"Push local position", "Check remote first, then tap Push Local Position and confirm on screen to upload your current reading progress."}
     }}},
     {"Sleep, Wake & Power", {{
-        {"Sleep & wake", "Short-press Power (bottom side button) to sleep or wake. Side keys (AI, Vol+, Vol-) do not wake the device from sleep. Set idle auto-sleep in Settings > Power & Sleep."},
-        {"Sleep screen", "Choose Book Cover, Keep Reading, Simple, or Custom PNG/JPEG images from LockScreens/ (with rotation or transparent overlay). When sleeping from Library, the Metalio 4 Plus Meta Page cover is shown."},
+        {"Sleep & wake", "Short-press Power (bottom side button) to sleep or wake. Set Auto Sleep (0–60 min) and Auto Power Off (0–360 min) in Settings > Power & Sleep to save overnight battery."},
+        {"Sleep screen", "Choose Book Cover, Keep Reading, Simple, or Custom PNG/JPEG images from LockScreens/. Book Cover also shows your latest book cover when sleeping from Library."},
         {"Restart & shutdown", "Long-press Power (bottom side button) to open the power menu, or use Settings > Power & Sleep. Progress is saved automatically before restarting or shutting down."}
     }}},
     {"Firmware Update (OTA)", {{

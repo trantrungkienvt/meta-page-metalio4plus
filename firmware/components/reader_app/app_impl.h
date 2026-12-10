@@ -142,6 +142,8 @@ enum Control {
     SleepSimple,
     SleepLess,
     SleepMore,
+    PowerOffLess,
+    PowerOffMore,
     PowerSave,
     ClearCache,
     DetailOpen,
@@ -173,6 +175,7 @@ enum Control {
     ControlTouchZone0, ControlTouchZone1, ControlTouchZone2,
     ControlTouchZone3, ControlTouchZone4, ControlTouchZone5,
     ControlTouchZone6, ControlTouchZone7, ControlTouchZone8,
+    ControlVibrateToggle,
     StatusBarSettings, StatusBarReadingToggle, StatusBarHeaderMode, StatusBarHeaderClock,
     StatusBarFooterPosition, StatusBarFooterBattery, StatusBarProgressBar,
     StatusBarProgressThickness, StatusBarResetDefaults,
@@ -1203,16 +1206,24 @@ struct ReaderApp::Impl final : DisplayBackend {
     bool sleep_waiting_for_cover = false;
     std::unique_ptr<graphics::Canvas> sleep_cover_image;
     bool sleep_screen_shows_book() const {
-        return card_available && has_book() && (sleep_origin == Origin::Reading || settings.sleep_screen != "cover");
+        return card_available && has_book();
+    }
+    std::string sleep_cover_book_path() const {
+        if (!card_available) return {};
+        if (has_book()) return book_path;
+        if (!last_book.empty()) return last_book;
+        return {};
     }
     void prepare_sleep_cover() {
         if (counting_job) return;
         sleep_cover_image.reset();
+        const auto target = sleep_cover_book_path();
+        if (target.empty()) return;
         struct stat info{};
-        if (stat((root + "/" + book_path).c_str(), &info) != 0) return;
-        const auto cover = cover_entry(book_path, info, 684, 1040, true);
+        if (stat((root + "/" + target).c_str(), &info) != 0) return;
+        const auto cover = cover_entry(target, info, 684, 1040, true);
         ContentJob::Request request;
-        request.kind = ContentJob::Kind::SleepCover; request.root = root; request.path = root + "/" + book_path;
+        request.kind = ContentJob::Kind::SleepCover; request.root = root; request.path = root + "/" + target;
         request.cache_name = cover.name; request.cache_header = cover.header; request.cover_crop = true;
         request.layout.width = 684; request.layout.height = 1040; request.generation = counting_generation;
         counting_job = std::make_unique<ContentJob>(std::move(request));
@@ -1441,7 +1452,11 @@ struct ReaderApp::Impl final : DisplayBackend {
             left = 28 + width + 28;
             hits.push_back({0, 0, left, 104, back});
         }
-        text(title_font ? *title_font : ui, title, left, 30, 32, right_edge - left, 1, true);
+        auto& tfont = title_font ? *title_font : ui;
+        const int avail = std::max(40, right_edge - left);
+        int tsize = 32;
+        while (tsize > 22 && text_width(tfont, title, tsize) > avail) tsize -= 2;
+        text(tfont, title, left, top_for_middle(tfont, tsize, 52, true), tsize, avail, 1, true);
         canvas.line(0, 103, 683, 103, 1, 3);
     }
     void disabled_button(const std::string &label, int x, int y, int w, int h = 88, int size = 28) {
@@ -1581,6 +1596,37 @@ struct ReaderApp::Impl final : DisplayBackend {
         if (pages_complete) return trf("共 {count} 页 · {percent}", {{"count", std::to_string(total_pages())}, {"percent", percent}});
         return percent;
     }
+    std::pair<std::size_t, std::size_t> estimated_pages() const {
+        const auto& spine = document.spine();
+        std::uint64_t total_bytes = 0, counted_bytes = 0;
+        std::size_t counted_pages = 0;
+        for (std::size_t i = 0; i < spine.size(); ++i) {
+            if (!spine[i].linear) continue;
+            total_bytes += spine[i].bytes;
+            if (i < counted.size() && counted[i] && i < chapter_pages.size() && spine[i].bytes > 0) {
+                std::size_t ch_pages = 0;
+                for (const auto& part : chapter_pages[i]) ch_pages += part.size();
+                if (ch_pages > 0) {
+                    counted_bytes += spine[i].bytes;
+                    counted_pages += ch_pages;
+                }
+            }
+        }
+        if (total_bytes == 0) return {0, 0};
+        double bytes_per_page = 0.0;
+        if (counted_pages > 0 && counted_bytes > 0) {
+            bytes_per_page = static_cast<double>(counted_bytes) / static_cast<double>(counted_pages);
+        } else {
+            const double font_scale = 30.0 / std::max(16, settings.font_size_px);
+            const double line_scale = 1.5 / std::max(1.0, settings.line_height);
+            bytes_per_page = std::clamp(1400.0 * font_scale * font_scale * line_scale, 350.0, 6000.0);
+        }
+        const auto est_total = std::max<std::size_t>(1, static_cast<std::size_t>(std::llround(static_cast<double>(total_bytes) / bytes_per_page)));
+        const double frac = estimated_fraction(page.end);
+        const auto est_cur = std::clamp<std::size_t>(
+            static_cast<std::size_t>(std::llround(frac * static_cast<double>(est_total))), 1, est_total);
+        return {est_cur, est_total};
+    }
     std::string footer_position_text() const {
         switch (footer_position) {
         case reading_footer::Position::Hidden:
@@ -1603,6 +1649,8 @@ struct ReaderApp::Impl final : DisplayBackend {
             if (const auto current = current_page())
                 return std::to_string(current) + " / " + std::to_string(total_pages());
             if (pages_complete) return trf("共 {count} 页", {{"count", std::to_string(total_pages())}});
+            if (const auto est = estimated_pages(); est.second > 0)
+                return "~" + std::to_string(est.first) + " / " + std::to_string(est.second);
             if (pages_failed) return tr("页数未知");
             return counting_blocked == chapter_index ? tr("等待统计页数") : tr("正在统计页数");
         }

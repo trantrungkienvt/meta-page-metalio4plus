@@ -58,6 +58,7 @@ idf_component_register(
         esp_driver_parlio
         esp_driver_rmt
         esp_driver_uart
+        esp_driver_usb_serial_jtag
         nvs_flash
         esp_adc
         esp_lcd

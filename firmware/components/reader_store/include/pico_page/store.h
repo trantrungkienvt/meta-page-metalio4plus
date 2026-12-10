@@ -123,7 +123,8 @@ struct ReaderSettings {
     bool onboarding_in_progress = false;
     bool onboarding_done = false;  // Global only; successful first-boot completion.
     bool wifi_enabled = true;  // Global only; applies to station and access-point sessions.
-    int auto_sleep_minutes = 10;  // Global only; 0 disables idle sleep.
+    int auto_sleep_minutes = 10;  // Global only; 0 disables idle sleep (0..60, step 5).
+    int auto_power_off_minutes = 30;  // Global only; 0 disables staged power-off (0..360, step 30).
     std::string sleep_screen = "cover";  // Global only: cover, reading, simple or custom.
     std::string sleep_image;  // Global only; empty selects alphabetical rotation.
     bool sleep_overlay = false;  // Global only; composite transparent PNGs over the pre-sleep frame.
@@ -142,6 +143,7 @@ struct ReaderSettings {
         "next", "next",  "next",
         "next", "next",  "next",
     };  // Global only; 3x3 reading tap grid (next, prev, refresh or tools).
+    bool vibrate_enabled = false;  // Global only; haptic motor click feedback on key/touch press.
     std::string header_mode = "chapter";            // Global only: none, book, chapter.
     std::string header_clock = "right";             // Global only: none, right, left.
     std::string footer_position = "pages_percent";  // Global only: pages_percent, pages, percent, chapters, chapter_name, none.

@@ -198,6 +198,8 @@ void ReaderApp::Impl::footer() {
         const auto pct = reading_footer::percent(frac, current || pages_complete);
         if (current) left_text = std::to_string(current) + " / " + std::to_string(total_pages()) + " · " + pct;
         else if (pages_complete) left_text = std::to_string(total_pages()) + " p · " + pct;
+        else if (const auto est = estimated_pages(); est.second > 0)
+            left_text = "~" + std::to_string(est.first) + " / " + std::to_string(est.second) + " · " + pct;
         else left_text = pct;
     } else if (settings.footer_position == "pages") {
         footer_position = reading_footer::Position::Pages;

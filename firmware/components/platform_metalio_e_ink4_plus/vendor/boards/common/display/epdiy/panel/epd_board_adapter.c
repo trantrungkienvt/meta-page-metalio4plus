@@ -349,10 +349,14 @@ void epd_board_adapter_ana_sw_set(bool high) {
 esp_err_t epd_board_adapter_sleep_cut_rails(void) {
     output_lock();
     s_outputs[CFG_PORT_CTRL].desired &= (uint8_t)~CFG_PIN_CAM_SCR;
+    s_outputs[CFG_PORT_INT].desired &= (uint8_t)~CFG_PIN_BT_PA_PWR;
     esp_err_t err = s_ioexp_ok ? output_write_locked(CFG_PORT_CTRL) : ESP_ERR_INVALID_STATE;
+    if (err == ESP_OK) {
+        err = output_write_locked(CFG_PORT_INT);
+    }
     output_unlock();
     if (err == ESP_OK) {
-        ESP_LOGI(TAG, "sleep cut P5");
+        ESP_LOGI(TAG, "sleep cut P5 + P14");
     }
     return err;
 }
@@ -363,12 +367,16 @@ esp_err_t epd_board_adapter_sleep_restore_rails(void) {
         output_unlock();
         return ESP_ERR_INVALID_STATE;
     }
+    // Restore P14 (VOUT) before P5 (display rail), matching KiikoRead / vendor power sequencing.
+    s_outputs[CFG_PORT_INT].desired |= CFG_PIN_BT_PA_PWR;
+    esp_err_t err_p14 = s_ioexp_ok ? output_write_locked(CFG_PORT_INT) : ESP_ERR_INVALID_STATE;
     s_outputs[CFG_PORT_CTRL].desired |= CFG_PIN_CAM_SCR;
-    esp_err_t err = s_ioexp_ok ? output_write_locked(CFG_PORT_CTRL) : ESP_ERR_INVALID_STATE;
+    esp_err_t err_p5 = s_ioexp_ok ? output_write_locked(CFG_PORT_CTRL) : ESP_ERR_INVALID_STATE;
     output_unlock();
+    esp_err_t err = err_p14 != ESP_OK ? err_p14 : err_p5;
     if (err == ESP_OK) {
         vTaskDelay(pdMS_TO_TICKS(POWER_RAIL_SETTLE_MS));
-        ESP_LOGI(TAG, "sleep restore P5");
+        ESP_LOGI(TAG, "sleep restore P14 + P5");
     }
     return err;
 }

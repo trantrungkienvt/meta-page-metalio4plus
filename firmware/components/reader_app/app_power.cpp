@@ -76,33 +76,40 @@ void ReaderApp::Impl::prepare_custom_sleep(bool sleeping) {
 void ReaderApp::Impl::draw_power(const std::string& preview_notice) {
     view = View::PowerSettings;
     hits.clear(); canvas.clear(); header(tr("电源与休眠"), Back, tr("设置"));
-    text(tr("休眠画面"), 36, 144, 24, 612, 3);
+    text(tr("休眠画面"), 36, 130, 24, 612, 3);
     const int style_actions[] = {SleepCover, SleepReading, SleepSimple, SleepCustom};
     const char* style_values[] = {"cover", "reading", "simple", "custom"};
     const char* style_labels[] = {tr("书籍封面"), tr("保留正文"), tr("简洁屏保"), tr("自定义图片")};
     for (int i = 0; i < 4; ++i) {
-        const int x = 36 + (i % 2) * 306, y = 192 + (i / 2) * 92;
+        const int x = 36 + (i % 2) * 306, y = 168 + (i / 2) * 84;
         const bool selected = draft.sleep_screen == style_values[i];
-        if (selected) canvas.fill_rect(x, y, 306, 92, 1);
-        center(style_labels[i], x, y + 29, 306, 28, selected ? 15 : 1, selected);
-        hits.push_back({x, y, 306, 92, style_actions[i]});
+        if (selected) canvas.fill_rect(x, y, 306, 84, 1);
+        center(style_labels[i], x, y + 25, 306, 28, selected ? 15 : 1, selected);
+        hits.push_back({x, y, 306, 84, style_actions[i]});
     }
-    outline(36, 192, 612, 184);
-    canvas.fill_rect(342, 192, 2, 184, 1);
-    canvas.fill_rect(36, 284, 612, 2, 1);
+    outline(36, 168, 612, 168);
+    canvas.fill_rect(342, 168, 2, 168, 1);
+    canvas.fill_rect(36, 252, 612, 2, 1);
     if (draft.sleep_screen == "custom") {
-        button(SleepChoose, tr("选择图片 / 轮播"), 36, 408, 296, 88, false, 26);
-        button(SleepPreview, tr("预览"), 352, 408, 296, 88, false, 26);
-        text(draft.sleep_image.empty() ? tr("按文件名轮播") : draft.sleep_image, 36, 512, 24, 612, 3);
-        value_row(SleepOverlay, tr("叠加当前画面"), tr("点按切换"), draft.sleep_overlay ? tr("开") : tr("关"), 552, 104, true, false);
-    } else if (draft.sleep_screen == "cover") note(tr("无可用封面时显示书名与作者。"), 464);
-    else if (draft.sleep_screen == "reading") note(tr("保留当前正文，并显示休眠提示。"), 464);
-    else note(tr("显示书名、阅读位置与唤醒提示。"), 464);
-    const int auto_top = draft.sleep_screen == "custom" ? 680 : 636;
-    text(tr("自动休眠"), 36, auto_top, 28, 612, 1, true);
-    button(SleepLess, "−", 36, auto_top + 70, 120, 96);
-    center(draft.auto_sleep_minutes ? trf("{minutes} 分钟", {{"minutes", std::to_string(draft.auto_sleep_minutes)}}) : tr("关闭"), 168, auto_top + 92, 348, 34);
-    button(SleepMore, "+", 528, auto_top + 70, 120, 96);
+        button(SleepChoose, tr("选择图片 / 轮播"), 36, 354, 296, 76, false, 24);
+        button(SleepPreview, tr("预览"), 352, 354, 296, 76, false, 24);
+        text(draft.sleep_image.empty() ? tr("按文件名轮播") : draft.sleep_image, 36, 442, 22, 612, 3);
+        value_row(SleepOverlay, tr("叠加当前画面"), tr("点按切换"), draft.sleep_overlay ? tr("开") : tr("关"), 474, 82, true, false);
+    } else if (draft.sleep_screen == "cover") note(tr("无可用封面时显示书名与作者。"), 364);
+    else if (draft.sleep_screen == "reading") note(tr("保留当前正文，并显示休眠提示。"), 364);
+    else note(tr("显示书名、阅读位置与唤醒提示。"), 364);
+    const int auto_top = draft.sleep_screen == "custom" ? 572 : 458;
+    text(tr("自动休眠"), 36, auto_top, 26, 612, 1, true);
+    button(SleepLess, "−", 36, auto_top + 42, 120, 82);
+    center(draft.auto_sleep_minutes ? trf("{minutes} 分钟", {{"minutes", std::to_string(draft.auto_sleep_minutes)}}) : tr("关闭"), 168, auto_top + 62, 348, 32);
+    button(SleepMore, "+", 528, auto_top + 42, 120, 82);
+
+    const int power_off_top = auto_top + 144;
+    text(settings.language == i18n::Language::English ? "Auto power off" : "自动关机", 36, power_off_top, 26, 612, 1, true);
+    button(PowerOffLess, "−", 36, power_off_top + 42, 120, 82);
+    center(draft.auto_power_off_minutes ? trf("{minutes} 分钟", {{"minutes", std::to_string(draft.auto_power_off_minutes)}}) : tr("关闭"), 168, power_off_top + 62, 348, 32);
+    button(PowerOffMore, "+", 528, power_off_top + 42, 120, 82);
+
     note(preview_notice.empty() ? tr("按电源键唤醒；保存失败时不进入休眠。") : preview_notice,
          draft.sleep_screen == "custom" ? 868 : 856);
     button(PowerMenu, tr("关机 / 重启"), 24, 952, 636, 96);
@@ -158,19 +165,22 @@ void ReaderApp::Impl::draw_sleep(const std::string &sync_state) {
         canvas.clear();
         bool covered = false;
         if (cover_mode) {
-            if (!show_book) {
+            const auto cover_book = sleep_cover_book_path();
+            if (cover_book.empty()) {
                 covered = draw_default_sleep_cover(canvas);
             } else if (async_content) {
                 covered = bool(sleep_cover_image);
                 if (covered) blit(sleep_cover_image->pixels(), 0, 0, kSleepCoverWidth, kSleepCoverHeight);
                 sleep_cover_image.reset();
+                if (!covered && !show_book) covered = draw_default_sleep_cover(canvas);
             } else {
                 struct stat info{};
                 std::vector<std::uint8_t> cover;
-                if (safe_existing(root, book_path) && stat((root + "/" + book_path).c_str(), &info) == 0)
-                    cover = cover_pixels(book_path, info, kSleepCoverWidth, kSleepCoverHeight, true);
+                if (safe_existing(root, cover_book) && stat((root + "/" + cover_book).c_str(), &info) == 0)
+                    cover = cover_pixels(cover_book, info, kSleepCoverWidth, kSleepCoverHeight, true);
                 covered = !cover.empty();
                 if (covered) blit(cover, 0, 0, kSleepCoverWidth, kSleepCoverHeight);
+                else if (!show_book) covered = draw_default_sleep_cover(canvas);
             }
         }
         if (!covered) {

@@ -392,6 +392,12 @@ i18n::Language ReaderApp::language() const { return impl_->settings.language; }
 int ReaderApp::auto_sleep_minutes() const {
     return impl_->settings.auto_sleep_minutes;
 }
+int ReaderApp::auto_power_off_minutes() const {
+    return impl_->settings.auto_power_off_minutes;
+}
+bool ReaderApp::vibrate_enabled() const {
+    return impl_->settings.vibrate_enabled;
+}
 UsbTransferAction ReaderApp::take_usb_transfer_action() {
     if (impl_->display.busy()) return UsbTransferAction::None;
     if (impl_->usb_action == UsbTransferAction::Start) {
@@ -901,8 +907,9 @@ bool ReaderApp::prepare_sleep() {
         }
     }
     const bool show_book = impl_->sleep_screen_shows_book();
+    const auto cover_book = impl_->sleep_cover_book_path();
     if (!cover_attempted && impl_->async_content && impl_->settings.sleep_screen == "cover" &&
-        show_book && !txt_name(impl_->book_path)) {
+        !cover_book.empty() && !txt_name(cover_book)) {
         impl_->covers.clear(); impl_->make_room_for_cold_image();
         impl_->prepare_sleep_cover();
         if (impl_->counting_job) {

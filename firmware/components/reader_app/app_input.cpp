@@ -1036,7 +1036,12 @@ void ReaderApp::Impl::control(int id, PageTurnOrigin turn_origin) {
         break;
     case SleepLess:
     case SleepMore:
-        draft.auto_sleep_minutes = std::clamp(draft.auto_sleep_minutes + (id == SleepMore ? 5 : -5), 0, 240);
+        draft.auto_sleep_minutes = std::clamp(draft.auto_sleep_minutes + (id == SleepMore ? 5 : -5), 0, 60);
+        draw_power();
+        break;
+    case PowerOffLess:
+    case PowerOffMore:
+        draft.auto_power_off_minutes = std::clamp(draft.auto_power_off_minutes + (id == PowerOffMore ? 30 : -30), 0, 360);
         draw_power();
         break;
     case PowerSave: {
@@ -1046,6 +1051,7 @@ void ReaderApp::Impl::control(int id, PageTurnOrigin turn_origin) {
             error(trf("休眠设置未保存。{reason}。", {{"reason", reason(detail)}})); return;
         }
         settings.auto_sleep_minutes = draft.auto_sleep_minutes;
+        settings.auto_power_off_minutes = draft.auto_power_off_minutes;
         settings.sleep_screen = draft.sleep_screen;
         settings.sleep_image = draft.sleep_image;
         settings.sleep_overlay = draft.sleep_overlay;
@@ -1114,6 +1120,15 @@ void ReaderApp::Impl::control(int id, PageTurnOrigin turn_origin) {
         draw_controls_settings();
         break;
     }
+    case ControlVibrateToggle: {
+        if (view != View::ControlsSettings) return;
+        ReaderSettings next = settings;
+        next.vibrate_enabled = !settings.vibrate_enabled;
+        message = next.vibrate_enabled ? "Vibrate: ON" : "Vibrate: OFF";
+        save_controls_settings(next);
+        draw_controls_settings();
+        break;
+    }
     case ControlResetDefaults: {
         if (view != View::ControlsSettings) return;
         ReaderSettings next = settings;
@@ -1124,6 +1139,7 @@ void ReaderApp::Impl::control(int id, PageTurnOrigin turn_origin) {
         next.touch_left = "prev";
         next.touch_right = "next";
         next.touch_zones = {"next", "tools", "next", "next", "next", "next", "next", "next", "next"};
+        next.vibrate_enabled = false;
         message = "Restored default controls";
         save_controls_settings(next);
         draw_controls_settings();

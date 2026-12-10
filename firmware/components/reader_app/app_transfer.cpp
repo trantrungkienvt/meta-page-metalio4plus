@@ -7,7 +7,10 @@ void ReaderApp::Impl::draw_import() {
     view = View::Import;
     hits.clear();
     canvas.clear();
-    header(tr("网络与传输"), Back, import_from_settings ? tr("设置") : tr("书库"));
+    header(settings.language == i18n::Language::English
+               ? "Wi-Fi & Transfer & File Explorer"
+               : (std::string(tr("网络与传输")) + " · File Explorer"),
+           Back, import_from_settings ? tr("设置") : tr("书库"));
     text(tr("USB 文件传输"), 36, 140, 24, 612, 3);
     const int usb = wrapped(tr("电脑可直接管理 TF 卡。传输期间暂停阅读和同步，退出时会重启。"), 36, 180, 612, 30);
     button(UsbStart, tr("开启 USB 传输"), 24, 204 + usb, 636, 96, false, 30);

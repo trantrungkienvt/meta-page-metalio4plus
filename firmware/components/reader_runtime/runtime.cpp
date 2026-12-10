@@ -736,6 +736,7 @@ void pico_page::runtime::run() {
             if (pico_page::input::SleepInput::ignores(sleep_input.kind)) sleep_input = {};
             bool slept = false;
             if (polled && sleep_input.kind == pico_page::platform::EventKind::None) {
+                pico_page::platform::set_auto_power_off_minutes(app->auto_power_off_minutes());
                 if (!pico_page::platform::sleep(error, slept))
                     ESP_LOGW(tag, "Sleep failed: %s", error.c_str());
             }
@@ -1150,7 +1151,11 @@ void pico_page::runtime::run() {
                 ESP_LOGI(tag, "Input superseded: seq=%llu",
                          static_cast<unsigned long long>(tap->sequence));
 #endif
-            } else if (tap) dispatch_tap(*tap, event, tools_library_tap);
+            } else if (tap) {
+                dispatch_tap(*tap, event, tools_library_tap);
+                pico_page::platform::set_haptic_enabled(app->vibrate_enabled());
+                if (app->vibrate_enabled()) pico_page::platform::haptic_click();
+            }
             if (!physical_source) physical_sequence = 0;
             present(*app);
         }
