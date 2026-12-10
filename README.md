@@ -1,39 +1,34 @@
-# Meta Page — Metalio E-Ink4-Plus
+# Meta Page
 
 **Read your own books, pick up right where you left off.**
 
-Open-source e-reader firmware for the **Metalio E-Ink4-Plus** (`ESP32-S31NRV16`, 16 MB Flash, 16 MB PSRAM, 684×1216 E-Ink display, dual warm/cool frontlight), forked from Pico Page.
+Open-source e-reader firmware for the **Metalio E-Ink4-Plus** (`ESP32-S31NRV16`, 4.7" 684×1216 E-Ink, 16 MB Flash, 16 MB PSRAM, dual warm/cool frontlight). Copy EPUB or TXT files onto your TF card for offline reading, or sync exact positions with KOReader.
 
-- **Web Flasher (Chrome / Edge, supports all versions `1.0.0` – `1.6.0`)**: https://trantrungkienvt.github.io/meta-page-metalio4plus/
-- **Releases (VI / EN)**: https://github.com/trantrungkienvt/meta-page-metalio4plus/releases
-- **OTA Manifest (`gh-pages`)**: https://raw.githubusercontent.com/trantrungkienvt/meta-page-metalio4plus/gh-pages/manifest.json
+[Web Flasher](https://trantrungkienvt.github.io/meta-page-metalio4plus/) · [Releases (VI / EN)](https://github.com/trantrungkienvt/meta-page-metalio4plus/releases) · [OTA Manifest](https://raw.githubusercontent.com/trantrungkienvt/meta-page-metalio4plus/gh-pages/manifest.json)
 
-## Screenshots
+<p align="center">
+  <a href="docs/screenshots/readme-device-gallery.png">
+    <img src="docs/screenshots/readme-device-gallery.png" width="880" alt="Four Metalio E-Ink4-Plus devices showing Library, Vietnamese Reading View, Layout Tools, and File Explorer">
+  </a>
+</p>
+<p align="center">Library · Reading View · Layout &amp; Tools · File Explorer</p>
 
-| Library (Real Device) | Reading View (Literata) | Layout & Tools | File Explorer |
-| :---: | :---: | :---: | :---: |
-| ![Library on Metalio E-Ink4-Plus](docs/screenshots/device-library.jpg) | ![Vietnamese Reading View](docs/screenshots/reading.jpg) | ![Reading Layout Tools](docs/screenshots/layout-tools.jpg) | ![Built-in File Explorer](docs/screenshots/file-explorer.png) |
+> [!NOTE]
+> **Meta Page** is built specifically for **Metalio E-Ink4-Plus** (latest: **`1.6.0`**). The [Web Flasher](https://trantrungkienvt.github.io/meta-page-metalio4plus/) supports flashing the latest release or any older version (`1.0.0` – `1.6.0`). See [Releases](https://github.com/trantrungkienvt/meta-page-metalio4plus/releases) for changelogs.
 
-## Highlights (up to 1.6.0)
+## Key Features
 
-- **Reading & Typography**: Built-in **Literata (OFL 1.1)** font (English + Vietnamese), Publisher & Uniform layouts, Dark Mode, balanced margins, inline EPUB **Footnote Popup**, Page-Turn Effects (Ripple, Diagonal, TouchPosition), and instant page count display.
-- **Battery, Sleep & Frontlight**: True 1% battery reporting (`BQ27220`), `CX25601N` charger init, overnight sleep power optimization with configurable **Auto Sleep** (`0–60 min`) & **Auto Power Off** (`0–360 min`), night-friendly warm/cool frontlight sliders, and Book Cover sleep screen even from Library.
-- **Controls, Touch & Vibrate**: Remap all 6 keys (`AI`, `Vol+`, `Vol-`, `Orange dot`, `Left/Right pill`), `3×3` reading touch grid, and toggle **Vibrate** haptic feedback ON/OFF.
-- **Storage & Transfer**: Built-in **File Explorer** (browse SD folders, open books, recursive delete), clean `/Books/` folder (per-book metadata stored in `MetaPage/books/`), USB File Transfer, Wi-Fi Transfer (local network or hotspot), KOReader Sync (KOSync), StarDict dictionaries, and Wi-Fi OTA updates.
+- **Offline Reading & Vietnamese Typography**: Opens EPUB and TXT directly from the TF card with embedded **Literata (OFL 1.1)** font, inline EPUB **Footnote Popup**, balanced margins, instant page count, and **Dark Mode**.
+- **Live Layout Preview**: Customize Publisher/Uniform layout, font, weight, size, line spacing, margins, paragraph gap, and Header/Footer with live preview and per-book or global presets.
+- **Battery, Overnight Sleep & Frontlight**: True 1% battery (`BQ27220`), `CX25601N` charger init, overnight sleep power optimization with configurable **Auto Sleep** (`0–60 min`) & **Auto Power Off** (`0–360 min`), night-friendly **Bright / Warm** sliders, and **Book Cover** sleep screen even from Library.
+- **Controls, Touch & Vibrate**: Remap all 6 keys (`AI`, `Vol+`, `Vol-`, `Orange dot`, `Left/Right pill`), `3×3` reading touch zones, and toggle **Vibrate** haptic feedback ON/OFF.
+- **Transfer, File Explorer & Sync**: Built-in **File Explorer** (browse SD card, open books, recursive delete), clean `/Books/` folder (book metadata stored in `MetaPage/books/`), USB & Wi-Fi Transfer, KOReader Sync (KOSync), StarDict dictionaries, and Wi-Fi OTA updates.
 
-## Hardware Controls (Default)
+## Quick Start
 
-| Control | Default Action |
-|---|---|
-| `AI (Top)` / `Orange dot` | Full E-Ink refresh (customizable, including Library shortcut) |
-| `Vol+` / `Left pill` | Previous page |
-| `Vol-` / `Right pill` | Next page |
-| `Power` | Sleep / wake (long press for power menu) |
-| Reading screen (`3×3` grid) | Top-center opens toolbar; other 8 zones turn pages |
-
-All 6 keys, `3×3` touch zones, and **Vibrate** can be customized in **Settings → Controls & Touch & Vibrate**.
-
-## TF Card Folder Structure
+1. Connect **Metalio E-Ink4-Plus** via USB data cable and open the [Web Flasher](https://trantrungkienvt.github.io/meta-page-metalio4plus/) in Chrome or Edge.
+2. For first-time installation from stock firmware, choose **Full Clean Install (Erase Flash)**; devices already on Meta Page `1.0.0+` can update directly over Wi-Fi via **Settings → Firmware Update**.
+3. Copy EPUB/TXT books into `Books/` on the TF card (via card reader, USB Transfer, or Wi-Fi Transfer).
 
 ```text
 TF Card/
@@ -58,7 +53,7 @@ idf.py -C firmware -B build\metalio4plus `
   build
 ```
 
-Run the Windows desktop simulator (MSYS2 UCRT64):
+Desktop simulator (MSYS2 UCRT64):
 
 ```powershell
 .\run_simulator.bat
