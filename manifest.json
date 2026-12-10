@@ -2,15 +2,15 @@
     "manifest":  2,
     "board":  "metalio_e_ink4_plus",
     "layout":  "ota7",
-    "version":  "1.5.0",
-    "published_at":  "2026-12-09",
-    "url":  "https://raw.githubusercontent.com/trantrungkienvt/meta-page-metalio4plus/gh-pages/meta-page-1.5.0-metalio_e_ink4_plus.bin",
-    "size":  3269232,
-    "sha256":  "7e9192ac20f76561867a4bf6400bdae2dcf038fbc9704af210d4cd00e0ab132d",
+    "version":  "1.6.0",
+    "published_at":  "2026-12-10",
+    "url":  "https://raw.githubusercontent.com/trantrungkienvt/meta-page-metalio4plus/gh-pages/meta-page-1.6.0-metalio_e_ink4_plus.bin",
+    "size":  3274960,
+    "sha256":  "72fb67bb0d87881b853b4c51433cbf0f55d7454418734ffac56ac29b86547c46",
     "data_schema":  {
                         "progress":  2,
                         "config":  1
                     },
-    "notes":  "• Real 1% battery (BQ27220), CX25601N charger init \u0026 3-tier Library status widget.\n• Night-friendly frontlight curve, constant-luminance warm/cool mix \u0026 anti-flash wake.\n• Built-in File Explorer \u0026 clean /Books/ folder (metadata moved to MetaPage/books/).\n• Balanced reading margins, cleaner Tools bar, fixed Footnote Popup \u0026 Vietnamese wrapping.",
-    "notes_vi":  "• Pin thật 1% (BQ27220), khởi tạo IC sạc CX25601N \u0026 thanh trạng thái 3 tầng ở Library.\n• Đèn nền mịn ban đêm, giữ độ sáng ổn định khi trộn ấm/lạnh \u0026 chống nháy khi mở máy.\n• Thêm File Explorer \u0026 làm sạch /Books/ (gom dữ liệu sách sang MetaPage/books/).\n• Cân đều lề đọc, tối giản Tools, sửa Popup chú thích trên máy thật \u0026 ngắt dòng tiếng Việt."
+    "notes":  "• Overnight sleep power optimization: cuts P05 + P14 rails, parks SDIO pins, hibernates FT6336U touch \u0026 adds staged hardware power-off.\n• Configurable Auto Sleep (0–60 min, step 5) \u0026 Auto Power Off (0–360 min, step 30) in Power \u0026 Sleep.\n• Added Vibrate ON/OFF haptic feedback in Controls \u0026 Touch \u0026 Vibrate.\n• Book Cover sleep screen now shows your latest book cover when sleeping from Library.\n• Instant estimated page count (~X / Y) on Pages / Pages \u0026 % footer \u0026 updated Help/titles.",
+    "notes_vi":  "• Tối ưu pin khi sleep qua đêm: ngắt nguồn P05 + P14, chốt SDIO, Hibernate cảm ứng FT6336U và tự tắt nguồn phần cứng.\n• Thêm tùy chọn Auto Sleep (0–60p, bước 5p) \u0026 Auto Power Off (0–360p, bước 30p) trong Power \u0026 Sleep.\n• Thêm rung phản hồi Vibrate ON/OFF trong Controls \u0026 Touch \u0026 Vibrate.\n• Chế độ Book Cover hiện bìa cuốn sách gần nhất kể cả khi ngủ từ Library.\n• Hiển thị tức thì số trang ước lượng (~X / Y) ở footer Pages \u0026 cập nhật tiêu đề/Help."
 }
