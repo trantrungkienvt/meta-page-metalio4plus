@@ -3,33 +3,33 @@
     "fonts":  [
                   {
                       "id":  "cjk-zh",
-                      "name":  "LXGW WenKai Lite",
-                      "lang":  "Chinese (SC/TC)",
-                      "desc":  "20,000+ CJK chars, ideal for E-Ink",
-                      "file":  "LXGWWenKaiLite-Regular.ttf",
-                      "size":  13926340,
-                      "sha256":  "e560b1cda5167a1c8a6dc784b079732601bd47e6c11b602f5a4cedb36cd8ba20",
-                      "url":  "https://trantrungkienvt.github.io/meta-page-metalio4plus/fonts/LXGWWenKaiLite-Regular.ttf"
+                      "name":  "LXGW WenKai Mini",
+                      "lang":  "Chinese (GB2312)",
+                      "desc":  "6,800+ CJK chars, compact for E-Ink",
+                      "file":  "LXGWWenKai-Mini.ttf",
+                      "size":  3497660,
+                      "sha256":  "1e46e100f7300adf1760c9f1fa613c807fa4772439273e7b5613eaf5ec78417d",
+                      "url":  "https://trantrungkienvt.github.io/meta-page-metalio4plus/fonts/LXGWWenKai-Mini.ttf"
                   },
                   {
                       "id":  "cjk-ja",
-                      "name":  "Shippori Mincho",
-                      "lang":  "Japanese (JP)",
-                      "desc":  "Classic Japanese book serif",
-                      "file":  "ShipporiMincho-Regular.ttf",
-                      "size":  8677284,
-                      "sha256":  "769b5269f0f9bc6534b352c0e6bd856a566e03ff788f107191c2d835863570b2",
-                      "url":  "https://trantrungkienvt.github.io/meta-page-metalio4plus/fonts/ShipporiMincho-Regular.ttf"
+                      "name":  "Shippori Mincho Mini",
+                      "lang":  "Japanese (JIS-1)",
+                      "desc":  "Kana + 3,000 Kanji, book serif",
+                      "file":  "ShipporiMincho-Mini.ttf",
+                      "size":  1519524,
+                      "sha256":  "f5ad05c0dea7855f15aac2d903b5af978e5b1f319187e16a34bf182955c42dd0",
+                      "url":  "https://trantrungkienvt.github.io/meta-page-metalio4plus/fonts/ShipporiMincho-Mini.ttf"
                   },
                   {
                       "id":  "cjk-ko",
-                      "name":  "Gowun Batang",
-                      "lang":  "Korean (KR)",
-                      "desc":  "Clean Korean book serif",
-                      "file":  "GowunBatang-Regular.ttf",
-                      "size":  8433296,
-                      "sha256":  "466c593e7147412e748af4856d5ad14709b5a860bdf62b9c2546f2c5874e9849",
-                      "url":  "https://trantrungkienvt.github.io/meta-page-metalio4plus/fonts/GowunBatang-Regular.ttf"
+                      "name":  "Gowun Batang Mini",
+                      "lang":  "Korean (KS X 1001)",
+                      "desc":  "2,350 Hangul syllables, book serif",
+                      "file":  "GowunBatang-Mini.ttf",
+                      "size":  1526040,
+                      "sha256":  "f49c0aa0f6dc1abaa20bf7b830ee6f1f9d551a6906e09b2ca0babed2e1d4d276",
+                      "url":  "https://trantrungkienvt.github.io/meta-page-metalio4plus/fonts/GowunBatang-Mini.ttf"
                   },
                   {
                       "id":  "unicode",
