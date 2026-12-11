@@ -1,0 +1,45 @@
+{
+    "version":  1,
+    "fonts":  [
+                  {
+                      "id":  "cjk-zh",
+                      "name":  "LXGW WenKai Lite",
+                      "lang":  "Chinese (SC/TC)",
+                      "desc":  "20,000+ CJK chars, ideal for E-Ink",
+                      "file":  "LXGWWenKaiLite-Regular.ttf",
+                      "size":  13926340,
+                      "sha256":  "e560b1cda5167a1c8a6dc784b079732601bd47e6c11b602f5a4cedb36cd8ba20",
+                      "url":  "https://trantrungkienvt.github.io/meta-page-metalio4plus/fonts/LXGWWenKaiLite-Regular.ttf"
+                  },
+                  {
+                      "id":  "cjk-ja",
+                      "name":  "Shippori Mincho",
+                      "lang":  "Japanese (JP)",
+                      "desc":  "Classic Japanese book serif",
+                      "file":  "ShipporiMincho-Regular.ttf",
+                      "size":  8677284,
+                      "sha256":  "769b5269f0f9bc6534b352c0e6bd856a566e03ff788f107191c2d835863570b2",
+                      "url":  "https://trantrungkienvt.github.io/meta-page-metalio4plus/fonts/ShipporiMincho-Regular.ttf"
+                  },
+                  {
+                      "id":  "cjk-ko",
+                      "name":  "Gowun Batang",
+                      "lang":  "Korean (KR)",
+                      "desc":  "Clean Korean book serif",
+                      "file":  "GowunBatang-Regular.ttf",
+                      "size":  8433296,
+                      "sha256":  "466c593e7147412e748af4856d5ad14709b5a860bdf62b9c2546f2c5874e9849",
+                      "url":  "https://trantrungkienvt.github.io/meta-page-metalio4plus/fonts/GowunBatang-Regular.ttf"
+                  },
+                  {
+                      "id":  "unicode",
+                      "name":  "Gentium Plus",
+                      "lang":  "Unicode / VI / EU",
+                      "desc":  "Vietnamese, Latin, Greek, Cyrillic, IPA",
+                      "file":  "GentiumPlus-Regular.ttf",
+                      "size":  822956,
+                      "sha256":  "845e06bb4673a908a5f3b3b4ac9f38841750a07faa9aa45bfcb5796893346f0b",
+                      "url":  "https://trantrungkienvt.github.io/meta-page-metalio4plus/fonts/GentiumPlus-Regular.ttf"
+                  }
+              ]
+}
