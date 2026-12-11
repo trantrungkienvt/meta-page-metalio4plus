@@ -30,16 +30,6 @@
                       "size":  1526040,
                       "sha256":  "f49c0aa0f6dc1abaa20bf7b830ee6f1f9d551a6906e09b2ca0babed2e1d4d276",
                       "url":  "https://trantrungkienvt.github.io/meta-page-metalio4plus/fonts/GowunBatang-Mini.ttf"
-                  },
-                  {
-                      "id":  "unicode",
-                      "name":  "Gentium Plus",
-                      "lang":  "Unicode / VI / EU",
-                      "desc":  "Vietnamese, Latin, Greek, Cyrillic, IPA",
-                      "file":  "GentiumPlus-Regular.ttf",
-                      "size":  822956,
-                      "sha256":  "845e06bb4673a908a5f3b3b4ac9f38841750a07faa9aa45bfcb5796893346f0b",
-                      "url":  "https://trantrungkienvt.github.io/meta-page-metalio4plus/fonts/GentiumPlus-Regular.ttf"
                   }
               ]
 }
