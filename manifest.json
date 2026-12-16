@@ -1,16 +1,16 @@
 {
-    "manifest":  2,
-    "board":  "metalio_e_ink4_plus",
-    "layout":  "ota7",
-    "version":  "1.6.0",
-    "published_at":  "2026-12-10",
-    "url":  "https://raw.githubusercontent.com/trantrungkienvt/meta-page-metalio4plus/gh-pages/meta-page-1.6.0-metalio_e_ink4_plus.bin",
-    "size":  3274960,
-    "sha256":  "72fb67bb0d87881b853b4c51433cbf0f55d7454418734ffac56ac29b86547c46",
-    "data_schema":  {
-                        "progress":  2,
-                        "config":  1
-                    },
-    "notes":  "• Overnight sleep battery optimization.\n• Configurable Auto Sleep (0–60 min) \u0026 Auto Power Off (0–360 min).\n• Added Vibrate toggle in Controls \u0026 Touch \u0026 Vibrate.\n• Show latest book cover when sleeping from Library.\n• Instant page count display on Pages footer.",
-    "notes_vi":  "• Tối ưu pin khi sleep qua đêm.\n• Thêm tùy chỉnh Auto Sleep (0–60p) \u0026 Auto Power Off (0–360p).\n• Thêm bật/tắt rung phản hồi (Vibrate).\n• Hiện bìa sách gần nhất khi ngủ từ Library.\n• Hiển thị ngay số trang ở footer Pages."
+    "manifest": 2,
+    "board": "metalio_e_ink4_plus",
+    "layout": "ota7",
+    "version": "1.7.0",
+    "published_at": "2026-12-17",
+    "url": "https://raw.githubusercontent.com/trantrungkienvt/meta-page-metalio4plus/gh-pages/meta-page-1.7.0-metalio_e_ink4_plus.bin",
+    "size": 3328624,
+    "sha256": "39b57482f38c236529f7ac55bc2de4447ef68b9750d72ac1386cb731272d7ce6",
+    "data_schema": {
+        "progress": 2,
+        "config": 1
+    },
+    "notes": "• Immediate TPS65185 HV cutoff (0 ms) to prevent sunlight ghosting.\n• Panel VCOM slider (-1000 to -3000 mV, 50 mV step + Reset).\n• Redesigned Reading Tools (Bright/Warm ±1% + Light/Dark on one row).\n• Download Fonts (ZH/JA/KO) & up to 6 fallback fonts.\n• Ported Pico Page PR #31 & #36, fixed USB Transfer & 5-page Full Refresh step.",
+    "notes_vi": "• Ngắt cao áp TPS65185 ở 0 ms chống sạm và bóng mờ ngoài nắng.\n• Thêm thanh trượt chỉnh Panel VCOM (-1000 đến -3000 mV, bước 50 mV + Reset).\n• Thiết kế lại Reading Tools (Bright/Warm ±1% + Light/Dark cùng hàng).\n• Thêm Download Fonts (Trung – Nhật – Hàn) & tối đa 6 font fallback.\n• Port PR #31 & #36, sửa USB Transfer & bước Full Refresh 5 trang."
 }
