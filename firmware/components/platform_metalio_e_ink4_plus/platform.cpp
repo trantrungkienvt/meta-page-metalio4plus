@@ -25,8 +25,11 @@ extern "C" {
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <ctime>
+#include <sys/stat.h>
 
 #include "driver/gpio.h"
 #include "driver/ledc.h"
@@ -49,6 +52,7 @@ extern "C" {
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "nvs.h"
+#include "nvs_flash.h"
 #include "sdmmc_cmd.h"
 #include "soc/cnnt_io_mux_struct.h"
 #include "soc/gpio_sig_map.h"
@@ -844,6 +848,25 @@ void poll_battery(std::int64_t now) {
     battery_state.charging = charging;
 }
 
+void append_sleep_diag_log(const char* event, const char* detail) {
+    if (!mounted) return;
+    mkdir("/sdcard/MetaPage", 0755);
+    const char* path = "/sdcard/MetaPage/sleep_diag.log";
+    struct stat st{};
+    const char* mode = (stat(path, &st) == 0 && st.st_size > 16384) ? "w" : "a";
+    std::FILE* f = std::fopen(path, mode);
+    if (!f) return;
+    std::time_t now_t = std::time(nullptr);
+    struct tm tm_buf{};
+    localtime_r(&now_t, &tm_buf);
+    char ts[80];
+    std::snprintf(ts, sizeof(ts), "%04d-%02d-%02d %02d:%02d:%02d",
+                  tm_buf.tm_year + 1900, tm_buf.tm_mon + 1, tm_buf.tm_mday,
+                  tm_buf.tm_hour, tm_buf.tm_min, tm_buf.tm_sec);
+    std::fprintf(f, "[%s] %s %s\n", ts, event, detail ? detail : "");
+    std::fclose(f);
+}
+
 int read_panel_temperature() {
     const int8_t raw = tps_read_thermistor(kI2cPort);
     if (raw < 0 || raw > 55) return 25;
@@ -905,17 +928,24 @@ bool initialize(std::string& error) {
         return failure(error, "TPS65185 panel PMIC not ready", ESP_ERR_INVALID_STATE);
     }
     // Load per-panel factory-calibrated VCOM from ble_chip slot 470 (cached in NVS),
-    // falling back to official board default EPD_VCOM_MV (1200 mV).
+    // falling back to TPS65185 kick-back measurement, then board default EPD_VCOM_MV (1200 mV).
     {
+        esp_err_t nvs_err = nvs_flash_init();
+        if (nvs_err == ESP_ERR_NVS_NO_FREE_PAGES || nvs_err == ESP_ERR_NVS_NEW_VERSION_FOUND) {
+            (void)nvs_flash_erase();
+            nvs_err = nvs_flash_init();
+        }
         int factory_vcom_mv = EPD_VCOM_MV;
         bool found_vcom = false;
+        const char* vcom_source = "default";
         nvs_handle_t nvs = 0;
-        if (nvs_open("meta_vcom", NVS_READONLY, &nvs) == ESP_OK) {
+        if (nvs_err == ESP_OK && nvs_open("meta_vcom", NVS_READONLY, &nvs) == ESP_OK) {
             std::int32_t cached = 0;
             if (nvs_get_i32(nvs, "mv", &cached) == ESP_OK &&
                 cached >= EPD_VCOM_MIN_MV && cached <= EPD_VCOM_MAX_MV) {
                 factory_vcom_mv = static_cast<int>(cached);
                 found_vcom = true;
+                vcom_source = "nvs cache";
             }
             nvs_close(nvs);
         }
@@ -938,6 +968,7 @@ bool initialize(std::string& error) {
                         uart_flush_input(UART_NUM_1);
                         uart_write_bytes(UART_NUM_1, cmd, sizeof(cmd) - 1);
                         std::size_t used = 0;
+                        buf[0] = '\0';
                         const std::int64_t deadline = esp_timer_get_time() + 450'000;
                         while (esp_timer_get_time() < deadline && used + 1 < sizeof(buf)) {
                             const int n = uart_read_bytes(UART_NUM_1, buf + used,
@@ -954,16 +985,29 @@ bool initialize(std::string& error) {
                                         mv <= -EPD_VCOM_MIN_MV && mv >= -EPD_VCOM_MAX_MV && (mv % 10) == 0) {
                                         factory_vcom_mv = static_cast<int>(-mv);
                                         found_vcom = true;
+                                        vcom_source = "ble_chip slot 470";
                                         break;
                                     }
                                 }
                             }
                         }
+                        if (!found_vcom && attempt == 2) {
+                            ESP_LOGW(tag, "VCOM slot 470 not found (rx=%u bytes: %.64s)",
+                                     static_cast<unsigned>(used), buf);
+                        }
                     }
                 }
                 uart_driver_delete(UART_NUM_1);
             }
-            if (found_vcom && nvs_open("meta_vcom", NVS_READWRITE, &nvs) == ESP_OK) {
+            if (!found_vcom) {
+                int measured_mv = 0;
+                if (epd_board_adapter_measure_panel_vcom(&measured_mv)) {
+                    factory_vcom_mv = measured_mv;
+                    found_vcom = true;
+                    vcom_source = "tps65185 measure";
+                }
+            }
+            if (found_vcom && nvs_err == ESP_OK && nvs_open("meta_vcom", NVS_READWRITE, &nvs) == ESP_OK) {
                 nvs_set_i32(nvs, "mv", static_cast<std::int32_t>(factory_vcom_mv));
                 nvs_commit(nvs);
                 nvs_close(nvs);
@@ -973,8 +1017,7 @@ bool initialize(std::string& error) {
         if (factory_vcom_mv != EPD_VCOM_MV) {
             epd_set_vcom(factory_vcom_mv);
         }
-        ESP_LOGI(tag, "Panel VCOM active: -%d mV (%s)", factory_vcom_mv,
-                 found_vcom ? "ble_chip slot 470" : "default");
+        ESP_LOGW(tag, "Panel VCOM active: -%d mV (%s)", factory_vcom_mv, vcom_source);
     }
     display_ready = true;
 
@@ -1028,6 +1071,16 @@ bool initialize(std::string& error) {
 
     std::string card_err;
     mount_sd_card(card_err);
+    if (mounted) {
+        const auto diag = S31SleepGetDiagSnapshot();
+        char line[192];
+        std::snprintf(line, sizeof(line),
+                      "rst=%d raw0=%d raw1=%d prev_valid=%d cycle=%lu phase=%lu applied=0x%lx vbat=%dmV soc=%d%%",
+                      diag.reset_reason, diag.raw_cpu0, diag.raw_cpu1, diag.valid ? 1 : 0,
+                      static_cast<unsigned long>(diag.cycle), static_cast<unsigned long>(diag.phase),
+                      static_cast<unsigned long>(diag.applied), battery_state.millivolts, battery_state.percent);
+        append_sleep_diag_log("BOOT", line);
+    }
 
     ready = true;
     ESP_LOGI(tag, "Metalio E-Ink4-Plus initialized; touch=%s sd=%s gauge=%s rtc=%s",
@@ -1071,6 +1124,14 @@ void set_frontlight(const FrontlightState& state) {
     frontlight_state.warmth = std::clamp(state.warmth, 0, 100);
     if (!frontlight_ready) init_frontlight_pwm();
     apply_frontlight_pwm(frontlight_state.enabled, frontlight_state.brightness, frontlight_state.warmth);
+}
+void set_panel_vcom(int mv) {
+    const int clamped = std::clamp(mv, 1000, 3000);
+    epd_set_vcom(clamped);
+    // Drop HV rails so TPS65185 writes the new VCOM register on the very next refresh.
+    std::string ignored;
+    finish_panel_shutdown(ignored);
+    ESP_LOGW(tag, "Panel VCOM updated: -%d mV", clamped);
 }
 const char* card_mount_path() { return "/sdcard"; }
 const char* card_root() { return mounted ? card_mount_path() : nullptr; }
@@ -1185,10 +1246,11 @@ bool present(const std::uint8_t* packed, std::size_t size, bool full_clean,
 
     EpdDrawError draw_result = EPD_DRAW_SUCCESS;
     if (clear) {
+        epd_hl_waveform(&display, &MY_WAVEFORM);
         epd_clear();
         draw_result = epd_hl_update_screen_from_white(&display, MODE_GC16, temperature);
     } else {
-        // Balanced (Gray16): trimmed 16-gray GL16 (~31-32 frames, full 16-level grayscale at ~30-frame speed).
+        // Balanced (Gray16): original Meta Page trimmed 16-gray GL16 (full black/white saturation).
         // Fast (Gray8): 14-frame DU for ultra-responsive page turns.
         const EpdWaveform* wf = my_waveform_fast() ? my_waveform_fast() : &MY_WAVEFORM;
         EpdDrawMode base_mode = MODE_GL16;
@@ -1275,7 +1337,10 @@ bool present(const std::uint8_t* packed, std::size_t size, bool full_clean,
     }
 
     baseline_valid = true;
-    panel_power.frame_presented(esp_timer_get_time());
+    // Immediately drop TPS65185 HV rails, VCOM, and XOE after every frame to prevent
+    // a-Si TFT sunlight photo-leakage darkening/ghosting and save idle power.
+    std::string ignored;
+    finish_panel_shutdown(ignored);
     return true;
 }
 
@@ -1393,8 +1458,15 @@ bool sleep(std::string& error, bool& entered_sleep) {
 
     // ESP32-S31 loses SDMMC controller state across light sleep; cleanly unmount and
     // park SDIO pins low before cutting P14 (VOUT) so the card cannot back-power.
+    const int sleep_off_min = auto_power_off_minutes_cfg.load(std::memory_order_relaxed);
+    const std::int64_t sleep_enter_us = esp_timer_get_time();
     const bool sd_was_mounted = mounted;
     if (sd_was_mounted) {
+        char line[160];
+        std::snprintf(line, sizeof(line), "auto_off=%dm usb=%d vbat=%dmV soc=%d%%",
+                      sleep_off_min, usb_vbus_present() ? 1 : 0,
+                      battery_state.millivolts, battery_state.percent);
+        append_sleep_diag_log("SLEEP_ENTER", line);
         std::string sd_err;
         unmount_sd_card(sd_err);
     }
@@ -1423,6 +1495,7 @@ bool sleep(std::string& error, bool& entered_sleep) {
     }
 
     bool slept = false;
+    std::uint32_t last_wake_causes = 0;
     if (wake_armed) {
         // Two-stage sleep (KiikoRead-style):
         // Stage 1: Light Sleep for instant wake with RAM/book/font retained.
@@ -1446,6 +1519,7 @@ bool sleep(std::string& error, bool& entered_sleep) {
             slept = true;
 
             const std::uint32_t causes = esp_sleep_get_wakeup_causes();
+            last_wake_causes = causes;
             const bool timer_wake = (causes & (1u << ESP_SLEEP_WAKEUP_TIMER)) != 0;
             const bool key_wake = (causes & (1u << ESP_SLEEP_WAKEUP_EXT1)) != 0;
             if (key_wake || !timer_wake || staged_off_us <= 0) {
@@ -1477,6 +1551,13 @@ bool sleep(std::string& error, bool& entered_sleep) {
         std::string sd_err;
         if (!mount_sd_card(sd_err)) {
             ESP_LOGW(tag, "SD remount after sleep failed: %s", sd_err.c_str());
+        } else {
+            const long long dur_s = (esp_timer_get_time() - sleep_enter_us) / 1'000'000LL;
+            char line[160];
+            std::snprintf(line, sizeof(line), "slept=%d causes=0x%lx dur=%llds auto_off=%dm vbat=%dmV soc=%d%%",
+                          slept ? 1 : 0, static_cast<unsigned long>(last_wake_causes), dur_s,
+                          sleep_off_min, battery_state.millivolts, battery_state.percent);
+            append_sleep_diag_log("SLEEP_WAKE", line);
         }
     }
     wake_frontlight_restore();

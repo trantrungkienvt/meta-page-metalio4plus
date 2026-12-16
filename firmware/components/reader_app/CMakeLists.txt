@@ -21,6 +21,7 @@ set(app_sources
     app_content.cpp
     app_drawing.cpp
     app_dictionary.cpp
+    app_fonts.cpp
     app_input.cpp
     app_library.cpp
     library_listing.cpp

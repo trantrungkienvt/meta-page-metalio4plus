@@ -289,6 +289,7 @@ void ReaderApp::Impl::page_dictionary(int movement, bool redraw) {
         }
     }
     request.font = builtin_body ? std::string() : root + "/" + effective_font;
+    request.fallback_fonts = settings.fallback_fonts;
     dictionary_page_move = movement; dictionary_notice.clear();
     queue_dictionary(std::move(request));
     if (redraw) { draw_dictionary(); overlay(); }
@@ -723,6 +724,7 @@ void ReaderApp::Impl::dictionary_control(int id, bool by_scalar) {
         request.dictionary_layout_anchor = dictionary_pages.back().scalars;
         request.layout = dictionary_layout(!dictionary_full);
         request.font = builtin_body ? std::string() : root + "/" + effective_font;
+    request.fallback_fonts = settings.fallback_fonts;
         dictionary_notice.clear();
         queue_dictionary(std::move(request)); draw_dictionary(); overlay(); return;
     }

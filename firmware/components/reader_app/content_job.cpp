@@ -664,6 +664,7 @@ void ContentJob::run() {
     if (!session->font_opened) {
         session->font_opened = request.font.empty() ? font.open_fallback() : font.open(request.font);
         if (!session->font_opened) { result.error = font.error(); return; }
+        font.open_cjk_fallbacks(graphics::Font::resolve_cjk_fallback_paths(request.root, request.fallback_fonts));
     }
     if (stop()) return;
     if (!session->loaded || session->chapter_index != request.chapter || session->part != request.part) {
@@ -1578,6 +1579,7 @@ void ContentJob::load_chapter() {
         (!request.known_end || *request.known_end == result.chapter.text.size())) { result.offset = *request.known_start; return; }
     graphics::Font font;
     if (!(request.font.empty() ? font.open_fallback() : font.open(request.font))) { result.error = font.error(); return; }
+    font.open_cjk_fallbacks(graphics::Font::resolve_cjk_fallback_paths(request.root, request.fallback_fonts));
     const auto limit = request.target == Target::End ? result.chapter.text.size() : request.offset;
     std::size_t start = 0;
     result.offset = 0;

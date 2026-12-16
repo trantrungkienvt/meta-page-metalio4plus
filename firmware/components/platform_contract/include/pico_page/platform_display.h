@@ -85,5 +85,7 @@ struct FrontlightState {
 };
 bool frontlight_supported();
 void set_frontlight(const FrontlightState& state);
+/** Sets runtime E-Ink panel VCOM magnitude in mV (1000..3000 -> -1000..-3000 mV) and drops panel rails so the next refresh applies it. */
+void set_panel_vcom(int mv);
 
 }

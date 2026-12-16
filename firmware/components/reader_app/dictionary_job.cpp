@@ -36,6 +36,7 @@ void ContentJob::read_dictionary() {
         if ((!request.font.empty() && !font.open(request.font)) || (request.font.empty() && !font.open_fallback())) {
             finish({dictionary::Status::IoError, "Dictionary font cannot be opened"}); return;
         }
+        font.open_cjk_fallbacks(graphics::Font::resolve_cjk_fallback_paths(request.root, request.fallback_fonts));
         auto cursor = request.dictionary_cursor;
         if (request.dictionary_seek_pages > 131072) { finish({dictionary::Status::ResourceLimit, "Dictionary page seek exceeds its limit"}); return; }
         const auto last_page = request.dictionary_reflow ? 131072U : request.dictionary_seek_pages;

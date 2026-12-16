@@ -130,4 +130,13 @@ bool http_request(const std::string& method, const std::string& url,
                   const std::string& body, std::string& response, int& status,
                   std::string& error, const std::atomic_bool* cancelled = nullptr);
 
+/**
+ * Streams one HTTPS GET response directly to destination_path via a temporary file and atomic rename.
+ * Requires an active station link. Progress callback receives (downloaded, total) on the worker task.
+ */
+bool download_file(const std::string& url, const std::string& destination_path,
+                   std::uint32_t expected_size,
+                   void (*progress)(void* context, std::uint32_t downloaded, std::uint32_t total),
+                   void* context, std::string& error, const std::atomic_bool* cancelled = nullptr);
+
 }

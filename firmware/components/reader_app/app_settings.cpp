@@ -11,11 +11,19 @@ void ReaderApp::Impl::load_library_font(const std::string& path) {
     if (library_font_path == path && controlled_storage && !library_font_reload && !library_uses_body) return;
     library_uses_body = false; library_font_reload = false;
     library_font_path = path;
-    if (!library_font.open(root + "/" + path)) library_font.close();
+    if (!library_font.open(root + "/" + path)) {
+        library_font.close();
+    } else if (card_available) {
+        library_font.open_cjk_fallbacks(graphics::Font::resolve_cjk_fallback_paths(root, settings.fallback_fonts));
+    }
 }
 
 void ReaderApp::Impl::load_fonts(const ReaderSettings *preview) {
     const auto &selected = preview ? *preview : settings;
+    const auto cjk_fallbacks = card_available
+        ? graphics::Font::resolve_cjk_fallback_paths(root, selected.fallback_fonts)
+        : std::vector<std::string>{};
+    ui.open_cjk_fallbacks(cjk_fallbacks);
     const bool author_weight = selected.original_epub && !txt_name(book_path);
     const std::string weight = author_weight ? "regular" : selected.font_weight;
     const auto resolved = author_weight ? selected.font : weight_font(selected);
@@ -26,6 +34,7 @@ void ReaderApp::Impl::load_fonts(const ReaderSettings *preview) {
     weight_unavailable = weight_unavailable || (weight != "regular" && !native_weight && weighted_base);
     body.set_synthetic_weight(native_weight || weight_unavailable ? 0 : weight == "bold" ? 2 : weight == "medium" ? 1 : 0);
     if (effective_font == resolved && body.valid() && controlled_storage) {
+        body.open_cjk_fallbacks(cjk_fallbacks);
         if (effective_weight != weight) { clear_body_cache(); clear_prefetch(); }
         effective_weight = weight;
         if (!library_font_path.empty()) load_library_font(library_font_path);
@@ -42,6 +51,18 @@ void ReaderApp::Impl::load_fonts(const ReaderSettings *preview) {
         body.open_fallback();
         builtin_body = true;
         font_fallback = resolved != "Fonts/Literata.ttf";
+    }
+    body.open_cjk_fallbacks(cjk_fallbacks);
+    if (!builtin_body) {
+        body.cache_reading_tables([](std::size_t bytes) {
+#ifdef ESP_PLATFORM
+            return heap_caps_get_free_size(MALLOC_CAP_SPIRAM) >= bytes + 1536U * 1024 &&
+                   heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM) >= bytes;
+#else
+            static_cast<void>(bytes);
+            return true;
+#endif
+        });
     }
     effective_font = resolved;
     effective_weight = weight;
@@ -337,45 +358,76 @@ void ReaderApp::Impl::draw_reading_settings() {
     hits.clear(); canvas.clear(); header(tr("阅读"), Back, tr("设置"));
     const auto &values = edit_snapshot.config.settings;
     text(tr("阅读默认值 · 单本书的调整不受影响"), 36, 118, 24, 612, 5);
-    text(tr("排版"), 36, 192, 24, 612, 5);
-    canvas.line(36, 234, 647, 234, 12, 2);
-    text(tr("默认排版"), 36, 250, 28, 440);
-    text(typography_summary(values), 36, 294, 24, 440, 3);
+    text(tr("排版"), 36, 178, 24, 612, 5);
+    canvas.line(36, 218, 647, 218, 12, 2);
+    text(tr("默认排版"), 36, 232, 28, 440);
+    text(typography_summary(values), 36, 274, 24, 440, 3);
     if (has_book()) {
-        text("›", 636, 268, 28, 24);
-        hits.push_back({24, 234, 636, 108, Typography});
-    } else text(tr("打开书后可调整"), 648 - text_width(tr("打开书后可调整"), 24), 272, 24, 200, 3);
-    canvas.line(36, 341, 647, 341, 12, 2);
-    text(tr("刷新"), 36, 374, 24, 612, 5);
+        text("›", 636, 248, 28, 24);
+        hits.push_back({24, 218, 636, 102, Typography});
+    } else text(tr("打开书后可调整"), 648 - text_width(tr("打开书后可调整"), 24), 252, 24, 200, 3);
+    canvas.line(36, 320, 647, 320, 12, 2);
+    text(tr("刷新"), 36, 342, 24, 612, 5);
     const std::array<std::pair<const char*, const char*>, 3> modes{{
         {tr("清晰"), tr("每页执行全刷，减少残影")}, {tr("均衡"), tr("灰阶更新，定期全刷")}, {tr("快速"), tr("优先响应速度，可能更易留痕")}}};
     const std::array<const char*, 3> presets{{"clear", "balanced", "fast"}};
     for (int i = 0; i < 3; ++i) {
-        const int y = 416 + i * 114;
+        const int y = 378 + i * 90;
         const bool selected = values.refresh_preset == presets[i];
-        for (int row = -15; row <= 15; ++row)
-            for (int col = -15; col <= 15; ++col) {
+        for (int row = -14; row <= 14; ++row)
+            for (int col = -14; col <= 14; ++col) {
                 const int radius = row * row + col * col;
-                if ((radius <= 225 && radius >= 144) || (selected && radius <= 49)) canvas.pixel(51 + col, y + 56 + row, 1);
+                if ((radius <= 196 && radius >= 121) || (selected && radius <= 42)) canvas.pixel(51 + col, y + 45 + row, 1);
             }
-        text(modes[i].first, 88, y + 17, 28, 540, 1, selected);
-        text(modes[i].second, 88, y + 63, 24, 540, 3);
-        canvas.line(36, y + 113, 647, y + 113, 12, 2);
-        hits.push_back({24, y, 636, 114, RefreshClear + i});
+        text(modes[i].first, 88, y + 10, 28, 540, 1, selected);
+        text(modes[i].second, 88, y + 48, 23, 540, 3);
+        canvas.line(36, y + 89, 647, y + 89, 12, 2);
+        hits.push_back({24, y, 636, 90, RefreshClear + i});
     }
     const auto value_line = [&](int id, const std::string& title, const std::string& value, int y) {
-        text(title, 36, y + 25, 28, 360);
-        text(value, 648 - text_width(value, 24), y + 27, 24, 280, 3);
-        canvas.line(36, y + 89, 647, y + 89, 12, 2);
-        if (id) hits.push_back({24, y, 636, 90, id});
+        text(title, 36, y + 18, 28, 360);
+        text(value, 648 - text_width(value, 24), y + 20, 24, 280, 3);
+        canvas.line(36, y + 71, 647, y + 71, 12, 2);
+        if (id) hits.push_back({24, y, 636, 72, id});
     };
-    if (values.refresh_preset == "clear") value_line(0, tr("自动全刷间隔"), tr("每页"), 758);
-    else value_line(RefreshInterval, tr("自动全刷间隔"), refresh_interval_label(values) + " ›", 758);
+    if (values.refresh_preset == "clear") value_line(0, tr("自动全刷间隔"), tr("每页"), 648);
+    else value_line(RefreshInterval, tr("自动全刷间隔"), refresh_interval_label(values) + " ›", 648);
     for (const auto& option : page_effect_choices) {
         if (option.effect == page_effect)
-            value_line(PageEffects, tr("翻页效果"), std::string(tr(option.title)) + " ›", 848);
+            value_line(PageEffects, tr("翻页效果"), std::string(tr(option.title)) + " ›", 720);
     }
-    value_line(DictionaryOpen, tr("离线词典"), trf("已启用 {count} 套 ›", {{"count", std::to_string(settings.dictionary_enabled.size())}}), 938);
+    // Panel VCOM slider (-1000 mV .. -3000 mV, step 50 mV) with -/+ buttons and Reset (1200 mV).
+    {
+        constexpr int vy = 796;
+        constexpr int slider_x = 106, slider_y = 858, slider_w = 472, slider_h = 52;
+        const int vcom = std::clamp(settings.panel_vcom_mv, 1000, 3000);
+        text("Panel VCOM", 36, vy + 14, 28, 360);
+        if (vcom != 1200) button(VcomReset, "Reset", 536, vy + 8, 112, 40, false, 22);
+        else disabled_button("Reset", 536, vy + 8, 112, 40);
+
+        if (vcom > 1000) button(VcomDown, "-", 36, slider_y, 60, slider_h, false, 30);
+        else disabled_button("-", 36, slider_y, 60, slider_h);
+
+        canvas.fill_rect(slider_x, slider_y, slider_w, slider_h, 15);
+        const int inner_w = slider_w - 4;
+        const int fill_w = std::clamp((vcom - 1000) * inner_w / 2000, 0, inner_w);
+        if (fill_w > 0) {
+            canvas.fill_rect(slider_x + 2, slider_y + 2, fill_w, slider_h - 4, 11);
+            if (fill_w < inner_w) {
+                canvas.fill_rect(slider_x + 2 + fill_w - 1, slider_y + 2, 2, slider_h - 4, 5);
+            }
+        }
+        outline(slider_x, slider_y, slider_w, slider_h, 2, 1);
+        const std::string vcom_label = "-" + std::to_string(vcom) + " mV";
+        center(vcom_label, slider_x, top_for_middle(ui, 24, slider_y + slider_h / 2), slider_w, 24, 0, true);
+        hits.push_back({slider_x, slider_y, slider_w, slider_h, VcomSlider});
+
+        if (vcom < 3000) button(VcomUp, "+", 588, slider_y, 60, slider_h, false, 30);
+        else disabled_button("+", 588, slider_y, 60, slider_h);
+
+        canvas.line(36, 927, 647, 927, 12, 2);
+    }
+    value_line(DictionaryOpen, tr("离线词典"), trf("已启用 {count} 套 ›", {{"count", std::to_string(settings.dictionary_enabled.size())}}), 928);
     button(FullRefresh, tr("立即全刷"), 24, 1080, 636, 96);
 }
 
@@ -391,7 +443,7 @@ void ReaderApp::Impl::draw_settings() {
     std::uint64_t card_total = 0, card_free = 0;
     const bool measured = store.card_space(card_total, card_free);
     int y = 112;
-    const int row_pitch = 92;
+    const int row_pitch = 85;
     const auto row = [&](int id, const std::string& title, const std::string& value) {
         settings_row(id, title, value, y, 12, row_pitch);
         y += row_pitch;
@@ -423,12 +475,16 @@ void ReaderApp::Impl::draw_settings() {
     row(StorageSettings, tr("存储"), measured ? trf("可用 {size}", {{"size", file_size(card_free)}}) : tr("可用空间未知"));
     const auto minor = [&](int id, const std::string& title, const std::string& value, bool bold, int top) {
         const int value_width = std::min(260, text_width(value, 24));
-        text(title, 36, top + 18, 28, value.empty() ? 554 : 628 - value_width - 16 - 36);
-        if (!value.empty()) text(value, 628 - value_width, top + 21, 24, value_width, bold ? 1 : 3, bold);
-        text("›", 636, top + 17, 28, 24);
-        canvas.line(36, top + 75, 647, top + 75, 12, 2);
-        hits.push_back({24, top, 636, 76, id});
+        text(title, 36, top + 14, 28, value.empty() ? 554 : 628 - value_width - 16 - 36);
+        if (!value.empty()) text(value, 628 - value_width, top + 17, 24, value_width, bold ? 1 : 3, bold);
+        text("›", 636, top + 13, 28, 24);
+        canvas.line(36, top + 67, 647, top + 67, 12, 2);
+        hits.push_back({24, top, 636, 68, id});
     };
+    const std::string dl_fonts_summary = settings.fallback_fonts.empty()
+        ? "ZH · JA · KO"
+        : std::to_string(settings.fallback_fonts.size()) + " fallback active";
+    minor(DownloadFontsOpen, "Download Fonts", dl_fonts_summary, false, y + 6);
     const auto offer = update_offer();
     const bool newer = offer == update::Offer::Newer || offer == update::Offer::NewerSchema;
     const auto status = !update_layout_supported ? std::string(tr("需要重装"))
@@ -436,9 +492,9 @@ void ReaderApp::Impl::draw_settings() {
         : !update_state.manifest ? std::string(tr("检查更新"))
         : offer == update::Offer::Current || offer == update::Offer::Skipped ? std::string(tr("已是最新"))
         : offer == update::Offer::Development ? std::string(tr("开发构建")) : tr("新版本 ") + update_state.manifest->version;
-    minor(UpdateOpen, tr("固件更新"), status, newer && update_check.stage == CheckStage::None, y + 10);
-    minor(Help, tr("使用说明"), "", false, y + 86);
-    minor(About, tr("关于"), "", false, y + 162);
+    minor(UpdateOpen, tr("固件更新"), status, newer && update_check.stage == CheckStage::None, y + 74);
+    minor(Help, tr("使用说明"), "", false, y + 142);
+    minor(About, tr("关于"), "", false, y + 210);
     if (session.needs_save()) {
         footer_bar(tr("进度尚未保存 · 点此重试"));
         hits.push_back({0, footer_zone, 684, 96, SaveRetry});

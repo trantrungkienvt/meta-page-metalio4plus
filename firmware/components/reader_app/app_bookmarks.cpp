@@ -92,7 +92,13 @@ void ReaderApp::Impl::draw_toolbar() {
 }
 
 void ReaderApp::Impl::draw_frontlight_bar() {
-    constexpr int bar_top = 936;
+    constexpr int bar_top = 858;
+    constexpr int divider_y = 998;
+    constexpr int slider_x = 100, slider_w = 484, slider_h = 52;
+    constexpr int minus_x = 24, plus_x = 596, step_w = 64;
+    constexpr int bright_y = 872, warm_y = 934;
+    constexpr int toggle_y = 1012, toggle_h = 54, toggle_w = 306;
+
     canvas.fill_rect(0, bar_top, 684, toolbar_top - bar_top, 15);
     canvas.line(0, bar_top, 683, bar_top, 1, 2);
 
@@ -101,31 +107,42 @@ void ReaderApp::Impl::draw_frontlight_bar() {
     const int bright = std::clamp(settings.frontlight_brightness, 0, 100);
     const int warm = std::clamp(settings.frontlight_warmth, 0, 100);
 
-    const auto draw_slider = [&](int id, const std::string& label, int pct, int x, int y, int w, int h) {
-        canvas.fill_rect(x, y, w, h, 15);
-        const int inner_w = w - 4;
+    const auto draw_slider_row = [&](int down_id, int slider_id, int up_id,
+                                     const std::string& label, int pct, int y) {
+        // Minus button (-1%)
+        button(down_id, "-", minus_x, y, step_w, slider_h, false, 30);
+
+        // Interactive slider bar
+        canvas.fill_rect(slider_x, y, slider_w, slider_h, 15);
+        const int inner_w = slider_w - 4;
         const int fill_w = std::clamp(pct * inner_w / 100, 0, inner_w);
         if (fill_w > 0) {
             // Muted light-gray fill (gray = 11) so the dark percentage text remains crisp and readable.
-            canvas.fill_rect(x + 2, y + 2, fill_w, h - 4, 11);
+            canvas.fill_rect(slider_x + 2, y + 2, fill_w, slider_h - 4, 11);
             if (fill_w < inner_w) {
-                canvas.fill_rect(x + 2 + fill_w - 1, y + 2, 2, h - 4, 5);
+                canvas.fill_rect(slider_x + 2 + fill_w - 1, y + 2, 2, slider_h - 4, 5);
             }
         }
-        outline(x, y, w, h, 2, 1);
-        center(label, x, top_for_middle(ui, 24, y + h / 2), w, 24, 0, true);
-        hits.push_back({x, y, w, h, id});
+        outline(slider_x, y, slider_w, slider_h, 2, 1);
+        center(label, slider_x, top_for_middle(ui, 24, y + slider_h / 2), slider_w, 24, 0, true);
+        hits.push_back({slider_x, y, slider_w, slider_h, slider_id});
+
+        // Plus button (+1%)
+        button(up_id, "+", plus_x, y, step_w, slider_h, false, 30);
     };
 
-    // Row 1: Light ON/OFF + Bright slider bar
-    const std::string power_label = on ? "Light: ON" : "Light: OFF";
-    button(FrontlightToggle, power_label, 24, bar_top + 12, 180, 54, on, 24);
-    draw_slider(FrontlightBrightSlider, "Bright  " + std::to_string(bright) + "%", bright, 220, bar_top + 12, 440, 54);
+    // Upper section: Bright & Warm sliders with - / + 1% step buttons
+    draw_slider_row(FrontlightBrightDown, FrontlightBrightSlider, FrontlightBrightUp,
+                    "Bright  " + std::to_string(bright) + "%", bright, bright_y);
+    draw_slider_row(FrontlightWarmDown, FrontlightWarmSlider, FrontlightWarmUp,
+                    "Warm  " + std::to_string(warm) + "%", warm, warm_y);
 
-    // Row 2: Dark Mode ON/OFF + Warm slider bar
+    // Lower section: Light ON/OFF and Dark ON/OFF on the same row
+    canvas.line(0, divider_y, 683, divider_y, 1, 2);
+    const std::string power_label = on ? "Light: ON" : "Light: OFF";
     const std::string dark_label = dark ? "Dark: ON" : "Dark: OFF";
-    button(DarkModeToggle, dark_label, 24, bar_top + 78, 180, 54, dark, 24);
-    draw_slider(FrontlightWarmSlider, "Warm  " + std::to_string(warm) + "%", warm, 220, bar_top + 78, 440, 54);
+    button(FrontlightToggle, power_label, 24, toggle_y, toggle_w, toggle_h, on, 24);
+    button(DarkModeToggle, dark_label, 354, toggle_y, toggle_w, toggle_h, dark, 24);
 }
 
 void ReaderApp::Impl::draw_tools() {
@@ -135,7 +152,7 @@ void ReaderApp::Impl::draw_tools() {
     hits.clear();
     load_fonts();
     if (!render_body(offset)) return;
-    const int bottom_bar_top = frontlight_supported ? 936 : toolbar_top;
+    const int bottom_bar_top = frontlight_supported ? 858 : toolbar_top;
     for (const auto &line : page.lines)
         if ((line.top < 104 && line.bottom > 104) || (line.top < bottom_bar_top && line.bottom > bottom_bar_top))
             canvas.fill_rect(0, line.top, 684, line.bottom - line.top + 1, 15);

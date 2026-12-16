@@ -114,7 +114,7 @@ bool txt_path(std::string_view path) {
     return (path[0] == '.' && (path[1] == 't' || path[1] == 'T') &&
             (path[2] == 'x' || path[2] == 'X') && (path[3] == 't' || path[3] == 'T'));
 }
-std::string local_name(const char* name) {
+std::string_view local_name_view(const char* name) {
     const char* sep = std::strrchr(name, '|');
     return sep ? sep + 1 : name;
 }
@@ -126,6 +126,11 @@ std::string_view attr_view(const char** attrs, std::string_view name) {
     return {};
 }
 std::string attr(const char** attrs, const char* name) { return std::string(attr_view(attrs, name)); }
+void append_uint(std::string& out, unsigned value) {
+    char buffer[16];
+    const auto result = std::to_chars(buffer, buffer + sizeof(buffer), value);
+    out.append(buffer, result.ptr - buffer);
+}
 namespace css = document::css;
 css::TextLanguage text_language(std::string_view tag) {
     const auto first = tag.find_first_not_of(" \t\r\n");
@@ -423,8 +428,9 @@ int hex_digit(char c) {
     if (c >= 'A' && c <= 'F') return c - 'A' + 10;
     return -1;
 }
-bool unescape(const std::string& value, std::string& out) {
+bool unescape(std::string_view value, std::string& out) {
     out.clear();
+    out.reserve(value.size());
     for (std::size_t i = 0; i < value.size(); ++i) {
         unsigned char c = value[i];
         if (c == '%') {
@@ -438,31 +444,54 @@ bool unescape(const std::string& value, std::string& out) {
     }
     return valid_utf8(out.data(), out.size());
 }
-bool path_parts(const std::string& path, std::string& result) {
-    if (path.empty() || path.front() == '/' || path.find_first_of("\\:\0", 0, 3) != std::string::npos) return false;
-    std::vector<std::string> parts;
+bool is_canonical_path(std::string_view path) {
+    if (path.empty() || path.size() > 511 || path.front() == '/' || path.back() == '/') return false;
+    std::size_t start = 0;
+    while (start < path.size()) {
+        const auto end = path.find('/', start);
+        const auto seg = path.substr(start, end == std::string_view::npos ? path.size() - start : end - start);
+        if (seg.empty() || seg == "." || seg == "..") return false;
+        for (char c : seg) if (c == '\\' || c == ':' || c == '\0') return false;
+        if (end == std::string_view::npos) break;
+        start = end + 1;
+    }
+    return true;
+}
+bool path_parts(std::string_view path, std::string& result) {
+    if (path.empty() || path.front() == '/' || path.find_first_of("\\:\0", 0, 3) != std::string_view::npos) return false;
+    if (is_canonical_path(path)) {
+        result.assign(path.data(), path.size());
+        return true;
+    }
+    std::vector<std::string_view> parts;
     std::size_t start = 0;
     while (start < path.size()) {
         auto end = path.find('/', start);
-        std::string part = path.substr(start, end == std::string::npos ? end : end - start);
+        const auto part = path.substr(start, end == std::string_view::npos ? path.size() - start : end - start);
         if (part == "..") { if (parts.empty()) return false; parts.pop_back(); }
-        else if (!part.empty() && part != ".") parts.push_back(std::move(part));
-        if (end == std::string::npos) break;
+        else if (!part.empty() && part != ".") parts.push_back(part);
+        if (end == std::string_view::npos) break;
         start = end + 1;
     }
     result.clear();
-    for (const auto& p : parts) { if (!result.empty()) result += '/'; result += p; }
+    result.reserve(path.size());
+    for (const auto p : parts) { if (!result.empty()) result += '/'; result.append(p.data(), p.size()); }
     return !result.empty() && result.size() <= 511;
 }
-bool resolve(const std::string& base, const std::string& href, std::string& resource, std::string& fragment) {
+bool resolve(std::string_view base, std::string_view href, std::string& resource, std::string& fragment) {
     auto hash = href.find('#');
     std::string path;
     if (!unescape(href.substr(0, hash), path) || path.find('?') != std::string::npos) return false;
-    if (!unescape(hash == std::string::npos ? "" : href.substr(hash + 1), fragment)) return false;
-    if (path.empty()) { resource = base; return !base.empty(); }
+    if (!unescape(hash == std::string_view::npos ? std::string_view{} : href.substr(hash + 1), fragment)) return false;
+    if (path.empty()) { resource.assign(base.data(), base.size()); return !base.empty(); }
     if (path.front() == '/' || path.find(':') != std::string::npos) return false;
     auto slash = base.rfind('/');
-    return path_parts((slash == std::string::npos ? "" : base.substr(0, slash + 1)) + path, resource);
+    if (slash == std::string_view::npos) return path_parts(path, resource);
+    std::string combined;
+    combined.reserve(slash + 1 + path.size());
+    combined.append(base.data(), slash + 1);
+    combined.append(path);
+    return path_parts(combined, resource);
 }
 std::uint16_t le16(const unsigned char* p) { return p[0] | (p[1] << 8); }
 std::uint32_t le32(const unsigned char* p) {
@@ -504,8 +533,8 @@ private:
 
 struct Xml {
     XML_Parser parser = nullptr;
-    std::function<void(const std::string&, const char**)> start;
-    std::function<void(const std::string&)> end;
+    std::function<void(std::string_view, const char**)> start;
+    std::function<void(std::string_view)> end;
     std::function<void(const char*, std::size_t)> text;
     std::function<void()> boundary;
     std::function<void()> complex_markup;
@@ -545,10 +574,12 @@ struct Xml {
         XML_SetElementHandler(parser, [](void* opaque, const char* name, const char** attrs) {
             auto& x = *static_cast<Xml*>(opaque);
             if (++x.depth > 64 || ++x.nodes > kMaxNodes) { x.stop("XML structure limit exceeded"); return; }
+            const auto local = local_name_view(name);
+            const bool check_img = x.body_resource && local == "img";
             std::size_t attributes = 0;
             for (auto p = attrs; p && *p; p += 2) {
-                const bool optional_image = x.body_resource && local_name(name) == "img" &&
-                    local_name(p[0]) == "src" && optional_image_uri(p[1]);
+                const bool optional_image = check_img &&
+                    local_name_view(p[0]) == "src" && optional_image_uri(p[1]);
                 if (++attributes > 64 || std::strlen(p[0]) > kMaxPath ||
                     (std::strlen(p[1]) > 8192 && !optional_image)) { x.stop("XML attribute limit exceeded"); return; }
             }
@@ -565,15 +596,15 @@ struct Xml {
                 x.html->observe_start(std::string(context + offset + 1, end - offset - 1));
             }
             const char* separator = std::strchr(name, '|');
-            if (separator && std::string(name, separator - name) != "http://www.w3.org/1999/xhtml") x.foreign_namespace = true;
-            if (x.start) x.start(local_name(name), attrs);
+            if (separator && std::string_view(name, separator - name) != "http://www.w3.org/1999/xhtml") x.foreign_namespace = true;
+            if (x.start) x.start(local, attrs);
             x.complete_event();
         }, [](void* opaque, const char* name) {
             auto& x = *static_cast<Xml*>(opaque);
             const auto index = XML_GetCurrentByteIndex(x.parser);
             if (x.html && index >= 0 && (index < x.html_prefix_bytes ||
                 (index == x.html_prefix_bytes && XML_GetCurrentByteCount(x.parser) == 0))) x.html->observe_end();
-            if (x.end) x.end(local_name(name));
+            if (x.end) x.end(local_name_view(name));
             --x.depth;
             x.complete_event();
         });
@@ -799,7 +830,6 @@ struct AuthorLayoutState {
         css::Element element;
         css::ComputedStyle style;
         std::size_t names_begin = 0;
-        bool suppressed = false;
     };
     struct SiblingStyle {
         const Ancestor* parent = nullptr;
@@ -817,7 +847,8 @@ struct AuthorLayoutState {
     css::Context context;
     css::WorkBudget work;
     std::array<Ancestor, 64> ancestors;
-    SiblingStyle sibling_style;
+    std::array<SiblingStyle, 4> sibling_styles;
+    std::size_t sibling_next = 0;
     std::array<char, 32 * 1024> names;
     std::size_t names_used = 0;
     css::TextLanguage book_language;
@@ -844,12 +875,15 @@ struct AuthorLayoutState {
         if (work.styles >= 64 || work.work >= work.maximum_work / 2) {
             work = {};
 #ifdef ESP_PLATFORM
-            vTaskDelay(1);
+            if (xTaskGetTickCount() - yielded_at >= pdMS_TO_TICKS(20)) {
+                vTaskDelay(1);
+                yielded_at = xTaskGetTickCount();
+            }
 #endif
         }
         auto* parent = depth ? &ancestors[depth - 1] : nullptr;
         auto& current = ancestors[depth];
-        if (sibling_style.parent == &current) sibling_style.parent = nullptr;
+        for (auto& s : sibling_styles) if (s.parent == &current) s.parent = nullptr;
         current.names_begin = names_used;
         const auto copy = [&](std::string_view value) {
             auto* destination = names.data() + names_used;
@@ -888,38 +922,46 @@ struct AuthorLayoutState {
         if (tag == "u") defaults.underline = true;
         const auto inline_style = attr_view(attrs, "style");
         const bool cacheable = parent && id.empty() && inline_style.empty() &&
-            tag.size() + classes.size() <= sibling_style.names.size();
-        const bool reuse_style = cacheable && sibling_style.parent == parent && sibling_style.language == defaults.language &&
-            sibling_style.block == block && sibling_style.heading == heading &&
-            std::string_view(sibling_style.names.data(), sibling_style.tag_bytes) == tag &&
-            std::string_view(sibling_style.names.data() + sibling_style.tag_bytes, sibling_style.class_bytes) == classes &&
-            work.styles < work.maximum_styles && work.work <= work.maximum_work &&
-            sibling_style.work <= work.maximum_work - work.work;
-        if (reuse_style) {
+            tag.size() + classes.size() <= sibling_styles[0].names.size();
+        const SiblingStyle* matched_sibling = nullptr;
+        if (cacheable && work.styles < work.maximum_styles && work.work <= work.maximum_work) {
+            for (const auto& entry : sibling_styles) {
+                if (entry.parent == parent && entry.language == defaults.language &&
+                    entry.block == block && entry.heading == heading &&
+                    entry.tag_bytes == tag.size() && entry.class_bytes == classes.size() &&
+                    entry.work <= work.maximum_work - work.work &&
+                    std::string_view(entry.names.data(), entry.tag_bytes) == tag &&
+                    std::string_view(entry.names.data() + entry.tag_bytes, entry.class_bytes) == classes) {
+                    matched_sibling = &entry;
+                    break;
+                }
+            }
+        }
+        if (matched_sibling) {
             ++work.styles;
             if (checkpoint.cancelled(checkpoint.context)) return false;
-            work.work += sibling_style.work;
-            current.style = sibling_style.computed;
+            work.work += matched_sibling->work;
+            current.style = matched_sibling->computed;
         } else {
             const auto previous_work = work.work;
             if (sheet.compute(current.element, parent ? &parent->style : nullptr, context, inline_style,
                               work, current.style, checkpoint, &defaults, &font_families) != css::Result::Complete) return false;
             if (cacheable) {
-                sibling_style.parent = parent;
-                sibling_style.tag_bytes = tag.size();
-                sibling_style.class_bytes = classes.size();
-                if (!tag.empty()) std::memcpy(sibling_style.names.data(), tag.data(), tag.size());
-                if (!classes.empty()) std::memcpy(sibling_style.names.data() + tag.size(), classes.data(), classes.size());
-                sibling_style.language = defaults.language;
-                sibling_style.block = block;
-                sibling_style.heading = heading;
-                sibling_style.work = work.work - previous_work;
-                sibling_style.computed = current.style;
+                auto& slot = sibling_styles[sibling_next++ & (sibling_styles.size() - 1)];
+                slot.parent = parent;
+                slot.tag_bytes = tag.size();
+                slot.class_bytes = classes.size();
+                if (!tag.empty()) std::memcpy(slot.names.data(), tag.data(), tag.size());
+                if (!classes.empty()) std::memcpy(slot.names.data() + tag.size(), classes.data(), classes.size());
+                slot.language = defaults.language;
+                slot.block = block;
+                slot.heading = heading;
+                slot.work = work.work - previous_work;
+                slot.computed = current.style;
             }
         }
         if (parent && parent->style.underline) current.style.underline = true;
-        current.suppressed = current.style.display == css::Display::None || (parent && parent->suppressed);
-        if (current.suppressed) current.style.display = css::Display::None;
+        if (parent && parent->style.display == css::Display::None) current.style.display = css::Display::None;
         if (!parent) context.root_font_px = current.style.font_px;
         return true;
     }
@@ -970,7 +1012,7 @@ struct ChapterParser {
 
     struct Frame {
         std::string name, path;
-        std::map<std::string, unsigned> children;
+        std::vector<std::pair<std::string, unsigned>> children;
         unsigned text_index = 0;
         std::uint32_t source_offset = 0;
         std::size_t mapping_source_length = 0;
@@ -980,10 +1022,36 @@ struct ChapterParser {
         std::size_t link = std::numeric_limits<std::size_t>::max();
         std::size_t source_node = std::numeric_limits<std::size_t>::max();
         std::string node;
+        std::uint64_t node_id = 0;
         std::size_t image = std::numeric_limits<std::size_t>::max();
         bool simple_svg = true;
         unsigned svg_images = 0, svg_width = 0, svg_height = 0;
         std::string background;
+        unsigned next_child(std::string_view child_name) {
+            for (auto& entry : children)
+                if (entry.first == child_name) return ++entry.second;
+            children.emplace_back(std::string(child_name), 1U);
+            return 1U;
+        }
+        void reset() {
+            name.clear();
+            path.clear();
+            children.clear();
+            text_index = 0;
+            source_offset = 0;
+            mapping_source_length = 0;
+            in_text = hidden = body = pre = block = has_child = false;
+            css = std::numeric_limits<std::size_t>::max();
+            kind = BlockKind::Paragraph;
+            link = std::numeric_limits<std::size_t>::max();
+            source_node = std::numeric_limits<std::size_t>::max();
+            node.clear();
+            node_id = 0;
+            image = std::numeric_limits<std::size_t>::max();
+            simple_svg = true;
+            svg_images = svg_width = svg_height = 0;
+            background.clear();
+        }
     };
     Chapter chapter;
     Chapter& result;
@@ -995,6 +1063,8 @@ struct ChapterParser {
     bool split_pending = false, captured = false, resumable = false;
     Xml xml;
     std::vector<Frame> frames;
+    std::vector<Frame> frame_pool;
+    unsigned svg_depth = 0;
     std::unique_ptr<std::uint16_t, decltype(&std::free)> fragment_ordinals{nullptr, &std::free};
     std::uint32_t block_start = 0, source_count = 0;
     std::size_t retained_metadata_bytes = 0;
@@ -1003,31 +1073,39 @@ struct ChapterParser {
     bool pending_space = false, seen_body = false;
     bool keep_mapping = true, keep_anchors = true;
     std::string last_run_node;
+    std::uint64_t next_node_id = 1, last_run_node_id = 0, pending_node_id = 0;
+    std::uint32_t room_check_budget = 0;
+    std::u32string decoded_scratch;
     Anchor pending_anchor;
     BlockKind block_kind = BlockKind::Paragraph;
     AuthorLayoutState* author = nullptr;
     css::ComputedStyle block_style, pending_space_style;
+    std::uint16_t last_retained_style_id = 0;
 #ifdef CONFIG_PICO_PAGE_LEGACY_PERF_LOG
     ChapterCallbackTiming* callback_timing = nullptr;
 #endif
 
     std::uint16_t retain_style(const css::ComputedStyle& style) {
         auto& styles = chapter.author_styles;
+        if (last_retained_style_id && last_retained_style_id <= styles.size() &&
+            styles[last_retained_style_id - 1] == style) return last_retained_style_id;
         const auto found = std::find(styles.begin(), styles.end(), style);
-        if (found != styles.end()) return static_cast<std::uint16_t>(found - styles.begin() + 1);
+        if (found != styles.end())
+            return last_retained_style_id = static_cast<std::uint16_t>(found - styles.begin() + 1);
         if (styles.size() == kAuthorStyleCount) { xml.stop(kAuthorUnavailable); return 0; }
         if (!styles.capacity()) {
             constexpr auto bytes = kAuthorStyleCount * sizeof(css::ComputedStyle);
             const bool available = memory_room(bytes)
 #ifdef ESP_PLATFORM
-                && heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) >= bytes
+                && (heap_caps_get_free_size(MALLOC_CAP_SPIRAM) >= 1024U * 1024 ||
+                    heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) >= bytes)
 #endif
                 ;
             if (!available) { xml.stop(kAuthorUnavailable); return 0; }
             styles.reserve(kAuthorStyleCount);
         }
         styles.push_back(style);
-        return static_cast<std::uint16_t>(styles.size());
+        return last_retained_style_id = static_cast<std::uint16_t>(styles.size());
     }
     void set_block_style(const css::ComputedStyle& style) { if (author) block_style = style; }
     ChapterParser(Chapter& value, const std::string& resource) : result(value) {
@@ -1036,8 +1114,8 @@ struct ChapterParser {
         auto extension = resource.substr(resource.find_last_of('.') == std::string::npos ? resource.size() : resource.find_last_of('.'));
         for (auto& c : extension) if (c >= 'A' && c <= 'Z') c += 'a' - 'A';
         xml.allow_html = extension == ".html" || extension == ".htm";
-        xml.start = [this](const std::string& name, const char** attrs) { start(name, attrs); };
-        xml.end = [this](const std::string&) { end(); };
+        xml.start = [this](std::string_view name, const char** attrs) { start(name, attrs); };
+        xml.end = [this](std::string_view) { end(); };
         xml.text = [this](const char* text, std::size_t count) { characters(text, count); };
         xml.boundary = [this]() {
             if (!frames.empty()) {
@@ -1048,6 +1126,10 @@ struct ChapterParser {
         xml.complex_markup = [this]() { if (!frames.empty() && frames.back().body) chapter.plain_dom = false; };
     }
     bool require_memory_room(std::size_t bytes) {
+        if (bytes == 0 && memory_room == platform_memory_room) {
+            if (room_check_budget) { --room_check_budget; return true; }
+            room_check_budget = 64;
+        }
 #ifdef CONFIG_PICO_PAGE_LEGACY_PERF_LOG
         const ChapterCallbackTiming::Scope timing{callback_timing, ChapterCallbackTiming::Phase::Memory};
 #endif
@@ -1185,6 +1267,7 @@ struct ChapterParser {
         chapter.split_node = inside_block;
         retained_metadata_bytes = 0; part_source_nodes = 0;
         block_start = 0; source_count = 0; pending_space = false; last_run_node.clear();
+        last_run_node_id = 0; last_retained_style_id = 0;
         for (auto& frame : frames) frame.source_node = frame.link = frame.image = none;
         for (auto& [frame, node] : open) {
             ++part_source_nodes;
@@ -1225,8 +1308,33 @@ struct ChapterParser {
         }
         retained_metadata_bytes += source->node.size() + source->resource.size();
         if (chapter.runs.size() >= 8192 || retained_metadata_bytes > 512 * 1024) { xml.stop("Chapter source mapping limit exceeded"); return; }
+        last_run_node_id = 0;
         if (keep_anchors) chapter.runs.push_back({begin, begin + 1, *source, false, style ? retain_style(*style) : std::uint16_t{0}});
         else { chapter.runs.push_back({begin, begin + 1, {{}, {}, source->offset}}); last_run_node = source->node; }
+    }
+    template <typename ResolveStyle>
+    void append_node_scalar(char32_t cp, const std::string& node_path, std::uint64_t node_id,
+                            std::uint32_t source_offset, ResolveStyle resolve_style) {
+        if ((split_pending || hard_full()) && !next_part()) return;
+        const auto begin = static_cast<std::uint32_t>(chapter.text.size());
+        if (!append_text_scalar(cp)) return;
+        if (!chapter.runs.empty()) {
+            auto& last = chapter.runs.back();
+            if (last.end == begin && last.source.offset + last.end - last.begin == source_offset &&
+                ((node_id && last_run_node_id == node_id) ||
+                 (keep_anchors ? last.source.node : last_run_node) == node_path)) {
+                ++last.end;
+                return;
+            }
+        }
+        retained_metadata_bytes += node_path.size() + chapter.resource.size();
+        if (chapter.runs.size() >= 8192 || retained_metadata_bytes > 512 * 1024) { xml.stop("Chapter source mapping limit exceeded"); return; }
+        last_run_node_id = node_id;
+        if (keep_anchors) {
+            const auto style_id = resolve_style();
+            if (!xml.error.empty()) return;
+            chapter.runs.push_back({begin, begin + 1, {chapter.resource, node_path, source_offset}, false, style_id});
+        } else { chapter.runs.push_back({begin, begin + 1, {{}, {}, source_offset}}); last_run_node = node_path; }
     }
     bool place_media(const std::string& label, const std::string& path, std::uint32_t& begin,
                      const css::ComputedStyle* style = nullptr) {
@@ -1240,11 +1348,12 @@ struct ChapterParser {
         for (auto c : scalar) append(c, nullptr);
         retained_metadata_bytes += path.size() + chapter.resource.size();
         if (chapter.runs.size() >= 8192 || retained_metadata_bytes > 512 * 1024) { xml.stop("Chapter source mapping limit exceeded"); return false; }
+        last_run_node_id = 0;
         if (keep_anchors) chapter.runs.push_back({begin, static_cast<std::uint32_t>(chapter.text.size()), {chapter.resource, path, 0}, true, style ? retain_style(*style) : std::uint16_t{0}});
         else { chapter.runs.push_back({begin, static_cast<std::uint32_t>(chapter.text.size()), {}, true}); last_run_node = path; }
         return true;
     }
-    void start(const std::string& name, const char** attrs) {
+    void start(std::string_view name, const char** attrs) {
 #ifdef CONFIG_PICO_PAGE_LEGACY_PERF_LOG
         const ChapterCallbackTiming::Scope callback{callback_timing, ChapterCallbackTiming::Phase::Markup};
 #endif
@@ -1253,7 +1362,7 @@ struct ChapterParser {
                 if (!attr_view(attributes, property).empty()) return false;
             // calibre writes "none" on its cover page; the image then covers the whole viewBox and
             // is drawn fitted with its own aspect ratio, as for "xMidYMid meet".
-            const auto aspect = attr(attributes, "preserveAspectRatio");
+            const auto aspect = attr_view(attributes, "preserveAspectRatio");
             return aspect.empty() || aspect == "xMidYMid meet" || aspect == "none";
         };
         if (!require_memory_room(0)) return;
@@ -1266,30 +1375,48 @@ struct ChapterParser {
             "style", "sub", "sup", "title", "u", "ul"
         };
         if (chapter.plain_dom && (xml.foreign_namespace || !attr_view(attrs, "space").empty() ||
-            !std::binary_search(std::begin(plain_elements), std::end(plain_elements), std::string_view{name})))
+            !std::binary_search(std::begin(plain_elements), std::end(plain_elements), name)))
             chapter.plain_dom = false;
-        Frame frame; frame.name = name;
+        Frame frame;
+        if (!frame_pool.empty()) {
+            frame = std::move(frame_pool.back());
+            frame_pool.pop_back();
+            frame.reset();
+        }
+        frame.name.assign(name.data(), name.size());
         {
 #ifdef CONFIG_PICO_PAGE_LEGACY_PERF_LOG
             const ChapterCallbackTiming::Scope timing{callback_timing, ChapterCallbackTiming::Phase::Anchors};
 #endif
             if (!frames.empty()) {
                 auto& parent = frames.back(); parent.in_text = false; parent.has_child = true;
-                frame.path = parent.path + '/' + name + '[' + std::to_string(++parent.children[name]) + ']';
+                const auto ordinal = parent.next_child(name);
+                frame.path.reserve(parent.path.size() + name.size() + 12);
+                frame.path.append(parent.path);
+                frame.path.push_back('/');
+                frame.path.append(name.data(), name.size());
+                frame.path.push_back('[');
+                append_uint(frame.path, ordinal);
+                frame.path.push_back(']');
                 frame.hidden = parent.hidden; frame.body = parent.body; frame.pre = parent.pre;
-            } else frame.path = '/' + name + "[1]";
+            } else {
+                frame.path.reserve(name.size() + 4);
+                frame.path.push_back('/');
+                frame.path.append(name.data(), name.size());
+                frame.path.append("[1]");
+            }
         }
         if (frame.path.size() > kMaxPath) { xml.stop("Source path length limit exceeded"); return; }
-        for (auto& ancestor : frames) if (ancestor.name == "svg" && ancestor.image < chapter.images.size()) {
+        if (svg_depth) for (auto& ancestor : frames) if (ancestor.name == "svg" && ancestor.image < chapter.images.size()) {
             const bool direct = &ancestor == &frames.back();
             if (direct && name == "image") {
                 ++ancestor.svg_images;
-                const auto zero = [](const std::string& s) { return s.empty() || s == "0" || s == "0.0"; };
-                const auto width = attr(attrs, "width"), height = attr(attrs, "height");
-                if (!zero(attr(attrs, "x")) || !zero(attr(attrs, "y")) || !simple_image_style(attrs) ||
+                const auto zero = [](std::string_view s) { return s.empty() || s == "0" || s == "0.0"; };
+                const auto width = attr_view(attrs, "width"), height = attr_view(attrs, "height");
+                if (!zero(attr_view(attrs, "x")) || !zero(attr_view(attrs, "y")) || !simple_image_style(attrs) ||
                     width != std::to_string(ancestor.svg_width) || height != std::to_string(ancestor.svg_height)) ancestor.simple_svg = false;
                 std::string resource, fragment;
-                if (resolve(chapter.resource, attr(attrs, "href"), resource, fragment) && fragment.empty())
+                if (resolve(chapter.resource, attr_view(attrs, "href"), resource, fragment) && fragment.empty())
                     chapter.images[ancestor.image].resource = std::move(resource);
                 else ancestor.simple_svg = false;
             } else if (!direct || (name != "title" && name != "desc")) ancestor.simple_svg = false;
@@ -1307,24 +1434,24 @@ struct ChapterParser {
                 auto url = inline_css.substr(at + 4, close - at - 4);
                 const auto first = url.find_first_not_of(" \t'\""), last = url.find_last_not_of(" \t'\"");
                 std::string fragment;
-                if (first != std::string::npos && (!resolve(chapter.resource, std::string(url.substr(first, last - first + 1)), frame.background, fragment) || !fragment.empty()))
+                if (first != std::string::npos && (!resolve(chapter.resource, url.substr(first, last - first + 1), frame.background, fragment) || !fragment.empty()))
                     frame.background.clear();
             }
         }
         if (!author && name == "style" && retain_css("")) frame.css = chapter.css_sources.size() - 1;
-        if (!author && name == "link" && token(attr(attrs, "rel"), "stylesheet")) {
+        if (!author && name == "link" && token(attr_view(attrs, "rel"), "stylesheet")) {
             std::string resource, fragment;
-            if (css_links.size() < 64 && resolve(chapter.resource, attr(attrs, "href"), resource, fragment) && fragment.empty())
+            if (css_links.size() < 64 && resolve(chapter.resource, attr_view(attrs, "href"), resource, fragment) && fragment.empty())
                 css_links.push_back(std::move(resource));
             else { chapter.plain_dom = false; warn(chapter, "External or excessive stylesheet references are not loaded"); }
         }
-        if (!author && (!inline_css.empty() || name == "style" || (name == "link" && token(attr(attrs, "rel"), "stylesheet")))) warn(chapter, "CSS is rendered with basic document styles");
+        if (!author && (!inline_css.empty() || name == "style" || (name == "link" && token(attr_view(attrs, "rel"), "stylesheet")))) warn(chapter, "CSS is rendered with basic document styles");
         if (name == "script") warn(chapter, "Scripts are not executed");
         frame.block = name == "p" || name == "div" || name == "section" || name == "article" || name == "aside" || name == "blockquote" || name == "li" || name == "pre" || name == "tr" || name == "table" || name == "dl" || name == "dt" || name == "dd" || (name.size() == 2 && name[0] == 'h' && name[1] >= '1' && name[1] <= '6');
         if (name.size() == 2 && name[0] == 'h' && name[1] >= '1' && name[1] <= '6') frame.kind = BlockKind::Heading;
         else if (name == "li") frame.kind = BlockKind::ListItem;
         else if (name == "pre") { frame.kind = BlockKind::Preformatted; frame.pre = true; }
-        if (attr(attrs, "space") == "preserve") frame.pre = true;
+        if (attr_view(attrs, "space") == "preserve") frame.pre = true;
         const css::ComputedStyle* style = nullptr;
         if (author) {
             const bool block = frame.block || name == "body";
@@ -1344,32 +1471,39 @@ struct ChapterParser {
                 if (style && frame.block) set_block_style(*style);
             }
             if (name == "td" || name == "th") { if (!chapter.text.empty() && chapter.text.back() != U'\n') append(U'\t', nullptr); warn(chapter, "Tables are rendered as text rows"); }
-            auto id = attr(attrs, "id");
-            if (!id.empty() && !record_fragment(std::move(id))) return;
-            if (name == "a" && !attr(attrs, "href").empty()) {
-                DocumentLink link; link.begin = static_cast<std::uint32_t>(chapter.text.size());
-                auto href = attr(attrs, "href");
-                if (!resolve(chapter.resource, href, link.resource, link.fragment)) { link.external = true; link.resource = href; }
-                retained_metadata_bytes += link.resource.size() + link.fragment.size();
-                if (chapter.links.size() >= 2048 || retained_metadata_bytes > 512 * 1024) { xml.stop("Chapter link limit exceeded"); return; }
-                frame.link = chapter.links.size(); chapter.links.push_back(std::move(link));
+            const auto id = attr_view(attrs, "id");
+            if (!id.empty() && !record_fragment(std::string(id))) return;
+            if (name == "a") {
+                const auto href = attr_view(attrs, "href");
+                if (!href.empty()) {
+                    DocumentLink link; link.begin = static_cast<std::uint32_t>(chapter.text.size());
+                    if (!resolve(chapter.resource, href, link.resource, link.fragment)) { link.external = true; link.resource.assign(href.data(), href.size()); }
+                    retained_metadata_bytes += link.resource.size() + link.fragment.size();
+                    if (chapter.links.size() >= 2048 || retained_metadata_bytes > 512 * 1024) { xml.stop("Chapter link limit exceeded"); return; }
+                    frame.link = chapter.links.size(); chapter.links.push_back(std::move(link));
+                }
             }
             if (name == "img" || name == "image" || name == "svg" || name == "math" || name == "audio" || name == "video" || name == "object") {
-                const std::string label = name == "img" || name == "image" ? "[图片：" + (attr(attrs, "alt").empty() ? "未渲染" : attr(attrs, "alt")) + "]" : "[不支持的媒体：" + name + "]";
+                const auto alt_view = attr_view(attrs, "alt");
+                const std::string label = name == "img" || name == "image"
+                    ? "[图片：" + (alt_view.empty() ? std::string("未渲染") : std::string(alt_view)) + "]"
+                    : "[不支持的媒体：" + std::string(name) + "]";
                 std::uint32_t begin;
                 if (!place_media(label, frame.path, begin, style)) return;
                 if (name == "img" || name == "image" || name == "svg") {
                     if (chapter.images.size() >= 256) { xml.stop("Chapter image reference limit exceeded"); return; }
-                    DocumentImage image{begin, static_cast<std::uint32_t>(chapter.text.size()), "", attr(attrs, "alt"), {chapter.resource, frame.path, 0}};
+                    DocumentImage image{begin, static_cast<std::uint32_t>(chapter.text.size()), "", std::string(alt_view), {chapter.resource, frame.path, 0}};
                     std::string fragment;
-                    if (name != "svg" && (!resolve(chapter.resource, attr(attrs, name == "img" ? "src" : "href"), image.resource, fragment) || !fragment.empty())) image.resource.clear();
-                    if (name == "img" && optional_image_uri(attr(attrs, "src")))
+                    const auto src_view = attr_view(attrs, name == "img" ? "src" : "href");
+                    if (name != "svg" && (!resolve(chapter.resource, src_view, image.resource, fragment) || !fragment.empty())) image.resource.clear();
+                    if (name == "img" && optional_image_uri(src_view))
                         warn(chapter, "Inline or source-denied image uses an explicit placeholder");
                     retained_metadata_bytes += image.resource.size() + image.alt.size() + image.source.node.size();
                     if (retained_metadata_bytes > 512 * 1024) { xml.stop("Chapter image metadata limit exceeded"); return; }
                     frame.image = chapter.images.size();
                     chapter.images.push_back(std::move(image));
                     if (name == "svg") {
+                        ++svg_depth;
                         unsigned left = 1, top = 1; char trailing = 0;
                         const auto view_box = attr(attrs, "viewBox");
                         frame.simple_svg = std::sscanf(view_box.c_str(), "%u %u %u %u %c", &left, &top, &frame.svg_width, &frame.svg_height, &trailing) == 4 &&
@@ -1389,7 +1523,10 @@ struct ChapterParser {
 #endif
         if (frames.empty()) return;
         auto frame = std::move(frames.back()); frames.pop_back();
-        if (frame.name == "svg" && frame.image < chapter.images.size() && (!frame.simple_svg || frame.svg_images != 1)) chapter.images[frame.image].resource.clear();
+        if (frame.name == "svg" && frame.image < chapter.images.size()) {
+            if (svg_depth) --svg_depth;
+            if (!frame.simple_svg || frame.svg_images != 1) chapter.images[frame.image].resource.clear();
+        }
         if (frame.link != std::numeric_limits<std::size_t>::max()) chapter.links[frame.link].end = static_cast<std::uint32_t>(chapter.text.size());
         if (!frame.background.empty() && part == 0 && !captured && chapter.text.empty()) {
             std::uint32_t begin;
@@ -1400,11 +1537,13 @@ struct ChapterParser {
             warn(chapter, "Images and media use explicit placeholders");
         }
         if (frame.body && !frame.hidden && frame.block) finish_block();
+        const bool closed_block_or_image = frame.block || frame.image != std::numeric_limits<std::size_t>::max();
+        if (frame_pool.size() < 8) frame_pool.push_back(std::move(frame));
         if (frames.empty()) return;
         frames.back().in_text = false;
         if (!author) { block_kind = frames.back().kind; return; }
         author->names_used = author->ancestors[frames.size()].names_begin;
-        if (frame.block || frame.image != std::numeric_limits<std::size_t>::max()) {
+        if (closed_block_or_image) {
             const auto parent = std::find_if(frames.rbegin(), frames.rend(), [](const Frame& f) { return f.block; });
             block_kind = parent == frames.rend() ? BlockKind::Paragraph : parent->kind;
             if (parent != frames.rend()) set_block_style(author->ancestors[frames.size() - 1 - (parent - frames.rbegin())].style);
@@ -1442,7 +1581,7 @@ struct ChapterParser {
             frame.mapping_source_length = std::min(kKoreaderTextSplitScalars, frame.mapping_source_length + length);
             if (frame.mapping_source_length >= kKoreaderTextSplitScalars) chapter.long_source_node = true;
         }
-        std::u32string scalars;
+        auto& scalars = decoded_scratch;
         if (!decode(bytes, size, scalars)) { xml.stop("Invalid UTF-8 XML text"); return; }
         source_count += static_cast<std::uint32_t>(scalars.size());
         if (source_count > kMaxText * 2) { xml.stop("Chapter source scalar limit exceeded"); return; }
@@ -1454,7 +1593,15 @@ struct ChapterParser {
 #ifdef CONFIG_PICO_PAGE_LEGACY_PERF_LOG
             const ChapterCallbackTiming::Scope anchor_timing{callback_timing, ChapterCallbackTiming::Phase::Anchors};
 #endif
-            if (new_node) frame.node = frame.path + "/text()[" + std::to_string(frame.text_index) + ']';
+            if (new_node) {
+                frame.node.clear();
+                frame.node.reserve(frame.path.size() + 18);
+                frame.node.append(frame.path);
+                frame.node.append("/text()[");
+                append_uint(frame.node, frame.text_index);
+                frame.node.push_back(']');
+                frame.node_id = ++next_node_id;
+            }
             retained_metadata_bytes += frame.node.size();
             if (part_source_nodes >= 8192 || retained_metadata_bytes > 512 * 1024) { xml.stop("Chapter source node limit exceeded"); return; }
             ++part_source_nodes;
@@ -1463,25 +1610,40 @@ struct ChapterParser {
         }
         if (keep_mapping) {
             auto& raw = chapter.source_nodes[frame.source_node].text;
-            const auto size = raw.size() + scalars.size();
-            if (size > raw.capacity() && !require_memory_room(sizeof(char32_t) * std::max(2 * raw.capacity(), size))) return;
+            const auto raw_size = raw.size() + scalars.size();
+            if (raw_size > raw.capacity() && !require_memory_room(sizeof(char32_t) * std::max(2 * raw.capacity(), raw_size))) return;
             raw += scalars;
         }
-        auto source = [&] {
-#ifdef CONFIG_PICO_PAGE_LEGACY_PERF_LOG
-            const ChapterCallbackTiming::Scope anchor_timing{callback_timing, ChapterCallbackTiming::Phase::Anchors};
-#endif
-            return Anchor{chapter.resource, frame.node, 0};
-        }();
         const auto* style = author ? &author->ancestors[frames.size() - 1].style : nullptr;
+        std::uint16_t style_id = 0;
+        std::uint32_t resolved_style_part = kLastChapterPart;
+        const auto current_style_id = [&]() -> std::uint16_t {
+            if (style && resolved_style_part != part) {
+                style_id = retain_style(*style);
+                resolved_style_part = part;
+            }
+            return style_id;
+        };
+        const auto pending_style_id = [&]() -> std::uint16_t {
+            return style ? retain_style(pending_space_style) : 0;
+        };
         for (auto cp : scalars) {
-            source.offset = frame.source_offset++;
+            const auto cp_offset = frame.source_offset++;
             if (!frame.pre && space(cp)) {
-                if (!pending_space && chapter.text.size() > block_start && chapter.text.back() != U'\n') { pending_space = true; pending_anchor = source; if (style) pending_space_style = *style; }
+                if (!pending_space && chapter.text.size() > block_start && chapter.text.back() != U'\n') {
+                    pending_space = true;
+                    pending_anchor = {chapter.resource, frame.node, cp_offset};
+                    pending_node_id = frame.node_id;
+                    if (style) pending_space_style = *style;
+                }
                 continue;
             }
-            if (pending_space) { append(U' ', &pending_anchor, style ? &pending_space_style : nullptr); pending_space = false; }
-            append(cp, &source, style);
+            if (pending_space) {
+                append_node_scalar(U' ', pending_anchor.node, pending_node_id, pending_anchor.offset, pending_style_id);
+                pending_space = false;
+                if (!xml.error.empty()) return;
+            }
+            append_node_scalar(cp, frame.node, frame.node_id, cp_offset, current_style_id);
             if (!xml.error.empty()) return;
         }
     }
@@ -2313,8 +2475,9 @@ bool EpubDocument::open_impl(const std::string& path, std::string& error, OpenMo
     Xml container;
     std::string package;
     bool rootfile_found = false;
-    container.start = [&](const std::string& name, const char** attrs) {
-        if (!rootfile_found && name == "rootfile" && (attr(attrs, "media-type").empty() || attr(attrs, "media-type") == "application/oebps-package+xml")) {
+    container.start = [&](std::string_view name, const char** attrs) {
+        const auto media_type = attr_view(attrs, "media-type");
+        if (!rootfile_found && name == "rootfile" && (media_type.empty() || media_type == "application/oebps-package+xml")) {
             rootfile_found = true; package = attr(attrs, "full-path");
         }
     };
@@ -2334,13 +2497,13 @@ bool EpubDocument::open_impl(const std::string& path, std::string& error, OpenMo
         unsigned metadata_depth = 0;
         bool missing_package = false;
         Xml opf;
-        opf.start = [&](const std::string& name, const char** attrs) {
+        opf.start = [&](std::string_view name, const char** attrs) {
             if (elements.empty() && name != "package") { missing_package = true; opf.stop("Missing EPUB package"); return; }
-            const auto parent = elements.empty() ? std::string{} : elements.back();
+            const std::string_view parent = elements.empty() ? std::string_view{} : std::string_view{elements.back()};
             if (parent == "metadata") {
-                if (name == "meta" && attr(attrs, "name") == "cover") budget.replace(opf, cover_id, attr(attrs, "content"));
+                if (name == "meta" && attr_view(attrs, "name") == "cover") budget.replace(opf, cover_id, attr(attrs, "content"));
                 if (!metadata_depth && (name == "title" || name == "creator" || name == "language")) {
-                    metadata_name = name; metadata_depth = opf.depth;
+                    metadata_name.assign(name.data(), name.size()); metadata_depth = opf.depth;
                 }
             }
             if (name == "item" && parent == "manifest") {
@@ -2353,15 +2516,15 @@ bool EpubDocument::open_impl(const std::string& path, std::string& error, OpenMo
                 if (!budget.add(opf, id.size())) return;
                 if (!itemrefs.append(opf, {std::move(id), attr_view(attrs, "linear") != "no"})) return;
             }
-            if (name == "reference" && parent == "guide" && token(attr(attrs, "type"), "cover")) {
+            if (name == "reference" && parent == "guide" && token(attr_view(attrs, "type"), "cover")) {
                 auto href = attr(attrs, "href");
                 if (!budget.add(opf, href.size())) return;
                 if (!guide_covers.append(opf, std::move(href))) return;
             }
-            elements.push_back(name);
+            elements.emplace_back(name.data(), name.size());
         };
         opf.text = [&](const char* value, std::size_t count) { if (metadata_depth) budget.append(opf, text, value, count); };
-        opf.end = [&](const std::string&) {
+        opf.end = [&](std::string_view) {
             // Expat may deliver an empty element's end callback after start aborts parsing.
             if (!opf.error.empty()) return;
             if (metadata_depth == opf.depth) {
@@ -2451,6 +2614,7 @@ bool EpubDocument::open_impl(const std::string& path, std::string& error, OpenMo
         Xml xml;
         auto toc_budget = budget;
         std::vector<TocEntry> toc;
+        toc.reserve(std::min<std::size_t>(parsed->spine.size(), kMaxTocEntries));
         struct OpenEntry { std::size_t index; unsigned depth; };
         std::vector<OpenEntry> open, texts;
         std::vector<unsigned> toc_navs;
@@ -2460,7 +2624,7 @@ bool EpubDocument::open_impl(const std::string& path, std::string& error, OpenMo
             if (toc.size() >= kMaxTocEntries) { xml.stop("Navigation entry limit exceeded"); return false; }
             toc.push_back({}); return true;
         };
-        xml.start = [&](const std::string& name, const char** attrs) {
+        xml.start = [&](std::string_view name, const char** attrs) {
             if (is_ncx) {
                 if (name == "navPoint") {
                     if (!add_entry()) return;
@@ -2471,18 +2635,18 @@ bool EpubDocument::open_impl(const std::string& path, std::string& error, OpenMo
                 } else if (!open.empty() && name == "content") {
                     auto& entry = toc[open.back().index];
                     std::string resource = entry.resource, fragment = entry.fragment;
-                    resolve(*source, attr(attrs, "src"), resource, fragment);
+                    resolve(*source, attr_view(attrs, "src"), resource, fragment);
                     toc_budget.replace(xml, entry.resource, std::move(resource));
                     toc_budget.replace(xml, entry.fragment, std::move(fragment));
                 }
             } else {
-                if (name == "nav" && token(attr(attrs, "type"), "toc")) toc_navs.push_back(xml.depth);
+                if (name == "nav" && token(attr_view(attrs, "type"), "toc")) toc_navs.push_back(xml.depth);
                 if (name == "ol") ++lists;
                 if (name == "a" && !toc_navs.empty()) {
                     if (!add_entry()) return;
                     auto& entry = toc.back(); entry.depth = lists ? lists - 1 : 0;
                     std::string resource, fragment;
-                    if (resolve(*source, attr(attrs, "href"), resource, fragment)) {
+                    if (resolve(*source, attr_view(attrs, "href"), resource, fragment)) {
                         toc_budget.replace(xml, entry.resource, std::move(resource));
                         toc_budget.replace(xml, entry.fragment, std::move(fragment));
                     }
@@ -2496,7 +2660,7 @@ bool EpubDocument::open_impl(const std::string& path, std::string& error, OpenMo
                     toc_budget.append(xml, toc[texts.back().index].label, value, count);
             } else for (const auto& entry : open) toc_budget.append(xml, toc[entry.index].label, value, count);
         };
-        xml.end = [&](const std::string& name) {
+        xml.end = [&](std::string_view name) {
             if (is_ncx) {
                 if (name == "text" && !texts.empty() && texts.back().depth == xml.depth) texts.pop_back();
                 if (name == "navPoint" && !open.empty()) open.pop_back();
@@ -2791,6 +2955,11 @@ bool EpubDocument::Impl::read_chapter_stream(std::size_t index, Chapter& chapter
         if (!stream->iterator) return abort("Cannot initialize EPUB stream");
         const auto scalars = std::min<std::size_t>(entry->bytes, kMaxText) + 1024;
         if (memory_room(scalars * sizeof(char32_t))) stream->parser.chapter.text.reserve(scalars);
+        const auto expected_blocks = std::min<std::size_t>(entry->bytes / 64 + 16, 1024);
+        if (memory_room(expected_blocks * (sizeof(TextBlock) + sizeof(TextRun)))) {
+            stream->parser.chapter.blocks.reserve(expected_blocks);
+            stream->parser.chapter.runs.reserve(expected_blocks);
+        }
         chapter_stream = std::move(stream);
     }
     struct StreamCall {
@@ -2959,7 +3128,7 @@ std::unique_ptr<AuthorLayoutState> EpubDocument::Impl::prepare_author_styles(
     const auto accepts_media = [](std::string_view media) { return media.empty() || media == "all" || media == "screen"; };
     Xml head;
     head.body_resource = true;
-    head.start = [&](const std::string& name, const char** attrs) {
+    head.start = [&](std::string_view name, const char** attrs) {
         if (name == "body") { head.stop(kPartComplete); return; }
         if (!accepts_media(attr_view(attrs, "media"))) return;
         if (name == "style") {
@@ -2972,11 +3141,11 @@ std::unique_ptr<AuthorLayoutState> EpubDocument::Impl::prepare_author_styles(
             const auto href = attr_view(attrs, "href");
             if (href.empty() || href.size() > 3 * 512) return;
             std::string path, fragment;
-            if (resolve(resource, std::string(href), path, fragment) && fragment.empty())
+            if (resolve(resource, href, path, fragment) && fragment.empty())
                 sources.push_back({std::string(path.data(), path.size())});
         }
     };
-    head.end = [&](const std::string& name) { if (name == "style") inline_source = false; };
+    head.end = [&](std::string_view name) { if (name == "style") inline_source = false; };
     head.text = [&](const char* text, std::size_t count) {
         if (!inline_source) return;
         if (count > kAuthorSourceBytes - bytes) { head.stop(kAuthorUnavailable); return; }

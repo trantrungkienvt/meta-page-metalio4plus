@@ -36,6 +36,10 @@ struct Writer {
     std::string bytes;
     std::size_t size = 0;
     bool measuring = true, okay = true;
+    bool aborted(const std::function<bool()>& stop) {
+        if (okay && stop && stop()) okay = false;
+        return !okay;
+    }
     void word(std::uint32_t n) {
         if (!okay || size > limit - 4) { okay = false; return; }
         size += 4;
@@ -45,17 +49,25 @@ struct Writer {
         }
     }
     template<class Word>
-    void words(const Word* data, std::size_t count) {
+    void words(const Word* data, std::size_t count, const std::function<bool()>& stop = {}) {
         static_assert(sizeof(Word) == 4);
         if (!okay || count > (limit - size) / 4) { okay = false; return; }
         const std::size_t byte_count = count * 4;
-        size += byte_count;
-        if (!measuring && byte_count) {
-            if constexpr (kLittleEndian) bytes.append(reinterpret_cast<const char*>(data), byte_count);
-            else for (std::size_t j = 0; j < count; ++j) {
-                const auto n = static_cast<std::uint32_t>(data[j]);
-                for (unsigned i = 0; i < 4; ++i) bytes.push_back(static_cast<char>(n >> (8 * i)));
+        if (measuring) { size += byte_count; return; }
+        std::size_t offset = 0;
+        while (offset < count) {
+            if (aborted(stop)) return;
+            const std::size_t batch = std::min<std::size_t>(256, count - offset);
+            if constexpr (kLittleEndian) {
+                bytes.append(reinterpret_cast<const char*>(data + offset), batch * 4);
+            } else {
+                for (std::size_t j = 0; j < batch; ++j) {
+                    const auto n = static_cast<std::uint32_t>(data[offset + j]);
+                    for (unsigned i = 0; i < 4; ++i) bytes.push_back(static_cast<char>(n >> (8 * i)));
+                }
             }
+            size += batch * 4;
+            offset += batch;
         }
     }
     void str(const std::string& s) {
@@ -186,11 +198,11 @@ void encode(Writer& w, const EpubDocument& doc, const Chapter& c, bool original,
     if (original) encode_author(w, c, stop);
     else w.word(c.starts_in_paragraph);
     w.word(static_cast<std::uint32_t>(c.text.size()));
-    w.words(c.text.data(), c.text.size());
-    if (stop && stop()) return;
+    w.words(c.text.data(), c.text.size(), stop);
+    if (!w.okay) return;
     w.word(static_cast<std::uint32_t>(c.txt_soft_breaks.size()));
-    w.words(c.txt_soft_breaks.data(), c.txt_soft_breaks.size());
-    if (stop && stop()) return;
+    w.words(c.txt_soft_breaks.data(), c.txt_soft_breaks.size(), stop);
+    if (!w.okay) return;
     w.word(static_cast<std::uint32_t>(c.blocks.size()));
     for (const auto& b : c.blocks) {
         if (stop && stop()) return;

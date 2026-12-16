@@ -79,8 +79,8 @@ bool apply(toml_datum_t table, bool book, ReaderSettings& settings, ConfigDiagno
     }
     if (!(book ? allowed_fields(table, {"schema_version", "reader", "display"}, "", diagnostic)
                : allowed_fields(table, {"schema_version", "reader", "display", "library", "power", "frontlight", "controls", "status_bar", "network", "dictionary", "onboarding", "system", "statistics"}, "", diagnostic)) ||
-        !allowed_fields(toml_get(table, "reader"), {"font", "font_weight", "original_weight_adjustment", "font_size_px", "line_height", "margin_x_px", "paragraph_gap_lines", "indent_chars", "justify", "fullscreen_reading", "original_epub", "txt_reflow"}, "reader", diagnostic) ||
-        !allowed_fields(toml_get(table, "display"), {"refresh_preset", "balanced_full_refresh_pages", "fast_full_refresh_pages", "dark_mode"}, "display", diagnostic) ||
+        !allowed_fields(toml_get(table, "reader"), {"font", "font_weight", "original_weight_adjustment", "font_size_px", "line_height", "margin_x_px", "paragraph_gap_lines", "indent_chars", "justify", "fullscreen_reading", "original_epub", "txt_reflow", "fallback_fonts"}, "reader", diagnostic) ||
+        !allowed_fields(toml_get(table, "display"), {"refresh_preset", "balanced_full_refresh_pages", "fast_full_refresh_pages", "dark_mode", "vcom_mv"}, "display", diagnostic) ||
         !allowed_fields(toml_get(table, "library"), {"roots", "view", "sort", "folders"}, "library", diagnostic) ||
         !allowed_fields(toml_get(table, "dictionary"), {"enabled"}, "dictionary", diagnostic) ||
         !allowed_fields(toml_get(table, "system"), {"language"}, "system", diagnostic) ||
@@ -197,6 +197,14 @@ bool apply(toml_datum_t table, bool book, ReaderSettings& settings, ConfigDiagno
         diagnostic.detail = "expected boolean";
         if (value.type != TOML_BOOLEAN) return false;
         settings.dark_mode = value.u.boolean;
+    }
+    value = toml_seek(table, "display.vcom_mv");
+    if (value.type != TOML_UNKNOWN) {
+        diagnostic.field = "display.vcom_mv";
+        diagnostic.detail = "expected integer in range 1000..3000";
+        if (value.type != TOML_INT64 || value.u.int64 < 1000 || value.u.int64 > 3000) return false;
+        const int snapped = static_cast<int>(((value.u.int64 + 25) / 50) * 50);
+        settings.panel_vcom_mv = std::clamp(snapped, 1000, 3000);
     }
     value = toml_seek(table, "onboarding.in_progress");
     if (value.type != TOML_UNKNOWN) {
@@ -456,6 +464,21 @@ bool apply(toml_datum_t table, bool book, ReaderSettings& settings, ConfigDiagno
         }
         settings.dictionary_enabled = std::move(enabled);
     }
+    value = toml_seek(table, "reader.fallback_fonts");
+    if (value.type != TOML_UNKNOWN) {
+        diagnostic.field = "reader.fallback_fonts";
+        diagnostic.detail = "expected up to 6 unique font paths relative to Fonts";
+        if (value.type != TOML_ARRAY || value.u.arr.size > 6) return false;
+        std::vector<std::string> fallbacks;
+        for (int index = 0; index < value.u.arr.size; ++index) {
+            std::string path;
+            if (!string_value(value.u.arr.elem[index], path) || path.rfind("Fonts/", 0) != 0 ||
+                !store_internal::relative_path(path) ||
+                std::find(fallbacks.begin(), fallbacks.end(), path) != fallbacks.end()) return false;
+            fallbacks.push_back(std::move(path));
+        }
+        settings.fallback_fonts = std::move(fallbacks);
+    }
     value = toml_seek(table, "library.roots");
     if (value.type != TOML_UNKNOWN) {
         diagnostic.field = "library.roots";
@@ -542,6 +565,12 @@ SettingValues setting_values(const ReaderSettings& values, bool global = false) 
             enabled += quoted(path);
         }
         fields.emplace_back("dictionary.enabled", enabled + "]");
+        std::string fallbacks = "[";
+        for (const auto& path : values.fallback_fonts) {
+            if (fallbacks.size() > 1) fallbacks += ", ";
+            fallbacks += quoted(path);
+        }
+        fields.emplace_back("reader.fallback_fonts", fallbacks + "]");
         fields.emplace_back("system.language", quoted(i18n::language_code(values.language)));
         fields.emplace_back("onboarding.in_progress", values.onboarding_in_progress ? "true" : "false");
         const auto& stats = values.statistics;
@@ -562,6 +591,7 @@ SettingValues setting_values(const ReaderSettings& values, bool global = false) 
         fields.emplace_back("frontlight.brightness", std::to_string(values.frontlight_brightness));
         fields.emplace_back("frontlight.warmth", std::to_string(values.frontlight_warmth));
         fields.emplace_back("display.dark_mode", values.dark_mode ? "true" : "false");
+        fields.emplace_back("display.vcom_mv", std::to_string(values.panel_vcom_mv));
         fields.emplace_back("controls.key_vol_up", quoted(values.key_vol_up));
         fields.emplace_back("controls.key_ai", quoted(values.key_ai));
         fields.emplace_back("controls.key_vol_down", quoted(values.key_vol_down));
@@ -767,6 +797,7 @@ StoreStatus save_settings(const std::string& root, const SettingsSnapshot& snaps
                        values.library_sort != effective.library_sort ||
                        values.library_folders != effective.library_folders ||
                        values.dictionary_enabled != effective.dictionary_enabled ||
+                       values.fallback_fonts != effective.fallback_fonts ||
                        values.statistics != effective.statistics ||
                        values.wifi_enabled != effective.wifi_enabled ||
                        values.onboarding_done != effective.onboarding_done ||

@@ -139,6 +139,20 @@ void S31SleepCaptureReset() {
     s_sleep_trace.bias = 0;
 }
 
+S31SleepDiagSnapshot S31SleepGetDiagSnapshot() {
+    S31SleepDiagSnapshot out{};
+    out.reset_reason = static_cast<int>(esp_reset_reason());
+    out.raw_cpu0 = s_reset_raw0;
+    out.raw_cpu1 = s_reset_raw1;
+    out.valid = s_previous_sleep_valid;
+    if (s_previous_sleep_valid) {
+        out.cycle = s_previous_sleep.cycle;
+        out.phase = s_previous_sleep.phase;
+        out.applied = s_previous_sleep.applied;
+    }
+    return out;
+}
+
 void S31SleepReportReset() {
     // USB Serial/JTAG may miss app_main's first message during enumeration.
     // Replay the immutable previous-boot snapshot after 10, 30 and 60 seconds.

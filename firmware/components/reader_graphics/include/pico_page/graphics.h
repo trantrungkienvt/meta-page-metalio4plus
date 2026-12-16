@@ -61,7 +61,19 @@ public:
     /** Replaces the current face and retains the reader while open. Return true only after filling the requested range. */
     bool open_stream(std::size_t bytes, std::function<bool(std::size_t, char*, std::size_t)> read);
     bool open_fallback();
+    /** Cache validated raw SFNT hmtx, loca and cmap tables for a long-lived reading font if memory permits. */
+    bool cache_reading_tables(bool (*memory_available)(std::size_t), const std::function<bool()>& stop = {});
+    /** Opens an optional per-glyph fallback face (e.g. CJK font on TF card) used when the primary face lacks a glyph. */
+    bool open_cjk_fallback(const std::string& path);
+    /** Opens an ordered chain of up to 6 per-glyph fallback faces used in order when the primary face lacks a glyph. */
+    bool open_cjk_fallbacks(const std::vector<std::string>& paths);
+    void close_cjk_fallback();
     void close();
+    /** Returns the path to Fonts/fallback.ttf or Fonts/fallback.otf under card_root if present, else empty. */
+    static std::string resolve_cjk_fallback_path(const std::string& card_root);
+    /** Resolves ordered fallback paths from configured relative Fonts/... entries plus default Fonts/fallback.{ttf,otf}. */
+    static std::vector<std::string> resolve_cjk_fallback_paths(const std::string& card_root,
+                                                               const std::vector<std::string>& configured_relative);
     /** SHA-256 of the compiled fallback font bytes. */
     static const char* fallback_identity();
     /**
@@ -100,8 +112,14 @@ public:
 private:
     struct Stream;
     struct FileStream;
+    struct FallbackFace {
+        std::string path;
+        void* face = nullptr;
+        std::unique_ptr<FileStream> file_stream;
+    };
     std::unique_ptr<Stream> stream_;
     std::unique_ptr<FileStream> file_stream_;
+    std::vector<FallbackFace> fallback_faces_;
     void* library_ = nullptr;
     void* face_ = nullptr;
     int pixel_size_ = 0;
@@ -119,8 +137,23 @@ private:
     std::unordered_map<std::uint64_t, Glyph> glyphs_;
     std::size_t glyph_bytes_ = 0;
     const std::size_t glyph_cache_limit_bytes_, advance_cache_limit_;
+    void close_primary();
+    void clear_caches();
+    void* face_for_scalar(char32_t scalar) const;
+    struct CharIndexEntry {
+        char32_t scalar = 0xffffffffU;
+        std::uint32_t glyph_index = 0;
+    };
+    mutable std::unique_ptr<CharIndexEntry[], decltype(&std::free)> char_index_cache_{nullptr, &std::free};
+    std::uint32_t char_index(char32_t scalar) const;
+    bool cache_sfnt_tables(const std::uint32_t* wanted_tags, std::size_t wanted_count,
+                           unsigned long max_single_bytes, unsigned long max_total_bytes,
+                           bool (*memory_available)(std::size_t), const std::function<bool()>& stop);
+    std::uint64_t glyph_key_for(char32_t scalar, std::uint32_t glyph_index, bool bold, bool italic,
+                                int weight_adjustment) const;
     std::uint64_t glyph_key(char32_t scalar, bool bold, bool italic = false, int weight_adjustment = 0) const;
-    bool rasterize(char32_t scalar, bool bold, bool italic, int weight_adjustment, Glyph& glyph);
+    const Glyph* warm_glyph(char32_t scalar, bool bold, bool italic, int weight_adjustment);
+    bool rasterize(char32_t scalar, std::uint32_t glyph_index, bool bold, bool italic, int weight_adjustment, Glyph& glyph);
     bool placeholder(char32_t scalar, Glyph& glyph);
     bool fail(const char* stage, int native_error = 0, std::optional<char32_t> scalar = std::nullopt);
 

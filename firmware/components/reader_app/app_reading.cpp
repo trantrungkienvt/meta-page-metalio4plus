@@ -278,7 +278,7 @@ void ReaderApp::Impl::draw_battery_icon(int center_x, int center_y) {
 
 void ReaderApp::Impl::reclaim_caches() {
 #ifdef ESP_PLATFORM
-    constexpr std::size_t minimum_free_psram_bytes = 1536U * 1024;
+    constexpr std::size_t minimum_free_psram_bytes = 1024U * 1024;
 #endif
     if (chapter_session_in_library) {
         bool release_parked_session = view != View::Library || !card_available;
@@ -382,7 +382,8 @@ void ReaderApp::Impl::count_pages(const std::function<bool()>& stop) {
         if (!counting_job) {
             if (!font_scan) font_scan = std::make_shared<FileDigest>(body_font_path());
             ContentJob::Request request;
-            request.font = body_font_path(); request.kind = ContentJob::Kind::FontIdentity;
+            request.font = body_font_path();
+        request.fallback_fonts = settings.fallback_fonts; request.kind = ContentJob::Kind::FontIdentity;
             request.font_scan = font_scan;
             request.generation = counting_generation;
             counting_job = std::make_unique<ContentJob>(std::move(request));
@@ -435,6 +436,7 @@ void ReaderApp::Impl::count_pages(const std::function<bool()>& stop) {
         ContentJob::Request request;
         request.root = root; request.path = root + "/" + book_path;
         request.font = body_font_path();
+        request.fallback_fonts = settings.fallback_fonts;
         request.identity = document.metadata(); request.layout = reading_layout(settings);
         request.book_index = verified_reader_index();
         request.generation = counting_generation; request.chapter = counting_index;
@@ -590,21 +592,22 @@ bool ReaderApp::Impl::render_body(std::size_t start) {
         [this](const auto &glyph) { return !glyph.font_slot && body.missing(glyph.scalar); });
     if (missing) message = tr(kMissingNotice);
     else if (message == tr(kMissingNotice)) message.clear();
-    canvas.clear();
     body_images_pending = false;
     if (bitmap) {
         canvas = std::move(*bitmap);
         ++bitmap_hits;
-    }
-    else if (!draw_page_content(candidate, spec, true, &author_fonts)) {
+    } else {
+        canvas.clear();
+        if (!draw_page_content(candidate, spec, true, &author_fonts)) {
 #ifdef ESP_PLATFORM
-        ESP_LOGW("reader_app", "Body rendering failed: font=%s size_px=%d weight=%s chapter=%u part=%u start=%u; %s",
-                 effective_font.c_str(), body.pixel_size(), settings.font_weight.c_str(),
-                 static_cast<unsigned>(chapter_index), static_cast<unsigned>(chapter.part),
-                 static_cast<unsigned>(candidate.start), body.error().c_str());
+            ESP_LOGW("reader_app", "Body rendering failed: font=%s size_px=%d weight=%s chapter=%u part=%u start=%u; %s",
+                     effective_font.c_str(), body.pixel_size(), settings.font_weight.c_str(),
+                     static_cast<unsigned>(chapter_index), static_cast<unsigned>(chapter.part),
+                     static_cast<unsigned>(candidate.start), body.error().c_str());
 #endif
-        error(trf("正文绘制失败。{reason}。", {{"reason", reason(body.error(), tr("绘制失败原因未记录（F00）"))}}));
-        return false;
+            error(trf("正文绘制失败。{reason}。", {{"reason", reason(body.error(), tr("绘制失败原因未记录（F00）"))}}));
+            return false;
+        }
     }
     page = std::move(candidate);
 #if defined(ESP_PLATFORM) && defined(CONFIG_PICO_PAGE_DIAGNOSTIC_CONSOLE)

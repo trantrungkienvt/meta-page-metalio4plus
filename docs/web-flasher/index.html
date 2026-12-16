@@ -1,0 +1,1754 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Meta Page — Nạp Firmware Metalio E-Ink4-Plus</title>
+  <style>
+    :root {
+      --canvas: #f5f5f7;
+      --surface: #ffffff;
+      --surface-subtle: #f7f7f8;
+      --surface-log: #fafafa;
+      --surface-hover: #f4f4f5;
+      --track: #ececef;
+      --border: rgba(0, 0, 0, 0.08);
+      --border-strong: #e4e4e7;
+      --border-hover: #d4d4d8;
+      --divider: #f0f0f2;
+      --ink: #111111;
+      --ink-2: #18181b;
+      --ink-3: #27272a;
+      --ink-4: #52525b;
+      --muted: #71717a;
+      --muted-2: #a1a1aa;
+      --accent: #141414;
+      --accent-hover: #27272a;
+      --ok: #15803d;
+      --ok-bg: rgba(22, 163, 74, 0.12);
+      --warn: #b45309;
+      --warn-bg: rgba(217, 119, 6, 0.12);
+      --warn-card: #fffbeb;
+      --warn-border: #fde68a;
+      --err: #b91c1c;
+      --err-bg: rgba(220, 38, 38, 0.10);
+      --err-card: #fef2f2;
+      --err-border: #fecaca;
+      --footer: #202722;
+      --footer-muted: #c3cbc3;
+      --font-sans: "SF Pro Display", "SF Pro Text", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      --font-mono: "SF Mono", "JetBrains Mono", "Cascadia Code", Consolas, ui-monospace, monospace;
+      --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.03), 0 12px 32px rgba(0, 0, 0, 0.04);
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      min-height: 100%;
+      background: var(--canvas);
+      color: var(--ink);
+      font-family: var(--font-sans);
+      -webkit-font-smoothing: antialiased;
+    }
+
+    body {
+      display: flex;
+      flex-direction: column;
+      min-height: 100vh;
+    }
+
+    a { color: inherit; text-decoration: none; }
+    button, select, input { font-family: inherit; }
+
+    /* Top Site Header */
+    .site-header {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      height: 76px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+    }
+    .header-inner {
+      max-width: 1280px;
+      height: 100%;
+      margin: 0 auto;
+      padding: 0 clamp(20px, 4vw, 48px);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 21px;
+      font-weight: 700;
+      letter-spacing: -0.03em;
+      color: var(--ink);
+    }
+    .brand-tag {
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.02em;
+      color: var(--ink-4);
+      background: var(--surface-hover);
+      border: 1px solid var(--border-strong);
+      border-radius: 999px;
+      padding: 2px 8px;
+      font-family: var(--font-mono);
+    }
+    .header-nav {
+      display: flex;
+      align-items: center;
+      gap: 22px;
+    }
+    .nav-link {
+      font-size: 14px;
+      font-weight: 500;
+      color: var(--ink-4);
+      transition: color 0.15s;
+    }
+    .nav-link:hover { color: var(--ink); }
+    .lang-switch {
+      display: inline-flex;
+      padding: 3px;
+      background: var(--surface-hover);
+      border: 1px solid var(--border-strong);
+      border-radius: 10px;
+      gap: 2px;
+    }
+    .lang-btn {
+      border: 0;
+      background: transparent;
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 600;
+      padding: 5px 10px;
+      border-radius: 7px;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    .lang-btn.active {
+      background: var(--surface);
+      color: var(--ink);
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+    }
+    .header-cta {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      height: 38px;
+      padding: 0 16px;
+      border: 0;
+      border-radius: 8px;
+      background: var(--accent);
+      color: #ffffff;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s;
+    }
+    .header-cta:hover { background: var(--accent-hover); }
+
+    /* Main Workspace */
+    .flash-page {
+      flex: 1;
+      width: 100%;
+    }
+    .page-container {
+      max-width: 1280px;
+      margin: 0 auto;
+      padding: 0 clamp(20px, 4vw, 48px);
+    }
+
+    /* Topbar */
+    .flash-topbar {
+      padding: 28px 0 18px;
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+    .flash-topbar h1 {
+      margin: 0;
+      font-size: 26px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      line-height: 1.2;
+      color: var(--ink);
+    }
+    .flash-topbar p {
+      margin: 6px 0 0;
+      font-size: 14px;
+      color: var(--muted);
+    }
+    .topbar-pills {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      height: 28px;
+      padding: 0 12px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 500;
+      background: var(--track);
+      color: var(--ink-4);
+      white-space: nowrap;
+    }
+    .status-pill .dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: currentColor;
+      flex-shrink: 0;
+    }
+    .status-pill.ok { background: var(--ok-bg); color: var(--ok); }
+    .status-pill.warn { background: var(--warn-bg); color: var(--warn); }
+    .status-pill.err { background: var(--err-bg); color: var(--err); }
+
+    /* Browser warning banner */
+    .compat-banner {
+      display: none;
+      margin-bottom: 18px;
+      padding: 14px 18px;
+      border-radius: 14px;
+      background: var(--warn-card);
+      border: 1px solid var(--warn-border);
+      color: #92400e;
+      font-size: 13px;
+      line-height: 1.55;
+    }
+    .compat-banner.show { display: block; }
+
+    /* 2-Column Layout */
+    .flash-layout {
+      display: grid;
+      grid-template-columns: minmax(0, 1.15fr) minmax(320px, 0.85fr);
+      gap: 24px;
+      align-items: start;
+      padding: 6px 0 68px;
+    }
+    .flash-main {
+      position: sticky;
+      top: 96px;
+    }
+    .flash-side {
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+
+    /* Cards */
+    .panel-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      box-shadow: var(--shadow-card);
+    }
+
+    /* Left Control Card */
+    .control-card {
+      padding: 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .card-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .device-title {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 22px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      color: var(--ink);
+    }
+    .device-chip {
+      font-size: 11px;
+      font-weight: 600;
+      font-family: var(--font-mono);
+      color: var(--muted);
+      background: var(--surface-subtle);
+      border: 1px solid var(--border-strong);
+      border-radius: 999px;
+      padding: 2px 8px;
+    }
+
+    /* Mode Segmented Switcher (Official vs Local .bin) */
+    .mode-switch {
+      display: inline-flex;
+      background: var(--surface-hover);
+      border: 1px solid var(--border-strong);
+      border-radius: 12px;
+      padding: 3px;
+      gap: 2px;
+    }
+    .mode-btn {
+      height: 34px;
+      padding: 0 13px;
+      border: 0;
+      border-radius: 9px;
+      background: transparent;
+      color: var(--ink-4);
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    .mode-btn.active {
+      background: var(--surface);
+      color: var(--ink);
+      font-weight: 600;
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+    }
+
+    /* Fields */
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .field-label {
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--muted);
+    }
+    .select-wrap {
+      position: relative;
+    }
+    .select-input {
+      width: 100%;
+      height: 46px;
+      padding: 0 40px 0 14px;
+      border-radius: 12px;
+      border: 1px solid var(--border-strong);
+      background: var(--surface);
+      color: var(--ink);
+      font-size: 14px;
+      font-weight: 500;
+      font-variant-numeric: tabular-nums;
+      -webkit-appearance: none;
+      -moz-appearance: none;
+      appearance: none;
+      background-image: none;
+      cursor: pointer;
+      transition: border-color 0.15s;
+    }
+    .select-input:hover { border-color: var(--border-hover); }
+    .select-input:focus { outline: none; border-color: var(--ink-2); }
+    .select-input:disabled { opacity: 0.6; cursor: not-allowed; }
+    .select-chevron {
+      position: absolute;
+      right: 14px;
+      top: 50%;
+      transform: translateY(-50%);
+      pointer-events: none;
+      color: var(--muted);
+    }
+
+    .older-banner {
+      display: none;
+      padding: 10px 13px;
+      border-radius: 11px;
+      background: var(--warn-card);
+      border: 1px solid var(--warn-border);
+      color: #92400e;
+      font-size: 12.5px;
+      line-height: 1.5;
+    }
+    .older-banner.show { display: block; }
+
+    /* Embedded Scrollable Changelog Box */
+    .changelog-box {
+      border: 1px solid var(--border-strong);
+      border-radius: 14px;
+      background: var(--surface);
+      overflow: hidden;
+    }
+    .changelog-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 13px 16px 10px;
+      border-bottom: 1px solid var(--divider);
+    }
+    .changelog-title {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--ink);
+    }
+    .changelog-ext {
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--muted);
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+    .changelog-ext:hover { color: var(--ink); }
+    .changelog-scroll {
+      padding: 10px 16px 12px;
+      min-height: 118px;
+      max-height: 185px;
+      overflow-y: auto;
+    }
+    .changelog-scroll::-webkit-scrollbar,
+    .log-body::-webkit-scrollbar {
+      width: 8px;
+    }
+    .changelog-scroll::-webkit-scrollbar-thumb,
+    .log-body::-webkit-scrollbar-thumb {
+      background: #d4d4d8;
+      border-radius: 999px;
+      border: 2px solid transparent;
+      background-clip: content-box;
+    }
+    .changelog-meta {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 10px;
+      flex-wrap: wrap;
+    }
+    .changelog-ver {
+      font-size: 13.5px;
+      font-weight: 600;
+      color: var(--ink);
+      font-variant-numeric: tabular-nums;
+    }
+    .changelog-date {
+      font-size: 12px;
+      color: var(--muted-2);
+      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums;
+    }
+    .changelog-list {
+      margin: 0;
+      padding-left: 18px;
+      font-size: 13.5px;
+      line-height: 1.7;
+      color: var(--ink-4);
+    }
+    .changelog-list li { margin: 2px 0; }
+
+    /* Install Type Pills */
+    .install-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+    .install-opt {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      padding: 12px 14px;
+      border: 1px solid var(--border-strong);
+      border-radius: 12px;
+      cursor: pointer;
+      background: var(--surface);
+      transition: border-color 0.15s, background 0.15s;
+    }
+    .install-opt:hover { border-color: var(--border-hover); background: var(--surface-log); }
+    .install-opt.selected {
+      border-color: var(--ink-2);
+      background: var(--surface-subtle);
+    }
+    .install-opt input { position: absolute; opacity: 0; pointer-events: none; }
+    .install-opt-title {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--ink);
+    }
+    .install-opt-desc {
+      font-size: 11.5px;
+      color: var(--muted);
+      line-height: 1.4;
+    }
+
+    /* Custom file panel */
+    .file-drop {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 20px 16px;
+      border: 1.5px dashed var(--border-hover);
+      border-radius: 14px;
+      background: var(--surface-log);
+      text-align: center;
+      cursor: pointer;
+      transition: border-color 0.15s, background 0.15s;
+    }
+    .file-drop:hover { border-color: var(--ink-2); background: var(--surface-hover); }
+    .file-drop input { display: none; }
+    .file-drop-name { font-size: 13.5px; font-weight: 600; color: var(--ink); }
+    .file-drop-hint { font-size: 12px; color: var(--muted); }
+
+    /* Collapsible Advanced Drawer */
+    .adv-details {
+      border: 1px solid var(--border-strong);
+      border-radius: 12px;
+      background: var(--surface-log);
+      padding: 0 14px;
+    }
+    .adv-details summary {
+      list-style: none;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      height: 40px;
+      font-size: 12.5px;
+      font-weight: 500;
+      color: var(--ink-4);
+      cursor: pointer;
+      user-select: none;
+    }
+    .adv-details summary::-webkit-details-marker { display: none; }
+    .adv-body {
+      padding: 4px 0 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      border-top: 1px solid var(--divider);
+    }
+    .adv-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      font-size: 12.5px;
+      color: var(--ink-4);
+    }
+    .adv-row select {
+      height: 34px;
+      padding: 0 10px;
+      border-radius: 8px;
+      border: 1px solid var(--border-strong);
+      background: var(--surface);
+      color: var(--ink);
+      font-size: 12.5px;
+    }
+    .adv-check {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12.5px;
+      color: var(--ink-4);
+      cursor: pointer;
+    }
+    .adv-note {
+      font-size: 11.5px;
+      color: var(--muted);
+      line-height: 1.5;
+    }
+    .adv-note code {
+      font-family: var(--font-mono);
+      background: var(--surface-hover);
+      padding: 1px 5px;
+      border-radius: 4px;
+      font-size: 11px;
+    }
+
+    /* Primary Action Button */
+    .action-btn {
+      width: 100%;
+      height: 48px;
+      border-radius: 12px;
+      border: 1px solid var(--accent);
+      background: var(--accent);
+      color: #ffffff;
+      font-size: 15px;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 9px;
+      cursor: pointer;
+      transition: background 0.15s, transform 0.08s;
+    }
+    .action-btn:hover:not(:disabled) { background: var(--accent-hover); }
+    .action-btn:active:not(:disabled) { transform: scale(0.995); }
+    .action-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+
+    /* Right Top: Progress Card */
+    .progress-card {
+      padding: 22px 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .card-title-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .card-title-row h2 {
+      margin: 0;
+      font-size: 16px;
+      font-weight: 600;
+      color: var(--ink);
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .progress-summary {
+      font-size: 12.5px;
+      color: var(--muted);
+      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums;
+    }
+    .bar-track {
+      width: 100%;
+      height: 6px;
+      border-radius: 999px;
+      background: var(--track);
+      overflow: hidden;
+    }
+    .bar-fill {
+      width: 0%;
+      height: 100%;
+      border-radius: 999px;
+      background: var(--accent);
+      transition: width 0.18s ease;
+    }
+    .bar-fill.ok { background: var(--ok); }
+    .bar-fill.err { background: var(--err); }
+    .progress-stat-row {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .progress-pct {
+      font-size: 24px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      font-variant-numeric: tabular-nums;
+      color: var(--ink);
+    }
+    .progress-stage {
+      font-size: 13px;
+      color: var(--muted);
+      text-align: right;
+    }
+    .metrics-box {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+      padding: 12px 14px;
+      border-radius: 12px;
+      background: var(--surface-subtle);
+    }
+    .metric-label {
+      font-size: 11.5px;
+      color: var(--muted);
+    }
+    .metric-val {
+      margin-top: 3px;
+      font-size: 13.5px;
+      font-weight: 600;
+      color: var(--ink);
+      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums;
+    }
+    .progress-note {
+      margin: 0;
+      font-size: 12px;
+      color: var(--muted-2);
+      line-height: 1.5;
+    }
+
+    /* Result / Error Inline Callout inside Progress Card */
+    .result-box {
+      display: none;
+      padding: 12px 14px;
+      border-radius: 12px;
+      font-size: 13px;
+      line-height: 1.5;
+    }
+    .result-box.ok {
+      display: block;
+      background: var(--ok-bg);
+      color: var(--ok);
+    }
+    .result-box.err {
+      display: block;
+      background: var(--err-card);
+      border: 1px solid var(--err-border);
+      color: var(--err);
+    }
+
+    /* Right Bottom: Serial Log Card */
+    .log-card {
+      overflow: hidden;
+    }
+    .log-head {
+      padding: 16px 20px 14px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      border-bottom: 1px solid var(--divider);
+    }
+    .log-head h2 {
+      margin: 0;
+      font-size: 16px;
+      font-weight: 600;
+      color: var(--ink);
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .log-tools {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+    .icon-btn {
+      width: 32px;
+      height: 32px;
+      border: 0;
+      border-radius: 8px;
+      background: transparent;
+      color: var(--muted);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: background 0.15s, color 0.15s;
+    }
+    .icon-btn:hover { background: var(--surface-hover); color: var(--ink); }
+    .log-body {
+      background: var(--surface-log);
+      padding: 10px 20px 14px 24px;
+      min-height: 140px;
+      max-height: 256px;
+      overflow-y: auto;
+      font-family: var(--font-mono);
+      font-size: 12px;
+      line-height: 1.55;
+    }
+    .log-entry {
+      padding: 7px 0;
+      border-bottom: 1px dashed var(--border-strong);
+    }
+    .log-entry:last-child { border-bottom: 0; }
+    .log-meta {
+      font-size: 11px;
+      color: var(--muted-2);
+      font-variant-numeric: tabular-nums;
+      margin-bottom: 2px;
+    }
+    .log-meta .lvl-warn { color: var(--warn); font-weight: 600; }
+    .log-meta .lvl-err { color: var(--err); font-weight: 600; }
+    .log-meta .lvl-ok { color: var(--ok); font-weight: 600; }
+    .log-msg {
+      color: var(--ink-3);
+      word-break: break-word;
+    }
+
+    /* Helper row */
+    .flash-help {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 0 4px;
+      font-size: 12px;
+      color: var(--muted);
+      flex-wrap: wrap;
+    }
+    .help-link {
+      font-weight: 600;
+      color: var(--ink-2);
+      cursor: pointer;
+      background: transparent;
+      border: 0;
+      padding: 0;
+      font-size: 12px;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+    .help-link:hover { text-decoration: underline; }
+
+    /* Troubleshooting Modal */
+    .modal-backdrop {
+      display: none;
+      position: fixed;
+      inset: 0;
+      z-index: 60;
+      background: rgba(17, 17, 17, 0.45);
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+    .modal-backdrop.show { display: flex; }
+    .modal-card {
+      width: 100%;
+      max-width: 560px;
+      background: var(--surface);
+      border-radius: 20px;
+      padding: 26px 28px;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.22);
+    }
+    .modal-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 14px;
+    }
+    .modal-head h3 { margin: 0; font-size: 18px; font-weight: 700; }
+    .modal-steps {
+      margin: 0;
+      padding-left: 20px;
+      font-size: 13.5px;
+      line-height: 1.7;
+      color: var(--ink-4);
+    }
+    .modal-steps li { margin: 6px 0; }
+
+    /* Dark Footer */
+    .site-footer {
+      background: var(--footer);
+      color: var(--footer-muted);
+      padding: 44px 0 36px;
+    }
+    .footer-inner {
+      max-width: 1280px;
+      margin: 0 auto;
+      padding: 0 clamp(20px, 4vw, 48px);
+      display: flex;
+      flex-direction: column;
+      gap: 24px;
+    }
+    .footer-top {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 20px;
+      flex-wrap: wrap;
+      padding-bottom: 24px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+    }
+    .footer-brand {
+      font-size: 24px;
+      font-weight: 700;
+      letter-spacing: -0.03em;
+      color: #ffffff;
+    }
+    .footer-desc {
+      margin: 4px 0 0;
+      font-size: 13px;
+      color: var(--footer-muted);
+    }
+    .footer-links {
+      display: flex;
+      align-items: center;
+      gap: 20px;
+      flex-wrap: wrap;
+      font-size: 13px;
+    }
+    .footer-links a:hover { color: #ffffff; }
+    .footer-bottom {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      font-size: 12px;
+      opacity: 0.85;
+    }
+
+    .hidden { display: none !important; }
+
+    /* Responsive */
+    @media (max-width: 960px) {
+      .flash-layout {
+        grid-template-columns: 1fr;
+        gap: 20px;
+      }
+      .flash-main { position: static; }
+      .flash-layout.is-active .flash-side { order: -1; }
+    }
+    @media (max-width: 640px) {
+      .header-nav .nav-link, .header-cta { display: none; }
+      .flash-topbar { padding: 20px 0 14px; }
+      .flash-topbar h1 { font-size: 22px; }
+      .control-card { padding: 20px; }
+      .install-grid { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <!-- Site Header -->
+  <header class="site-header">
+    <div class="header-inner">
+      <a class="brand" href="https://github.com/trantrungkienvt/meta-page-metalio4plus" target="_blank" rel="noopener">
+        <span>meta page</span>
+        <span class="brand-tag">ESP32-S31</span>
+      </a>
+      <nav class="header-nav">
+        <a class="nav-link" href="https://github.com/trantrungkienvt/meta-page-metalio4plus#readme" target="_blank" rel="noopener" data-i18n="navGuide">Hướng dẫn</a>
+        <a class="nav-link" href="https://github.com/trantrungkienvt/meta-page-metalio4plus/releases" target="_blank" rel="noopener" data-i18n="navChangelog">Nhật ký</a>
+        <a class="nav-link" href="https://github.com/trantrungkienvt/meta-page-metalio4plus/issues" target="_blank" rel="noopener" data-i18n="navIssues">Phản hồi</a>
+        <div class="lang-switch" role="group" aria-label="Language">
+          <button class="lang-btn active" id="langVi" type="button">VI</button>
+          <button class="lang-btn" id="langEn" type="button">EN</button>
+        </div>
+        <button class="header-cta" id="btnHeaderCta" type="button" data-i18n="headerCta">Bắt đầu nạp</button>
+      </nav>
+    </div>
+  </header>
+
+  <!-- Main Flasher Workspace -->
+  <main class="flash-page">
+    <div class="page-container">
+      <div class="flash-topbar">
+        <div>
+          <h1 data-i18n="pageTitle">Nạp Firmware</h1>
+          <p data-i18n="pageSubtitle">Chọn phiên bản và kết nối Metalio E-Ink4-Plus qua USB để tự động tải, kiểm tra SHA-256 và nạp trực tiếp trên trình duyệt.</p>
+        </div>
+        <div class="topbar-pills">
+          <span class="status-pill" id="pillBrowser"><span class="dot"></span><span id="pillBrowserText">…</span></span>
+          <span class="status-pill" id="pillDevice"><span class="dot"></span><span id="pillDeviceText">…</span></span>
+        </div>
+      </div>
+
+      <div class="compat-banner" id="browserWarning" data-i18n-html="browserWarning"></div>
+
+      <div class="flash-layout" id="flashLayout">
+        <!-- Left Sticky Control Card -->
+        <section class="flash-main">
+          <div class="panel-card control-card">
+            <div class="card-head">
+              <div class="device-title">
+                <span>Metalio E-Ink4-Plus</span>
+                <span class="device-chip">4.7" E-Ink</span>
+              </div>
+              <div class="mode-switch" role="tablist">
+                <button class="mode-btn active" id="tabOfficial" type="button" data-i18n="tabOfficial">Bản chính thức</button>
+                <button class="mode-btn" id="tabCustom" type="button" data-i18n="tabCustom">File .bin</button>
+              </div>
+            </div>
+
+            <!-- Official Releases Panel -->
+            <div id="panelOfficial" style="display:flex;flex-direction:column;gap:16px;">
+              <div class="field">
+                <label class="field-label" for="versionSelect" data-i18n="lblSelectVersion">Chọn phiên bản</label>
+                <div class="select-wrap">
+                  <select class="select-input" id="versionSelect" disabled>
+                    <option>Loading…</option>
+                  </select>
+                  <svg class="select-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                </div>
+              </div>
+
+              <div class="older-banner" id="olderVersionBanner" data-i18n-html="olderVersionNotice"></div>
+
+              <div class="changelog-box">
+                <div class="changelog-head">
+                  <span class="changelog-title">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line></svg>
+                    <span data-i18n="lblChangelog">Nhật ký thay đổi</span>
+                  </span>
+                  <a class="changelog-ext" id="lnkFullChangelog" href="https://github.com/trantrungkienvt/meta-page-metalio4plus/releases" target="_blank" rel="noopener">
+                    <span data-i18n="lnkFullLog">Xem đầy đủ</span>
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path><polyline points="15 3 21 3 21 9"></polyline><line x1="10" y1="14" x2="21" y2="3"></line></svg>
+                  </a>
+                </div>
+                <div class="changelog-scroll">
+                  <div class="changelog-meta">
+                    <span class="changelog-ver" id="relTitle">…</span>
+                    <span class="changelog-date" id="relMeta">…</span>
+                  </div>
+                  <ul class="changelog-list" id="relNotesList"></ul>
+                </div>
+              </div>
+
+              <div class="field">
+                <span class="field-label" data-i18n="lblInstallMode">Chế độ cài đặt</span>
+                <div class="install-grid">
+                  <label class="install-opt selected" id="cardFull">
+                    <input type="radio" name="installType" id="installFull" value="full" checked />
+                    <span class="install-opt-title" data-i18n="optFullTitle">Cài mới sạch Flash</span>
+                    <span class="install-opt-desc" data-i18n="optFullDesc">Khuyên dùng khi chuyển từ firmware gốc (không đụng thẻ TF)</span>
+                  </label>
+                  <label class="install-opt" id="cardStandard">
+                    <input type="radio" name="installType" id="installStandard" value="standard" />
+                    <span class="install-opt-title" data-i18n="optStandardTitle">Cập nhật chuẩn</span>
+                    <span class="install-opt-desc" data-i18n="optStandardDesc">Giữ dữ liệu NVS &amp; Wi-Fi (cho máy đã có Meta Page 1.0+)</span>
+                  </label>
+                </div>
+              </div>
+            </div>
+
+            <!-- Custom Local .bin Panel -->
+            <div id="panelCustom" class="hidden" style="display:flex;flex-direction:column;gap:14px;">
+              <label class="file-drop" for="customFile">
+                <input type="file" id="customFile" accept=".bin" />
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" y1="3" x2="12" y2="15"></line></svg>
+                <span class="file-drop-name" id="customFileName" data-i18n="dropFileTitle">Chọn file .bin từ máy tính</span>
+                <span class="file-drop-hint" data-i18n="dropFileHint">Hỗ trợ file ứng dụng (0x10000) hoặc file merged đầy đủ (0x0)</span>
+              </label>
+
+              <div class="field">
+                <label class="field-label" for="customOffset" data-i18n="lblOffset">Địa chỉ nạp (Offset)</label>
+                <div class="select-wrap">
+                  <select class="select-input" id="customOffset">
+                    <option value="0x10000" data-i18n="offsetApp">0x10000 — File ứng dụng (meta-page-*.bin)</option>
+                    <option value="0x0" data-i18n="offsetFull">0x0 — File merged đầy đủ (merged.bin)</option>
+                  </select>
+                  <svg class="select-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                </div>
+              </div>
+            </div>
+
+            <!-- Collapsible Advanced Settings -->
+            <details class="adv-details">
+              <summary>
+                <span data-i18n="lblAdvanced">Tùy chọn nâng cao (Baud rate &amp; ROM mode)</span>
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"></polyline></svg>
+              </summary>
+              <div class="adv-body">
+                <div class="adv-row">
+                  <span data-i18n="lblBaud">Tốc độ nạp (Baud rate)</span>
+                  <select id="optBaud">
+                    <option value="460800" selected data-i18n="baud460">460800 (Khuyên dùng)</option>
+                    <option value="115200" data-i18n="baud115">115200 (Dự phòng)</option>
+                    <option value="921600" data-i18n="baud921">921600 (Nhanh)</option>
+                  </select>
+                </div>
+                <label class="adv-check">
+                  <input type="checkbox" id="optNoStub" checked />
+                  <span data-i18n-html="optNoStub">Dùng chế độ ROM bootloader (<code>--no-stub</code>, ổn định nhất cho ESP32-S31)</span>
+                </label>
+                <div class="adv-note" data-i18n-html="partitionInfo"></div>
+              </div>
+            </details>
+
+            <!-- Primary Connect & Flash Button -->
+            <button class="action-btn" id="btnFlash" type="button" disabled>
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon></svg>
+              <span id="btnFlashLabel">…</span>
+            </button>
+          </div>
+        </section>
+
+        <!-- Right Side: Progress + Serial Log -->
+        <aside class="flash-side">
+          <!-- Burn Progress Card -->
+          <div class="panel-card progress-card">
+            <div class="card-title-row">
+              <h2>
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline></svg>
+                <span data-i18n="progressTitle">Tiến trình nạp</span>
+              </h2>
+              <span class="status-pill" id="pillProgress"><span class="dot"></span><span id="pillProgressText">…</span></span>
+            </div>
+
+            <div class="progress-summary" id="progressSummary">—</div>
+            <div class="bar-track"><div class="bar-fill" id="progressBar"></div></div>
+
+            <div class="progress-stat-row">
+              <div class="progress-pct" id="progressPct">0%</div>
+              <div class="progress-stage" id="progressStage">…</div>
+            </div>
+
+            <div class="metrics-box">
+              <div>
+                <div class="metric-label" data-i18n="lblSpeed">Tốc độ</div>
+                <div class="metric-val" id="metricSpeed">—</div>
+              </div>
+              <div>
+                <div class="metric-label" data-i18n="lblEta">Ước tính còn lại</div>
+                <div class="metric-val" id="metricEta">—</div>
+              </div>
+            </div>
+
+            <div class="result-box" id="resultBox"></div>
+            <p class="progress-note" data-i18n="progressNote">Giữ kết nối USB ổn định trong quá trình nạp, không rút cáp hoặc đóng trang này.</p>
+          </div>
+
+          <!-- Serial Log Card -->
+          <div class="panel-card log-card">
+            <div class="log-head">
+              <h2>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"></polyline><line x1="12" y1="19" x2="20" y2="19"></line></svg>
+                <span data-i18n="logTitle">Nhật ký kết nối</span>
+              </h2>
+              <div class="log-tools">
+                <button class="icon-btn" id="btnCopyLog" type="button" title="Copy">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
+                </button>
+                <button class="icon-btn" id="btnDownloadLog" type="button" title="Download">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+                </button>
+                <button class="icon-btn" id="btnClearLog" type="button" title="Clear">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path><path d="M10 11v6"></path><path d="M14 11v6"></path></svg>
+                </button>
+              </div>
+            </div>
+            <div class="log-body" id="logBody"></div>
+          </div>
+
+          <div class="flash-help">
+            <span data-i18n="helpHint">Dùng Chrome / Edge trên máy tính cùng cáp USB truyền dữ liệu</span>
+            <button class="help-link" id="btnOpenHelp" type="button">
+              <span data-i18n="btnTroubleshoot">Hướng dẫn &amp; Khắc phục sự cố</span>
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path><polyline points="15 3 21 3 21 9"></polyline><line x1="10" y1="14" x2="21" y2="3"></line></svg>
+            </button>
+          </div>
+        </aside>
+      </div>
+    </div>
+  </main>
+
+  <!-- Troubleshooting Modal -->
+  <div class="modal-backdrop" id="helpModal" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3 data-i18n="guideTitle">Hướng dẫn nạp &amp; Khắc phục sự cố</h3>
+        <button class="icon-btn" id="btnCloseHelp" type="button" aria-label="Close">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+        </button>
+      </div>
+      <ol class="modal-steps" id="guideSteps"></ol>
+    </div>
+  </div>
+
+  <!-- Dark Site Footer -->
+  <footer class="site-footer">
+    <div class="footer-inner">
+      <div class="footer-top">
+        <div>
+          <div class="footer-brand">meta page</div>
+          <p class="footer-desc" data-i18n="footerDesc">Firmware đọc sách mã nguồn mở cho Metalio E-Ink4-Plus (ESP32-S31).</p>
+        </div>
+        <div class="footer-links">
+          <a href="https://github.com/trantrungkienvt/meta-page-metalio4plus" target="_blank" rel="noopener" data-i18n="lnkSource">Mã nguồn</a>
+          <a href="https://github.com/trantrungkienvt/meta-page-metalio4plus/releases" target="_blank" rel="noopener" data-i18n="navChangelog">Nhật ký</a>
+          <a href="https://github.com/trantrungkienvt/meta-page-metalio4plus/tree/gh-pages" target="_blank" rel="noopener" data-i18n="lnkOta">Kho OTA</a>
+          <a href="https://github.com/espressif/esptool-js" target="_blank" rel="noopener">esptool-js</a>
+        </div>
+      </div>
+      <div class="footer-bottom">
+        <span>© 2026 Meta Page · GPL-3.0-or-later</span>
+        <span data-i18n="footerCredit">Phát triển từ Pico Page &amp; ESP-IDF v6.1</span>
+      </div>
+    </div>
+  </footer>
+
+  <script type="module">
+    import { ESPLoader, Transport } from "https://esm.sh/esptool-js@0.7.1";
+
+    const I18N = {
+      vi: {
+        docTitle: "Meta Page — Nạp Firmware Metalio E-Ink4-Plus",
+        navGuide: "Hướng dẫn",
+        navChangelog: "Nhật ký",
+        navIssues: "Phản hồi",
+        headerCta: "Bắt đầu nạp",
+        pageTitle: "Nạp Firmware",
+        pageSubtitle: "Chọn phiên bản và kết nối Metalio E-Ink4-Plus qua USB để tự động tải, kiểm tra SHA-256 và nạp trực tiếp trên trình duyệt.",
+        pillBrowserOk: "Trình duyệt hỗ trợ",
+        pillBrowserNo: "Không hỗ trợ Web Serial",
+        pillDeviceOff: "Chưa kết nối thiết bị",
+        pillDeviceConn: "Đang kết nối…",
+        pillDeviceOn: "Đã kết nối · ESP32-S31",
+        browserWarning: "Trình duyệt hiện tại không hỗ trợ <strong>Web Serial API</strong>. Vui lòng mở trang này bằng <strong>Google Chrome</strong> hoặc <strong>Microsoft Edge</strong> trên máy tính.",
+        tabOfficial: "Bản chính thức",
+        tabCustom: "File .bin",
+        lblSelectVersion: "Chọn phiên bản",
+        tagLatest: "Mới nhất",
+        olderVersionNotice: "<strong>Lưu ý:</strong> Bạn đang chọn một <strong>phiên bản cũ hơn</strong> bản mới nhất. Hãy kiểm tra kỹ trước khi hạ cấp firmware.",
+        lblChangelog: "Nhật ký thay đổi",
+        lnkFullLog: "Xem đầy đủ",
+        lblInstallMode: "Chế độ cài đặt",
+        optStandardTitle: "Cập nhật chuẩn",
+        optStandardDesc: "Giữ dữ liệu NVS & Wi-Fi (máy đã cài Meta Page 1.0+)",
+        optFullTitle: "Cài mới sạch Flash",
+        optFullDesc: "Khuyên dùng khi chuyển từ firmware gốc (không đụng thẻ TF)",
+        dropFileTitle: "Chọn file .bin từ máy tính",
+        dropFileHint: "Hỗ trợ file ứng dụng (0x10000) hoặc file merged đầy đủ (0x0)",
+        lblOffset: "Địa chỉ nạp (Offset)",
+        offsetApp: "0x10000 — File ứng dụng (meta-page-*.bin)",
+        offsetFull: "0x0 — File merged đầy đủ (merged.bin)",
+        lblAdvanced: "Tùy chọn nâng cao (Baud rate & ROM mode)",
+        lblBaud: "Tốc độ nạp (Baud rate)",
+        baud460: "460800 (Khuyên dùng)",
+        baud115: "115200 (Dự phòng)",
+        baud921: "921600 (Nhanh)",
+        optNoStub: "Dùng chế độ ROM bootloader (<code>--no-stub</code>, ổn định nhất cho ESP32-S31)",
+        partitionInfo: "Ghi 4 phân vùng: <code>bootloader.bin</code> (<code>0x2000</code>), <code>partition-table.bin</code> (<code>0x8000</code>), <code>meta-page-*.bin</code> (<code>0x10000</code>) và <code>ota_data_initial.bin</code> (<code>0xe10000</code>).",
+        btnFlash: "Kết nối & Nạp thiết bị",
+        btnFlashVer: (v) => `Kết nối & Nạp v${v}`,
+        btnFlashing: "Đang nạp firmware…",
+        progressTitle: "Tiến trình nạp",
+        pillWait: "Đang chờ",
+        pillWorking: "Đang xử lý",
+        pillDone: "Hoàn tất",
+        pillErr: "Thất bại",
+        stageWait: "Đang chờ kết nối thiết bị",
+        stagePort: "Đang chờ chọn cổng USB…",
+        stageDownload: "Đang tải & kiểm tra firmware…",
+        stageConnect: "Đang kết nối ESP32-S31…",
+        stageFlash: (name, w, tot) => `Đang nạp ${name} (${w}/${tot} KB)`,
+        stageReset: "Đang khởi động lại thiết bị…",
+        stageDone: "Nạp hoàn tất",
+        stageErr: "Nạp thất bại",
+        lblSpeed: "Tốc độ",
+        lblEta: "Ước tính còn lại",
+        progressNote: "Giữ kết nối USB ổn định trong quá trình nạp, không rút cáp hoặc đóng trang này.",
+        logTitle: "Nhật ký kết nối",
+        helpHint: "Dùng Chrome / Edge trên máy tính cùng cáp USB truyền dữ liệu",
+        btnTroubleshoot: "Hướng dẫn & Khắc phục sự cố",
+        guideTitle: "Hướng dẫn nạp & Khắc phục sự cố",
+        steps: [
+          "Cắm cáp USB truyền dữ liệu nối <strong>Metalio E-Ink4-Plus</strong> với máy tính.",
+          "Nếu chuyển lần đầu từ firmware gốc sang Meta Page, chọn <strong>Cài mới sạch Flash</strong>; nếu đã dùng Meta Page 1.0+ thì chọn <strong>Cập nhật chuẩn</strong>.",
+          "Bấm <strong>Kết nối &amp; Nạp</strong> và chọn cổng <strong>USB JTAG/serial debug unit</strong> (hoặc USB Serial Device).",
+          "Nếu máy đang ngủ sâu không kết nối được, hãy đánh thức máy — hoặc giữ nút <strong>BOOT (K2)</strong> trong khi cắm cáp USB / bấm Reset.",
+          "Chờ nạp xong máy tự khởi động lại (~2 phút ở chế độ ROM). Từ bản <strong>1.0.0+</strong> trở đi có thể cập nhật trực tiếp qua Wi-Fi trong <strong>Settings → Firmware Update</strong>."
+        ],
+        footerDesc: "Firmware đọc sách mã nguồn mở cho Metalio E-Ink4-Plus (ESP32-S31).",
+        lnkSource: "Mã nguồn",
+        lnkOta: "Kho OTA",
+        footerCredit: "Phát triển từ Pico Page & ESP-IDF v6.1",
+        logBrowserOk: "Trình duyệt hỗ trợ Web Serial API.",
+        logBrowserNo: "Trình duyệt không hỗ trợ Web Serial API (cần Chrome / Edge máy tính).",
+        logDeviceReady: "Thiết bị mục tiêu: Metalio E-Ink4-Plus (ESP32-S31, 16 MB Flash).",
+        logCopied: "Đã sao chép nhật ký vào clipboard.",
+        logDownloading: (n) => `Đang tải ${n}…`,
+        logDownloaded: (n, b) => `Đã tải ${n} (${b} bytes).`,
+        logShaOk: (n, h) => `Xác minh SHA-256 thành công (${n}): ${h}…`,
+        logConnectedRom: (c) => `Đã kết nối ROM bootloader (--no-stub): ${c}`,
+        logConnectedStub: (c) => `Đã kết nối stub flasher: ${c}`,
+        logResetting: "Đang khởi động lại thiết bị…",
+        logDone: "Nạp firmware hoàn tất!",
+        confirmErase: "Chế độ Cài mới sạch Flash sẽ xóa sạch phân vùng NVS & PHY trong máy trước khi nạp (thẻ nhớ TF không bị ảnh hưởng). Tiếp tục?",
+        resDone: "Nạp thành công! Máy đang tự khởi động lại (nếu chưa lên hãy bấm nút nguồn).",
+        errWrongChip: (c) => `Phát hiện chip "${c}", không phải ESP32-S31 (Metalio E-Ink4-Plus). Đã dừng để đảm bảo an toàn.`,
+      },
+      en: {
+        docTitle: "Meta Page — Metalio E-Ink4-Plus Web Flasher",
+        navGuide: "Guide",
+        navChangelog: "Releases",
+        navIssues: "Feedback",
+        headerCta: "Start Flashing",
+        pageTitle: "Firmware Flasher",
+        pageSubtitle: "Select a release and connect Metalio E-Ink4-Plus over USB to download, verify SHA-256, and flash directly in your browser.",
+        pillBrowserOk: "Browser Supported",
+        pillBrowserNo: "Web Serial Unsupported",
+        pillDeviceOff: "Disconnected",
+        pillDeviceConn: "Connecting…",
+        pillDeviceOn: "Connected · ESP32-S31",
+        browserWarning: "Your browser does not support the <strong>Web Serial API</strong>. Please open this page in desktop <strong>Google Chrome</strong> or <strong>Microsoft Edge</strong>.",
+        tabOfficial: "Official",
+        tabCustom: "Local .bin",
+        lblSelectVersion: "Select Version",
+        tagLatest: "Latest",
+        olderVersionNotice: "<strong>Note:</strong> You selected an <strong>older release</strong>. Double-check before downgrading.",
+        lblChangelog: "Changelog",
+        lnkFullLog: "Full Changelog",
+        lblInstallMode: "Install Mode",
+        optStandardTitle: "Standard Upgrade",
+        optStandardDesc: "Keeps NVS & Wi-Fi (devices already on Meta Page 1.0+)",
+        optFullTitle: "Full Clean Install",
+        optFullDesc: "Recommended when migrating from stock (TF card untouched)",
+        dropFileTitle: "Choose a local .bin file",
+        dropFileHint: "Supports app image (0x10000) or full merged image (0x0)",
+        lblOffset: "Flash Offset",
+        offsetApp: "0x10000 — App image (meta-page-*.bin)",
+        offsetFull: "0x0 — Full merged image (merged.bin)",
+        lblAdvanced: "Advanced Options (Baud rate & ROM mode)",
+        lblBaud: "Baud rate",
+        baud460: "460800 (Recommended)",
+        baud115: "115200 (Fallback)",
+        baud921: "921600 (Fast)",
+        optNoStub: "Use ROM bootloader mode (<code>--no-stub</code>, most reliable on ESP32-S31)",
+        partitionInfo: "Writes <code>bootloader.bin</code> (<code>0x2000</code>), <code>partition-table.bin</code> (<code>0x8000</code>), <code>meta-page-*.bin</code> (<code>0x10000</code>), and <code>ota_data_initial.bin</code> (<code>0xe10000</code>).",
+        btnFlash: "Connect & Flash Device",
+        btnFlashVer: (v) => `Connect & Flash v${v}`,
+        btnFlashing: "Flashing firmware…",
+        progressTitle: "Flash Progress",
+        pillWait: "Waiting",
+        pillWorking: "Flashing",
+        pillDone: "Completed",
+        pillErr: "Failed",
+        stageWait: "Waiting for device",
+        stagePort: "Select USB serial port…",
+        stageDownload: "Downloading & verifying images…",
+        stageConnect: "Connecting to ESP32-S31…",
+        stageFlash: (name, w, tot) => `Writing ${name} (${w}/${tot} KB)`,
+        stageReset: "Resetting device…",
+        stageDone: "Flashing complete",
+        stageErr: "Flashing failed",
+        lblSpeed: "Speed",
+        lblEta: "Est. Remaining",
+        progressNote: "Keep the USB cable connected during flashing. Do not unplug or close this tab.",
+        logTitle: "Serial Log",
+        helpHint: "Use desktop Chrome / Edge with a USB data cable",
+        btnTroubleshoot: "Guide & Troubleshooting",
+        guideTitle: "Flashing Guide & Troubleshooting",
+        steps: [
+          "Connect your <strong>Metalio E-Ink4-Plus</strong> to your computer using a USB data cable.",
+          "For first-time installation from stock firmware, select <strong>Full Clean Install</strong>; otherwise keep <strong>Standard Upgrade</strong>.",
+          "Click <strong>Connect &amp; Flash</strong> and pick the <strong>USB JTAG/serial debug unit</strong> (or USB Serial Device) port.",
+          "If the device is in deep sleep and does not connect, wake it up — or hold <strong>BOOT (K2)</strong> while plugging in USB / pressing Reset.",
+          "Wait until flashing finishes and the device restarts (~2 minutes in ROM mode). Future updates install over Wi-Fi via <strong>Settings → Firmware Update</strong>."
+        ],
+        footerDesc: "Open-source e-reader firmware for Metalio E-Ink4-Plus (ESP32-S31).",
+        lnkSource: "Source Code",
+        lnkOta: "OTA Releases",
+        footerCredit: "Built on Pico Page & ESP-IDF v6.1",
+        logBrowserOk: "Browser supports Web Serial API.",
+        logBrowserNo: "Web Serial API is not available (use desktop Chrome / Edge).",
+        logDeviceReady: "Target hardware: Metalio E-Ink4-Plus (ESP32-S31, 16 MB Flash).",
+        logCopied: "Serial log copied to clipboard.",
+        logDownloading: (n) => `Downloading ${n}…`,
+        logDownloaded: (n, b) => `Downloaded ${n} (${b} bytes).`,
+        logShaOk: (n, h) => `Verified SHA-256 (${n}): ${h}…`,
+        logConnectedRom: (c) => `Connected in ROM mode (--no-stub): ${c}`,
+        logConnectedStub: (c) => `Connected with stub flasher: ${c}`,
+        logResetting: "Resetting device…",
+        logDone: "Flashing complete!",
+        confirmErase: "Full Clean Install will erase internal NVS & PHY partitions before flashing (TF card files are untouched). Continue?",
+        resDone: "Flashing complete! Device is restarting (if it stays off, press Power).",
+        errWrongChip: (c) => `Expected ESP32-S31 (Metalio E-Ink4-Plus), detected "${c}". Flashing aborted for safety.`,
+      },
+    };
+
+    const $ = (id) => document.getElementById(id);
+    const hasSerial = "serial" in navigator;
+    let lang = localStorage.getItem("metalio_flasher_lang") === "en" ? "en" : "vi";
+    let releases = [];
+    let latestVersion = "";
+    let manifest = null;
+    let mode = "official";
+    let busy = false;
+    let hasFlashLog = false;
+    const logEntries = [];
+
+    const t = (key) => I18N[lang][key];
+
+    function nowTime() {
+      const d = new Date();
+      return d.toTimeString().slice(0, 8);
+    }
+
+    function addLog(msg, level = "INFO", isInit = false) {
+      if (!isInit) hasFlashLog = true;
+      const time = nowTime();
+      logEntries.push({ time, level, msg });
+      const el = document.createElement("div");
+      el.className = "log-entry";
+      const lvlCls = level === "ERROR" ? "lvl-err" : level === "WARN" ? "lvl-warn" : level === "OK" ? "lvl-ok" : "";
+      el.innerHTML = `<div class="log-meta">${time} · <span class="${lvlCls}">${level}</span></div><div class="log-msg"></div>`;
+      el.querySelector(".log-msg").textContent = msg;
+      const body = $("logBody");
+      body.appendChild(el);
+      body.scrollTop = body.scrollHeight;
+    }
+
+    function resetInitLogs() {
+      logEntries.length = 0;
+      $("logBody").innerHTML = "";
+      addLog(hasSerial ? t("logBrowserOk") : t("logBrowserNo"), hasSerial ? "INFO" : "WARN", true);
+      addLog(t("logDeviceReady"), "INFO", true);
+    }
+
+    function setPill(id, textId, text, kind = "") {
+      $(id).className = "status-pill" + (kind ? " " + kind : "");
+      $(textId).textContent = text;
+    }
+
+    function setProgress(pct, stageText, kind = "") {
+      const clamped = Math.max(0, Math.min(100, pct));
+      $("progressBar").style.width = clamped.toFixed(1) + "%";
+      $("progressBar").className = "bar-fill" + (kind ? " " + kind : "");
+      $("progressPct").textContent = clamped.toFixed(0) + "%";
+      if (stageText) $("progressStage").textContent = stageText;
+    }
+
+    function setResult(msg = "", kind = "") {
+      const box = $("resultBox");
+      box.textContent = msg;
+      box.className = "result-box" + (msg && kind ? " " + kind : "");
+    }
+
+    function formatEta(sec) {
+      if (!Number.isFinite(sec) || sec <= 0) return "—";
+      const s = Math.ceil(sec);
+      if (s < 60) return `${s}s`;
+      return `${Math.floor(s / 60)}m ${s % 60}s`;
+    }
+
+    function renderVersionSelect() {
+      const sel = $("versionSelect");
+      if (!releases.length) { sel.disabled = true; return; }
+      const cur = manifest ? manifest.version : releases[0].version;
+      sel.innerHTML = "";
+      releases.forEach((rel) => {
+        const opt = document.createElement("option");
+        opt.value = rel.version;
+        const badge = rel.version === latestVersion ? ` (${t("tagLatest")})` : "";
+        opt.textContent = `v${rel.version}${badge}  ·  ${rel.published_at || ""}`;
+        if (rel.version === cur) opt.selected = true;
+        sel.appendChild(opt);
+      });
+      sel.disabled = busy;
+    }
+
+    function renderSelectedRelease() {
+      if (!manifest) return;
+      const sizeMb = (manifest.size / (1024 * 1024)).toFixed(2) + " MB";
+      $("relTitle").textContent = `v${manifest.version} · Meta Page ${manifest.version}`;
+      $("relMeta").textContent = `${manifest.published_at || "—"} · ${sizeMb}`;
+      $("lnkFullChangelog").href = `https://github.com/trantrungkienvt/meta-page-metalio4plus/releases/tag/v${manifest.version}`;
+      const rawNotes = (lang === "vi" && manifest.notes_vi) ? manifest.notes_vi : (manifest.notes || "");
+      const lines = rawNotes.split("\n").map((s) => s.replace(/^[•\-*]\s*/, "").trim()).filter(Boolean);
+      $("relNotesList").innerHTML = lines.map((l) => `<li></li>`).join("");
+      $("relNotesList").querySelectorAll("li").forEach((li, i) => { li.textContent = lines[i]; });
+      const isOlder = Boolean(latestVersion && manifest.version !== latestVersion);
+      $("olderVersionBanner").classList.toggle("show", isOlder);
+      if (mode === "official") $("progressSummary").textContent = `v${manifest.version} · ${sizeMb}`;
+      updateFlashButton();
+    }
+
+    function updateFlashButton() {
+      const btn = $("btnFlash");
+      const lbl = $("btnFlashLabel");
+      if (busy) {
+        lbl.textContent = t("btnFlashing");
+        btn.disabled = true;
+        $("versionSelect").disabled = true;
+        return;
+      }
+      if (mode === "official" && manifest) lbl.textContent = t("btnFlashVer")(manifest.version);
+      else lbl.textContent = t("btnFlash");
+      $("versionSelect").disabled = !releases.length;
+      if (!hasSerial) { btn.disabled = true; return; }
+      btn.disabled = mode === "official" ? !manifest : !$("customFile").files.length;
+    }
+
+    function applyLang(next) {
+      lang = next === "en" ? "en" : "vi";
+      localStorage.setItem("metalio_flasher_lang", lang);
+      document.documentElement.lang = lang;
+      document.title = t("docTitle");
+      $("langVi").classList.toggle("active", lang === "vi");
+      $("langEn").classList.toggle("active", lang === "en");
+      document.querySelectorAll("[data-i18n]").forEach((el) => { el.textContent = t(el.dataset.i18n); });
+      document.querySelectorAll("[data-i18n-html]").forEach((el) => { el.innerHTML = t(el.dataset.i18nHtml); });
+      $("guideSteps").innerHTML = t("steps").map((s) => `<li>${s}</li>`).join("");
+      setPill("pillBrowser", "pillBrowserText", hasSerial ? t("pillBrowserOk") : t("pillBrowserNo"), hasSerial ? "ok" : "warn");
+      if (!busy) {
+        setPill("pillDevice", "pillDeviceText", t("pillDeviceOff"));
+        setPill("pillProgress", "pillProgressText", t("pillWait"));
+        $("progressStage").textContent = t("stageWait");
+      }
+      renderVersionSelect();
+      if (manifest) renderSelectedRelease();
+      if (!hasFlashLog) resetInitLogs();
+      updateFlashButton();
+    }
+
+    // UI Event Listeners
+    $("langVi").onclick = () => applyLang("vi");
+    $("langEn").onclick = () => applyLang("en");
+    $("btnHeaderCta").onclick = () => { $("btnFlash").scrollIntoView({ behavior: "smooth", block: "center" }); if (!$("btnFlash").disabled) $("btnFlash").click(); };
+
+    $("versionSelect").onchange = () => {
+      const chosen = releases.find((r) => r.version === $("versionSelect").value);
+      if (chosen) { manifest = chosen; renderSelectedRelease(); }
+    };
+
+    function setMode(nextMode) {
+      mode = nextMode;
+      $("tabOfficial").classList.toggle("active", mode === "official");
+      $("tabCustom").classList.toggle("active", mode === "custom");
+      $("panelOfficial").classList.toggle("hidden", mode !== "official");
+      $("panelCustom").classList.toggle("hidden", mode !== "custom");
+      if (mode === "official" && manifest) {
+        $("progressSummary").textContent = `v${manifest.version} · ${(manifest.size / (1024 * 1024)).toFixed(2)} MB`;
+      } else if (mode === "custom") {
+        const f = $("customFile").files[0];
+        $("progressSummary").textContent = f ? `${f.name} · ${(f.size / (1024 * 1024)).toFixed(2)} MB` : "Local .bin";
+      }
+      updateFlashButton();
+    }
+    $("tabOfficial").onclick = () => setMode("official");
+    $("tabCustom").onclick = () => setMode("custom");
+
+    const syncInstallCards = () => {
+      $("cardStandard").classList.toggle("selected", $("installStandard").checked);
+      $("cardFull").classList.toggle("selected", $("installFull").checked);
+    };
+    $("installStandard").onchange = syncInstallCards;
+    $("installFull").onchange = syncInstallCards;
+
+    $("customFile").onchange = () => {
+      const f = $("customFile").files[0];
+      $("customFileName").textContent = f ? `${f.name} (${(f.size / (1024 * 1024)).toFixed(2)} MB)` : t("dropFileTitle");
+      if (mode === "custom") {
+        $("progressSummary").textContent = f ? `${f.name} · ${(f.size / (1024 * 1024)).toFixed(2)} MB` : "Local .bin";
+      }
+      updateFlashButton();
+    };
+
+    $("btnCopyLog").onclick = async () => {
+      const txt = logEntries.map((e) => `${e.time} [${e.level}] ${e.msg}`).join("\n");
+      try { await navigator.clipboard.writeText(txt); addLog(t("logCopied"), "OK"); } catch {}
+    };
+    $("btnDownloadLog").onclick = () => {
+      const txt = logEntries.map((e) => `${e.time} [${e.level}] ${e.msg}`).join("\n");
+      const blob = new Blob([txt], { type: "text/plain;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `meta-page-flash-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")}.log`;
+      a.click();
+      URL.revokeObjectURL(url);
+    };
+    $("btnClearLog").onclick = () => { logEntries.length = 0; $("logBody").innerHTML = ""; };
+
+    $("btnOpenHelp").onclick = () => $("helpModal").classList.add("show");
+    $("btnCloseHelp").onclick = () => $("helpModal").classList.remove("show");
+    $("helpModal").onclick = (e) => { if (e.target === $("helpModal")) $("helpModal").classList.remove("show"); };
+
+    async function fetchBinary(url, label) {
+      addLog(t("logDownloading")(label));
+      const res = await fetch(url, { cache: "no-store" });
+      if (!res.ok) throw new Error(`HTTP ${res.status} (${label})`);
+      const buf = new Uint8Array(await res.arrayBuffer());
+      addLog(t("logDownloaded")(label, buf.length.toLocaleString()));
+      return buf;
+    }
+
+    async function sha256Hex(u8) {
+      const digest = await crypto.subtle.digest("SHA-256", u8);
+      return Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, "0")).join("");
+    }
+
+    async function loadManifest() {
+      try {
+        const relRes = await fetch("./releases.json", { cache: "no-store" });
+        if (relRes.ok) {
+          const data = await relRes.json();
+          if (Array.isArray(data.releases) && data.releases.length) {
+            releases = data.releases;
+            latestVersion = data.latest || releases[0].version;
+            manifest = releases.find((r) => r.version === latestVersion) || releases[0];
+            renderVersionSelect();
+            renderSelectedRelease();
+            return;
+          }
+        }
+        const res = await fetch("./manifest.json", { cache: "no-store" });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const single = await res.json();
+        releases = [single];
+        latestVersion = single.version;
+        manifest = single;
+        renderVersionSelect();
+        renderSelectedRelease();
+      } catch (err) {
+        $("relTitle").textContent = "Error";
+        $("relMeta").textContent = "";
+        $("relNotesList").innerHTML = `<li>Could not load releases: ${err.message}</li>`;
+        addLog("Failed to load releases: " + err.message, "ERROR");
+      } finally {
+        updateFlashButton();
+      }
+    }
+
+    $("btnFlash").onclick = async () => {
+      if (busy) return;
+      const baudrate = Number($("optBaud").value) || 460800;
+      const noStub = $("optNoStub").checked;
+      const eraseAll = mode === "official" && $("installFull").checked;
+
+      if (eraseAll && !window.confirm(t("confirmErase"))) return;
+
+      busy = true;
+      $("flashLayout").classList.add("is-active");
+      setResult();
+      $("metricSpeed").textContent = "—";
+      $("metricEta").textContent = "—";
+      setProgress(0, t("stagePort"));
+      setPill("pillProgress", "pillProgressText", t("pillWorking"), "warn");
+      setPill("pillDevice", "pillDeviceText", t("pillDeviceConn"), "warn");
+      updateFlashButton();
+
+      let port = null;
+      let transport = null;
+
+      try {
+        port = await navigator.serial.requestPort();
+
+        let fileArray = [];
+        if (mode === "official") {
+          const appName = manifest.file || manifest.url.split("/").pop();
+          setProgress(2, t("stageDownload"));
+          const [boot, part, app, otadata] = await Promise.all([
+            fetchBinary("./flash/bootloader.bin", "bootloader.bin"),
+            fetchBinary("./flash/partition-table.bin", "partition-table.bin"),
+            fetchBinary("./" + appName, appName),
+            fetchBinary("./flash/ota_data_initial.bin", "ota_data_initial.bin"),
+          ]);
+          const hash = await sha256Hex(app);
+          if (manifest.sha256 && hash !== manifest.sha256.toLowerCase()) {
+            throw new Error(`SHA-256 mismatch for ${appName}!`);
+          }
+          addLog(t("logShaOk")(appName, hash.slice(0, 16)), "OK");
+          fileArray = [
+            { address: 0x2000, data: boot, name: "bootloader.bin" },
+            { address: 0x8000, data: part, name: "partition-table.bin" },
+            { address: 0x10000, data: app, name: appName },
+            { address: 0xe10000, data: otadata, name: "ota_data_initial.bin" },
+          ];
+          if (eraseAll) {
+            fileArray.splice(2, 0,
+              { address: 0x9000, data: new Uint8Array(0x6000).fill(0xff), name: "erase nvs" },
+              { address: 0xf000, data: new Uint8Array(0x1000).fill(0xff), name: "erase phy_init" },
+            );
+          }
+        } else {
+          const f = $("customFile").files[0];
+          const offset = Number($("customOffset").value);
+          const buf = new Uint8Array(await f.arrayBuffer());
+          addLog(`Loaded ${f.name} (${buf.length.toLocaleString()} bytes) @ 0x${offset.toString(16)}`);
+          fileArray = [{ address: offset, data: buf, name: f.name }];
+        }
+
+        const totalBytes = fileArray.reduce((sum, item) => sum + item.data.length, 0);
+        const terminal = {
+          clean() {},
+          writeLine(d) { if (d && !d.startsWith("Writing at 0x")) addLog(d); },
+          write(d) {
+            if (!d) return;
+            const clean = d.replace(/\r/g, "").trimEnd();
+            if (clean && !clean.startsWith("Writing at 0x")) addLog(clean);
+          },
+        };
+
+        setProgress(5, t("stageConnect"));
+        transport = new Transport(port, true);
+        const loader = new ESPLoader({ transport, baudrate, romBaudrate: 115200, terminal, enableTracing: false });
+
+        let chip;
+        if (noStub) {
+          loader.FLASH_WRITE_SIZE = 0x400;
+          await loader.detectChip("default_reset");
+          chip = loader.chip.CHIP_NAME;
+          if (typeof loader.chip.postConnect === "function") await loader.chip.postConnect(loader);
+          if (baudrate !== 115200) await loader.changeBaud();
+          await loader.flashSpiAttach(0);
+          const spiParams = new Uint8Array(24);
+          const dv = new DataView(spiParams.buffer);
+          dv.setUint32(0, 0, true);
+          dv.setUint32(4, 16 * 1024 * 1024, true);
+          dv.setUint32(8, 64 * 1024, true);
+          dv.setUint32(12, 4 * 1024, true);
+          dv.setUint32(16, 256, true);
+          dv.setUint32(20, 0xffff, true);
+          await loader.checkCommand("configure flash size (16MB)", 0x0b, spiParams);
+          addLog(t("logConnectedRom")(chip), "OK");
+        } else {
+          chip = await loader.main("default_reset");
+          addLog(t("logConnectedStub")(chip), "OK");
+        }
+
+        if (!chip || !chip.toUpperCase().includes("ESP32-S31")) {
+          throw new Error(t("errWrongChip")(chip));
+        }
+        setPill("pillDevice", "pillDeviceText", t("pillDeviceOn"), "ok");
+
+        let writtenBefore = 0;
+        let currentIdx = 0;
+        const flashStartMs = performance.now();
+
+        await loader.writeFlash({
+          fileArray: fileArray.map(({ address, data }) => ({ address, data })),
+          flashSize: "16MB",
+          flashMode: "dio",
+          flashFreq: "80m",
+          eraseAll: false,
+          compress: !noStub,
+          reportProgress(fileIndex, written, total) {
+            if (fileIndex !== currentIdx) {
+              for (let i = currentIdx; i < fileIndex; i++) writtenBefore += fileArray[i].data.length;
+              currentIdx = fileIndex;
+            }
+            const doneBytes = writtenBefore + written;
+            const overall = (doneBytes / totalBytes) * 100;
+            const elapsedSec = Math.max(0.1, (performance.now() - flashStartMs) / 1000);
+            const bps = doneBytes / elapsedSec;
+            const remSec = bps > 0 ? (totalBytes - doneBytes) / bps : 0;
+            $("metricSpeed").textContent = `${(bps / 1024).toFixed(1)} KB/s`;
+            $("metricEta").textContent = formatEta(remSec);
+            const partName = fileArray[fileIndex]?.name || `part ${fileIndex + 1}`;
+            setProgress(overall, t("stageFlash")(partName, (written / 1024).toFixed(0), (total / 1024).toFixed(0)));
+          },
+        });
+
+        setProgress(100, t("stageReset"), "ok");
+        $("metricEta").textContent = "0s";
+        addLog(t("logResetting"));
+        try { await loader.after("hard_reset"); } catch {}
+        try {
+          await port.setSignals({ dataTerminalReady: false, requestToSend: true });
+          await new Promise((r) => setTimeout(r, 150));
+          await port.setSignals({ dataTerminalReady: false, requestToSend: false });
+        } catch {}
+
+        setPill("pillProgress", "pillProgressText", t("pillDone"), "ok");
+        setProgress(100, t("stageDone"), "ok");
+        setResult(t("resDone"), "ok");
+        addLog(t("logDone"), "OK");
+      } catch (err) {
+        const msg = err?.message || String(err);
+        addLog(msg, "ERROR");
+        setPill("pillProgress", "pillProgressText", t("pillErr"), "err");
+        setProgress(Number($("progressPct").textContent.replace("%", "")) || 0, t("stageErr"), "err");
+        setResult(msg, "err");
+      } finally {
+        try { if (transport) await transport.disconnect(); } catch {}
+        setPill("pillDevice", "pillDeviceText", t("pillDeviceOff"));
+        busy = false;
+        $("flashLayout").classList.remove("is-active");
+        updateFlashButton();
+      }
+    };
+
+    // Init
+    applyLang(lang);
+    if (!hasSerial) $("browserWarning").classList.add("show");
+    loadManifest();
+  </script>
+</body>
+</html>

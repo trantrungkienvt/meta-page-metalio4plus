@@ -133,6 +133,7 @@ public:
     };
     struct Request {
         std::string path, font;
+        std::vector<std::string> fallback_fonts;
         std::string sleep_image;
         std::shared_ptr<StatisticsWork> statistics;
         std::shared_ptr<LibraryScanWork> library_scan;

@@ -86,6 +86,112 @@ Response perform(NetworkOperation operation) {
     curl_easy_cleanup(curl);
     return out;
 }
+struct FontDownloadProgressState {
+    std::atomic<std::uint32_t> bytes{0};
+    std::atomic<std::uint32_t> total{0};
+};
+struct FontDownloadResponse {
+    std::uint64_t id = 0;
+    bool ok = false;
+    std::string body, error;
+};
+FontDownloadResponse perform_font_download(FontDownloadOperation op,
+                                           std::shared_ptr<FontDownloadProgressState> progress) {
+    FontDownloadResponse out;
+    out.id = op.id;
+    if (op.cancelled && op.cancelled->load()) {
+        out.error = "Download cancelled";
+        return out;
+    }
+    auto *curl = curl_easy_init();
+    if (!curl) {
+        out.error = "HTTP init failed";
+        return out;
+    }
+    curl_easy_setopt(curl, CURLOPT_URL, op.url.c_str());
+    curl_easy_setopt(curl, CURLOPT_PROTOCOLS_STR, "https");
+    curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
+    curl_easy_setopt(curl, CURLOPT_MAXREDIRS, 5L);
+    curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 1L);
+    curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 2L);
+    curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
+    curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 15L);
+    curl_easy_setopt(curl, CURLOPT_TIMEOUT, op.kind == FontDownloadOperation::Kind::Catalog ? 20L : 180L);
+    curl_easy_setopt(curl, CURLOPT_NOPROGRESS, 0L);
+
+    struct ProgressCtx {
+        network::Hold cancelled;
+        std::shared_ptr<FontDownloadProgressState> progress;
+        std::uint32_t expected_size = 0;
+    };
+    ProgressCtx pctx{op.cancelled, progress, op.expected_size};
+    curl_easy_setopt(
+        curl, CURLOPT_XFERINFOFUNCTION,
+        +[](void *data, curl_off_t dltotal, curl_off_t dlnow, curl_off_t, curl_off_t) -> int {
+            auto *ctx = static_cast<ProgressCtx *>(data);
+            if (ctx->progress) {
+                const auto total = dltotal > 0 ? static_cast<std::uint32_t>(dltotal) : ctx->expected_size;
+                ctx->progress->total.store(total, std::memory_order_relaxed);
+                ctx->progress->bytes.store(dlnow > 0 ? static_cast<std::uint32_t>(dlnow) : 0, std::memory_order_relaxed);
+            }
+            return (ctx->cancelled && ctx->cancelled->load()) ? 1 : 0;
+        });
+    curl_easy_setopt(curl, CURLOPT_XFERINFODATA, &pctx);
+
+    if (op.kind == FontDownloadOperation::Kind::Catalog) {
+        curl_easy_setopt(
+            curl, CURLOPT_WRITEFUNCTION,
+            +[](char *data, size_t size, size_t count, void *opaque) -> size_t {
+                auto &body = *static_cast<std::string *>(opaque);
+                const size_t bytes = size * count;
+                if (bytes > 65536 - body.size()) return 0;
+                body.append(data, bytes);
+                return bytes;
+            });
+        curl_easy_setopt(curl, CURLOPT_WRITEDATA, &out.body);
+        const auto result = curl_easy_perform(curl);
+        long status = 0;
+        curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &status);
+        if (result == CURLE_OK && status == 200) {
+            out.ok = true;
+        } else {
+            out.body.clear();
+            out.error = (op.cancelled && op.cancelled->load()) ? "Download cancelled" : "Could not load font catalog";
+        }
+    } else {
+        const std::string tmp = op.destination_path + ".tmp";
+        FILE *file = std::fopen(tmp.c_str(), "wb");
+        if (!file) {
+            out.error = "Cannot write to Fonts folder";
+            curl_easy_cleanup(curl);
+            return out;
+        }
+        curl_easy_setopt(
+            curl, CURLOPT_WRITEFUNCTION,
+            +[](char *data, size_t size, size_t count, void *opaque) -> size_t {
+                return std::fwrite(data, size, count, static_cast<FILE *>(opaque));
+            });
+        curl_easy_setopt(curl, CURLOPT_WRITEDATA, file);
+        const auto result = curl_easy_perform(curl);
+        const bool closed = std::fclose(file) == 0;
+        long status = 0;
+        curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &status);
+        if (result == CURLE_OK && status == 200 && closed) {
+            std::remove(op.destination_path.c_str());
+            if (std::rename(tmp.c_str(), op.destination_path.c_str()) == 0) {
+                out.ok = true;
+            } else {
+                std::remove(tmp.c_str());
+                out.error = "Could not save font file";
+            }
+        } else {
+            std::remove(tmp.c_str());
+            out.error = (op.cancelled && op.cancelled->load()) ? "Download cancelled" : "Font download failed";
+        }
+    }
+    curl_easy_cleanup(curl);
+    return out;
+}
 struct Host {
     ReaderApp app;
     SDL_Window *window = nullptr;
@@ -95,6 +201,9 @@ struct Host {
     std::uint64_t sequence = 0;
     std::size_t frames = 0;
     std::future<Response> network;
+    std::future<FontDownloadResponse> font_download;
+    std::uint64_t font_download_id = 0;
+    std::shared_ptr<FontDownloadProgressState> font_progress;
     explicit Host(std::string root) : app(std::move(root)) {}
     ~Host() {
         if (texture)
@@ -122,6 +231,9 @@ struct Host {
             if (!texture)
                 return false;
         }
+        app.set_panel_vcom_handler([](int mv) {
+            std::printf("panel_vcom=-%d mV\n", mv);
+        });
         app.set_frontlight_handler(true, [this](bool enabled, int brightness, int warmth) {
             fl_enabled = enabled;
             fl_brightness = std::clamp(brightness, 0, 100);
@@ -294,6 +406,27 @@ struct Host {
             auto request = app.take_network_request();
             if (request)
                 network = std::async(std::launch::async, perform, std::move(*request));
+        }
+        if (font_download.valid()) {
+            if (font_progress) {
+                app.font_download_progress(font_download_id,
+                                           font_progress->bytes.load(std::memory_order_relaxed),
+                                           font_progress->total.load(std::memory_order_relaxed));
+                flush();
+            }
+            if (font_download.wait_for(std::chrono::milliseconds(0)) == std::future_status::ready) {
+                auto response = font_download.get();
+                font_progress.reset();
+                app.complete_font_download(response.id, response.ok, response.body, response.error);
+                flush();
+            }
+        }
+        if (!font_download.valid()) {
+            if (auto req = app.take_font_download_request()) {
+                font_download_id = req->id;
+                font_progress = std::make_shared<FontDownloadProgressState>();
+                font_download = std::async(std::launch::async, perform_font_download, std::move(*req), font_progress);
+            }
         }
     }
     bool poll_portal() {

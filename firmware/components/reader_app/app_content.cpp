@@ -2,11 +2,15 @@
 
 namespace pico_page {
 
-bool ReaderApp::Impl::chapter_prefetch_due() const {
-    return async_content && background_content_ready() && !counting_job &&
-        !prepared_chapter && !chapter_prefetch_attempted && !chapter.text.empty() &&
-        (readable_offset(page.end) == chapter.text.size() ||
-         (next_page && readable_offset(next_page->end) == chapter.text.size()));
+bool ReaderApp::Impl::chapter_prefetch_due(bool allow_unsaved) const {
+    if (!async_content || !background_content_ready(allow_unsaved) || counting_job ||
+        prepared_chapter || chapter_prefetch_attempted || chapter.text.empty()) return false;
+    if (readable_offset(page.end) == chapter.text.size()) return true;
+    if (!next_page) return false;
+    const auto after_next = readable_offset(next_page->end);
+    if (after_next == chapter.text.size()) return true;
+    const auto page_span = next_page->end > next_page->start ? next_page->end - next_page->start : 0;
+    return page_span > 0 && chapter.text.size() - after_next <= page_span;
 }
 
 void ReaderApp::Impl::prepare_chapter() {
@@ -29,6 +33,11 @@ void ReaderApp::Impl::prepare_chapter() {
     request.root = root; request.path = root + "/" + book_path; request.identity = document.metadata();
     request.book_index = verified_reader_index();
     request.chapter = index; request.part = part; request.chapter_resource = document.spine()[index].resource;
+    if (recent_chapter_cache && content_cache_matches(*recent_chapter_cache, request.identity.book_id, index, part,
+                                                      request.layout.original_epub)) {
+        request.content_cache = recent_chapter_cache;
+        request.content_cache_write_needed = recent_cache_write_needed;
+    }
     request.generation = foreground_generation;
     if (has_original_next_part()) request.chapter_session = std::make_shared<ChapterSession>();
     else {
@@ -66,7 +75,7 @@ void ReaderApp::Impl::prepare_next(const std::function<bool()>& stop) {
         const auto start = readable_offset(page.end);
         if (start >= chapter.text.size()) { prefetch_done = true; return; }
 #ifdef ESP_PLATFORM
-        if (heap_caps_get_free_size(MALLOC_CAP_SPIRAM) < 2048U * 1024 ||
+        if (heap_caps_get_free_size(MALLOC_CAP_SPIRAM) < 1280U * 1024 ||
             heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM) < 256U * 1024) {
             prefetch_done = true;
             return;
@@ -85,7 +94,7 @@ void ReaderApp::Impl::prepare_next(const std::function<bool()>& stop) {
         return;
     }
 #ifdef ESP_PLATFORM
-    if (heap_caps_get_free_size(MALLOC_CAP_SPIRAM) < 2048U * 1024 ||
+    if (heap_caps_get_free_size(MALLOC_CAP_SPIRAM) < 1280U * 1024 ||
         heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM) < 64U * 1024) {
         next_page.reset(); prefetch_done = true; return;
     }
@@ -93,7 +102,7 @@ void ReaderApp::Impl::prepare_next(const std::function<bool()>& stop) {
     if (!next_page->images.empty()) { prefetch_done = true; return; }
     if (!body.set_pixel_size(next_page->font_px)) { next_page.reset(); prefetch_done = true; return; }
     const graphics::AuthorFontIo input{&author_fonts};
-    const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(15);
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(20);
     {
         const StageTimer timer{"next_page_glyph_prepare", 0};
         while (warm_cursor < next_page->glyphs.size()) {
@@ -110,7 +119,7 @@ void ReaderApp::Impl::prepare_next(const std::function<bool()>& stop) {
     if (!next_bitmap && body_cache_room()) {
         const StageTimer timer{"next_page_bitmap", 0};
         auto bitmap = std::make_unique<graphics::Canvas>();
-        if (graphics::render_page(*bitmap, body, *next_page, 1, stop, &author_fonts)) next_bitmap = std::move(bitmap);
+        if (graphics::render_page(*bitmap, body, *next_page, 0, stop, &author_fonts)) next_bitmap = std::move(bitmap);
         else if (stop && stop()) return;
     }
     prefetch_done = true;
@@ -218,7 +227,7 @@ ReaderApp::Impl::Origin ReaderApp::Impl::origin_for(View source) const {
     case View::ControlsSettings:
     case View::StatusBarSettings:
     case View::InputSettings: case View::SyncSettings: case View::TextEntry: case View::LockScreens:
-    case View::About: case View::Update: case View::LockScreenPreview:
+    case View::About: case View::Update: case View::DownloadFonts: case View::LockScreenPreview:
         return Origin::Settings;
     case View::DictionarySettings:
         return dictionary_settings_from_lookup ? body_origin : Origin::Settings;
@@ -328,7 +337,7 @@ bool ReaderApp::Impl::begin_chapter(std::size_t index, std::uint32_t part, Conte
     request.chapter_session = chapter_session;
     request.root = root; request.path = root + "/" + book_path; request.identity = document.metadata();
     request.book_index = verified_reader_index();
-    request.font = body_font_path(); request.layout = reading_layout(settings, link_return.has_value());
+    request.font = body_font_path(); request.fallback_fonts = settings.fallback_fonts; request.layout = reading_layout(settings, link_return.has_value());
     request.chapter = index; request.part = part; request.offset = position;
     if (index < document.spine().size()) request.chapter_resource = document.spine()[index].resource;
     for (const auto& candidate : {std::make_pair(current_cache, current_write), std::make_pair(recent_cache, recent_write)})

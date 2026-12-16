@@ -603,6 +603,114 @@ bool http_request(const std::string& method, const std::string& url,
     return complete;
 }
 
+bool download_file(const std::string& url, const std::string& destination_path,
+                   std::uint32_t expected_size,
+                   void (*progress)(void* context, std::uint32_t downloaded, std::uint32_t total),
+                   void* context, std::string& error, const std::atomic_bool* cancelled) {
+    error.clear();
+    const auto cancel_requested = [&] {
+        if (!cancelled || !cancelled->load()) return false;
+        error = "Download cancelled";
+        return true;
+    };
+    if (cancel_requested()) return false;
+    if (!valid_url(url) || destination_path.empty()) return fail(error, "Invalid download request", ESP_ERR_INVALID_ARG);
+    if (!station_connected()) return fail(error, "Wi-Fi not connected", ESP_ERR_WIFI_NOT_CONNECT);
+
+    esp_http_client_config_t configuration{};
+    configuration.url = url.c_str();
+    configuration.method = HTTP_METHOD_GET;
+    configuration.timeout_ms = 10000;
+    configuration.is_async = true;
+    configuration.disable_auto_redirect = true;
+    configuration.crt_bundle_attach = esp_crt_bundle_attach;
+    configuration.buffer_size = 4096;
+    configuration.buffer_size_tx = 1024;
+    auto* client = esp_http_client_init(&configuration);
+    if (!client) return fail(error, "HTTP allocation", ESP_ERR_NO_MEM);
+
+    const std::string tmp_path = destination_path + ".tmp";
+    FILE* out = std::fopen(tmp_path.c_str(), "wb");
+    if (!out) {
+        http_close(client, true);
+        error = "Cannot write to Fonts folder";
+        return false;
+    }
+
+    auto* buffer = static_cast<char*>(heap_caps_malloc(4096, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+    if (!buffer) buffer = static_cast<char*>(std::malloc(4096));
+    if (!buffer) {
+        std::fclose(out);
+        std::remove(tmp_path.c_str());
+        http_close(client, true);
+        return fail(error, "Download buffer", ESP_ERR_NO_MEM);
+    }
+
+    const auto deadline_us = esp_timer_get_time() + 180'000'000LL;
+    bool ok = false;
+    std::uint32_t written = 0;
+    std::uint32_t total = expected_size;
+
+    do {
+        if (cancel_requested()) break;
+        const auto opened = http_open(client, 0, std::min(deadline_us, esp_timer_get_time() + 15'000'000LL), cancelled);
+        if (cancel_requested()) break;
+        if (opened != ESP_OK) { fail(error, "HTTPS connection", opened); break; }
+
+        int status = 0;
+        const auto length = http_headers(client, status, std::min(deadline_us, esp_timer_get_time() + 15'000'000LL), cancelled);
+        if (cancel_requested()) break;
+        if (length < 0) { fail(error, "HTTP headers", step_error(length)); break; }
+        if (status != 200) { error = "Server returned HTTP " + std::to_string(status); break; }
+        if (length > 0) total = static_cast<std::uint32_t>(length);
+
+        bool read_ok = true;
+        for (;;) {
+            if (cancel_requested()) { read_ok = false; break; }
+            if (esp_timer_get_time() >= deadline_us) { fail(error, "Download timeout", ESP_ERR_TIMEOUT); read_ok = false; break; }
+            const int count = http_step([&] {
+                return esp_http_client_read(client, buffer, 4096);
+            }, -ESP_ERR_HTTP_EAGAIN, std::min(deadline_us, esp_timer_get_time() + 30'000'000LL), cancelled);
+            if (cancel_requested()) { read_ok = false; break; }
+            if (count < 0) { fail(error, "Download read", step_error(count)); read_ok = false; break; }
+            if (count == 0) {
+                if (esp_http_client_is_complete_data_received(client)) break;
+                fail(error, "Incomplete download", ESP_FAIL);
+                read_ok = false;
+                break;
+            }
+            if (std::fwrite(buffer, 1, static_cast<std::size_t>(count), out) != static_cast<std::size_t>(count)) {
+                error = "Failed writing to microSD card";
+                read_ok = false;
+                break;
+            }
+            written += static_cast<std::uint32_t>(count);
+            if (progress) progress(context, written, total);
+        }
+        if (!read_ok) break;
+        if (written == 0 || (expected_size > 0 && written != expected_size)) {
+            error = "Downloaded font size mismatch";
+            break;
+        }
+        ok = true;
+    } while (false);
+
+    std::free(buffer);
+    const bool closed = std::fclose(out) == 0;
+    http_close(client, true);
+
+    if (ok && closed) {
+        std::remove(destination_path.c_str());
+        if (std::rename(tmp_path.c_str(), destination_path.c_str()) == 0) {
+            error.clear();
+            return true;
+        }
+        error = "Could not save font file";
+    }
+    std::remove(tmp_path.c_str());
+    return false;
+}
+
 namespace {
 std::atomic<const esp_partition_t*> verified_slot{nullptr};
 constexpr std::size_t image_prefix = sizeof(esp_image_header_t) + sizeof(esp_image_segment_header_t) + sizeof(esp_app_desc_t);

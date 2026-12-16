@@ -50,6 +50,8 @@ struct NetworkJob {
     pico_page::LinkFailure failure = pico_page::LinkFailure::None;
     std::optional<pico_page::UpdateOperation> update = std::nullopt;
     pico_page::UpdateFailure update_failure = pico_page::UpdateFailure::None;
+    std::optional<pico_page::FontDownloadOperation> font_download = std::nullopt;
+    bool font_download_ok = false;
     std::string joined = {};
     pico_page::i18n::Language language = pico_page::i18n::Language::English;
     bool clock_calibrated = false;
@@ -58,6 +60,8 @@ QueueHandle_t requests = nullptr, responses = nullptr;
 QueueHandle_t wifi_events = nullptr;
 struct UpdateEvent { std::uint64_t id; std::uint32_t bytes; };
 QueueHandle_t update_events = nullptr;
+struct FontProgressEvent { std::uint64_t id; std::uint32_t bytes; std::uint32_t total; };
+QueueHandle_t font_events = nullptr;
 // Held for each panel update and for each flash write of a firmware download. A flash
 // operation suspends cache access, which the panel's line timing cannot absorb.
 SemaphoreHandle_t flash_lock = nullptr;
@@ -422,6 +426,48 @@ void run_update(NetworkJob& job) {
           (operation.kind != pico_page::UpdateOperation::Kind::Check || job.status == 200)
             ? diag::Outcome::Success : diag::Outcome::Failure);)
 }
+void font_written(void* context, std::uint32_t downloaded, std::uint32_t total) {
+    const FontProgressEvent event{*static_cast<const std::uint64_t*>(context), downloaded, total};
+    if (font_events) xQueueOverwrite(font_events, &event);
+}
+void run_font_download(NetworkJob& job) {
+    const auto& operation = *job.font_download;
+    const auto& cancelled = *operation.cancelled;
+    job.font_download_ok = false;
+    if (cancelled.load()) { job.error = "Download cancelled"; return; }
+    if (operation.targets.networks.empty()) {
+        job.error = "No saved Wi-Fi. Open Wi-Fi Settings first.";
+        return;
+    }
+    if (!ensure_station(operation.targets, cancelled, job.error, job.failure, job.language)) {
+        job.error = "Wi-Fi connection failed. Check Wi-Fi Settings.";
+        return;
+    }
+    publish_wifi(pico_page::WifiPhase::Clock, station_target.ssid);
+    platform::ConnectFailure failure;
+    if (!platform::synchronize_clock(job.error, &failure, &cancelled)) {
+        if (failure.stage != platform::ConnectFailure::Stage::Clock)
+            job.error = wifi_failure(station_target.ssid, failure, job.language);
+        else
+            job.error = "Could not sync network time";
+        return;
+    }
+    if (!platform::resolve_host(operation.url, job.error, &cancelled)) {
+        job.error = "Could not resolve font server";
+        return;
+    }
+    publish_wifi(pico_page::WifiPhase::Request, station_target.ssid);
+    if (operation.kind == pico_page::FontDownloadOperation::Kind::Catalog) {
+        const bool ok = platform::http_request("GET", operation.url, {}, "", job.body, job.status, job.error, &cancelled);
+        job.font_download_ok = ok && job.status == 200;
+        if (!job.font_download_ok && job.error.empty()) job.error = "Could not load font catalog";
+        return;
+    }
+    std::uint64_t id = operation.id;
+    job.font_download_ok = platform::download_file(
+        operation.url, operation.destination_path, operation.expected_size, font_written, &id, job.error, &cancelled);
+    if (cancelled.load() && !job.font_download_ok) job.error = "Download cancelled";
+}
 #ifdef CONFIG_PICO_PAGE_PERF_METRICS
 void run_request(NetworkJob &job) {
     PP_DIAGNOSTIC(const auto measurement = diag::begin(diag::Kind::Network, {0, 0, 0, job.operation.id});)
@@ -440,6 +486,7 @@ void network_worker(void *) {
             reconnect_language = job->language;
             if (job->portal) run_portal(*job);
             else if (job->update) run_update(*job);
+            else if (job->font_download) run_font_download(*job);
             else if (job->wifi) {
                 const auto& operation = *job->wifi;
                 if (!operation.cancelled->load()) {
@@ -652,6 +699,9 @@ void pico_page::runtime::run() {
         [](bool enabled, int brightness, int warmth) {
             pico_page::platform::set_frontlight({enabled, brightness, warmth});
         });
+    app->set_panel_vcom_handler([](int mv) {
+        pico_page::platform::set_panel_vcom(mv);
+    });
     if (!pico_page::runtime::validate_display_geometry(app->canvas(), pico_page::platform::display_info(), error)) {
         ESP_LOGE(tag, "Display configuration failed: %s", error.c_str());
         if (unconfirmed) reject_startup_firmware();
@@ -685,6 +735,7 @@ void pico_page::runtime::run() {
     portal_events = xQueueCreate(4, sizeof(pico_page::PortalStatus *));
     wifi_events = xQueueCreate(4, sizeof(pico_page::WifiStatus *));
     update_events = xQueueCreate(1, sizeof(UpdateEvent));
+    font_events = xQueueCreate(1, sizeof(FontProgressEvent));
     portal_emit_lock = xSemaphoreCreateMutex();
     flash_lock = xSemaphoreCreateMutex();
     const bool worker_ready =
@@ -915,6 +966,9 @@ void pico_page::runtime::run() {
                 app->complete_update(completed->update->id, completed->update_failure, completed->status,
                                      completed->body, completed->error, completed->failure,
                                      completed->joined);
+            else if (completed->font_download)
+                app->complete_font_download(completed->font_download->id, completed->font_download_ok,
+                                            completed->body, completed->error);
             else if (completed->wifi) {
                 if (completed->wifi->kind == pico_page::WifiOperation::Kind::Clock) apply_wifi_status();
                 app->record_clock_sync(platform::take_clock_sync());
@@ -948,6 +1002,24 @@ void pico_page::runtime::run() {
         if (update_events && !app->pending_frame() && xQueueReceive(update_events, &written, 0) == pdTRUE) {
             app->update_progress(written.id, written.bytes);
             present(*app);
+        }
+        FontProgressEvent font_written_event;
+        if (font_events && !app->pending_frame() && xQueueReceive(font_events, &font_written_event, 0) == pdTRUE) {
+            app->font_download_progress(font_written_event.id, font_written_event.bytes, font_written_event.total);
+            present(*app);
+        }
+        if (!usb_mode && !network_busy && !sleep_requested && !resume_input.active() && !pico_page::console::transfer_active()) {
+            if (auto dl = app->take_font_download_request()) {
+                const auto id = dl->id;
+                auto* job = worker_ready && font_events ? new NetworkJob{} : nullptr;
+                if (job) { job->font_download = std::move(*dl); job->language = app->language(); }
+                if (job && xQueueSend(requests, &job, 0) == pdTRUE) network_busy = true;
+                else {
+                    delete job;
+                    app->complete_font_download(id, false, "", "Network unavailable, try again later");
+                    present(*app);
+                }
+            }
         }
         if (!usb_mode && !network_busy && !sleep_requested && !resume_input.active() && !pico_page::console::transfer_active()) {
             if (auto update = app->take_update_request()) {
@@ -992,7 +1064,7 @@ void pico_page::runtime::run() {
         using pico_page::platform::EventKind;
         const bool sleep_recovery = sleep_requested || resume_input.active();
         if (sleep_requested && pico_page::input::SleepInput::ignores(event.kind)) event = {};
-        if (event.kind != EventKind::None || pico_page::console::transfer_active() || app->update_busy()) {
+        if (event.kind != EventKind::None || pico_page::console::transfer_active() || app->update_busy() || app->font_download_busy()) {
             last_activity = esp_timer_get_time();
             pico_page::platform::set_performance(true);
         }
@@ -1083,7 +1155,7 @@ void pico_page::runtime::run() {
             present(*app);
         } else if (event.kind == EventKind::Power) {
             if (usb_mode || app->view() == pico_page::View::PowerMenu || app->view() == pico_page::View::PowerOff ||
-                app->update_busy()) continue;
+                app->update_busy() || app->font_download_busy()) continue;
             if (sleep_requested) {
                 app->cancel_sleep();
                 sleep_requested = false;
@@ -1205,10 +1277,20 @@ void pico_page::runtime::run() {
             platform::persist_clock();
             if (!platform::input_waiting_before(std::numeric_limits<std::int64_t>::max())) app->save_clock_sync();
         }
-        const bool background = !usb_mode && idle >= idle_background_us && !physical_source && !resume_input.active() &&
+        const bool allow_chapter_prefetch = idle >= 350'000;
+        const bool fast_prefetch = !usb_mode && !physical_source && !resume_input.active() &&
+                                   !network_busy && !sleep_requested && !app->pending_frame() &&
+                                   !app->save_busy() && !(idle >= idle_save_us && app->save_due()) &&
+                                   !pico_page::console::transfer_active() &&
+                                   app->reading_prefetch_due(allow_chapter_prefetch);
+        const bool background = !fast_prefetch && !usb_mode && idle >= idle_background_us && !physical_source && !resume_input.active() &&
                                 !network_busy && !sleep_requested && !app->pending_frame() &&
                                 !pico_page::console::transfer_active() && app->background_due();
-        if (background) {
+        if (fast_prefetch) {
+            app->reading_prefetch_step([] {
+                return pico_page::platform::input_waiting_before(std::numeric_limits<std::int64_t>::max());
+            }, allow_chapter_prefetch);
+        } else if (background) {
 #ifdef CONFIG_PICO_PAGE_LEGACY_PERF_LOG
             const auto started = esp_timer_get_time();
 #endif
@@ -1231,6 +1313,6 @@ void pico_page::runtime::run() {
             begin_sleep();
         }
         if (pico_page::console::transfer_active()) vTaskDelay(pdMS_TO_TICKS(1));
-        else pico_page::platform::wait_for_input(background ? portTICK_PERIOD_MS : 20);
+        else pico_page::platform::wait_for_input((fast_prefetch || background) ? portTICK_PERIOD_MS : 20);
     }
 }

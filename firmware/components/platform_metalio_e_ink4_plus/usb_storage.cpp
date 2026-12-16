@@ -7,6 +7,7 @@
 #include <atomic>
 #include <cstring>
 
+#include "driver/gpio.h"
 #include "driver/sdmmc_host.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
@@ -135,6 +136,11 @@ bool start_usb_storage(std::string& error) {
     }
     if (!release_card_for_usb(error)) return false;
 
+    // Ensure SDIO pins are released from any light-sleep hold before raw SDMMC init.
+    for (int pin = 20; pin <= 25; ++pin) {
+        gpio_hold_dis(static_cast<gpio_num_t>(pin));
+    }
+
     const std::uint32_t dma_caps = MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL;
     std::size_t alignment = 4;
     if (esp_cache_get_alignment(dma_caps, &alignment) != ESP_OK || alignment < 4) alignment = 4;
@@ -148,7 +154,9 @@ bool start_usb_storage(std::string& error) {
     }
 
     sdmmc_host_t host = SDMMC_HOST_DEFAULT();
-    host.max_freq_khz = SDMMC_FREQ_HIGHSPEED;
+    host.slot = SDMMC_HOST_SLOT_0;
+    // Use 20 MHz 4-bit SDMMC on ESP32-S31 so every microSD card initializes reliably for USB MSC.
+    host.max_freq_khz = SDMMC_FREQ_DEFAULT;
 #if CONFIG_IDF_TARGET_ESP32S31
     host.check_buffer_alignment = check_s31_dma_buffer;
 #endif
@@ -184,8 +192,9 @@ bool start_usb_storage(std::string& error) {
     accepting.store(true);
 
     // Metalio E-Ink4-Plus: route USB data lines to ESP32-S31 HS UTMI PHY via ANA_SW (low = MSC).
+    gpio_hold_dis(ANA_SW_GPIO);
     epd_board_adapter_ana_sw_set(false);
-    vTaskDelay(pdMS_TO_TICKS(100));
+    vTaskDelay(pdMS_TO_TICKS(150));
 
     tinyusb_config_t config = TINYUSB_DEFAULT_CONFIG();
     static const char* strings[] = {"\x09\x04", "Meta Page", "Metalio 4 Plus TF", "META-M4P-TF", "TF Card"};
@@ -200,7 +209,7 @@ bool start_usb_storage(std::string& error) {
     result = tinyusb_driver_install(&config);
     if (result == ESP_OK) {
         usb_driver = UsbDriverState::Running;
-        ESP_LOGI(tag, "USB MSC started (S31 HS UTMI)");
+        ESP_LOGI(tag, "USB MSC started (S31 HS UTMI @ 20MHz SDMMC)");
         return true;
     }
     accepting.store(false);
@@ -216,6 +225,8 @@ bool stop_usb_storage(std::string& error) {
     error.clear();
     accepting.store(false);
     if (usb_driver != UsbDriverState::Stopped) {
+        tud_disconnect();
+        vTaskDelay(pdMS_TO_TICKS(150));
         usb_driver = UsbDriverState::Unconfirmed;
         const auto result = tinyusb_driver_uninstall();
         if (result != ESP_OK) {

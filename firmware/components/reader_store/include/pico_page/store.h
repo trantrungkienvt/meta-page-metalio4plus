@@ -120,6 +120,7 @@ struct ReaderSettings {
     std::string library_folders = "first";  // Global only: first or recent.
     std::string library_sort = "recent";  // Global only: recent, name or name_desc.
     std::vector<std::string> dictionary_enabled;  // Global only; ordered metadata paths below Dictionaries/.
+    std::vector<std::string> fallback_fonts;  // Global only; ordered fallback font paths below Fonts/.
     bool onboarding_in_progress = false;
     bool onboarding_done = false;  // Global only; successful first-boot completion.
     bool wifi_enabled = true;  // Global only; applies to station and access-point sessions.
@@ -132,6 +133,7 @@ struct ReaderSettings {
     int frontlight_brightness = 30;  // Global only; 0..100.
     int frontlight_warmth = 50;  // Global only; 0 (cool) .. 100 (warm).
     bool dark_mode = false;  // Global only; inverted dark reading/UI mode.
+    int panel_vcom_mv = 1200;  // Global only; panel VCOM magnitude in mV (1000..3000, step 50 -> -1000..-3000 mV).
     std::string key_vol_up = "prev";       // Global only: prev, next, refresh or tools (K1 / Vol+).
     std::string key_ai = "refresh";        // Global only: refresh, next, prev or tools (K2 / AI top side).
     std::string key_vol_down = "next";     // Global only: next, prev, refresh or tools (K3 / Vol-).

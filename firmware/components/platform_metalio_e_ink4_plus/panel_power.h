@@ -12,7 +12,7 @@ public:
         return deadline_us_ && now_us >= deadline_us_;
     }
 
-    void power_requested() { state_ = State::Active; }
+    void power_requested() { state_ = State::Active; deadline_us_ = 0; }
 
     void frame_presented(std::int64_t now_us) { deadline_us_ = now_us + idle_us; }
 
@@ -31,7 +31,7 @@ public:
 
 private:
     enum class State { Off, Active, ShutdownUnconfirmed };
-    static constexpr std::int64_t idle_us = 8'000'000;
+    static constexpr std::int64_t idle_us = 100'000;
     static constexpr std::int64_t retry_interval_us = 1'000'000;
     static constexpr unsigned max_retries = 2;
 

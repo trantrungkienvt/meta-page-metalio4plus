@@ -1043,49 +1043,32 @@ bool epd_board_adapter_measure_panel_vcom(int* out_mv) {
         goto cleanup;
     }
 
-    // 2) Power up display rails with VCOM_CTRL kept LOW (Hi-Z) per Datasheet 8.3.7.1
+    // 2) Enable HV rails EXCEPT VCOM (ACTIVE=1, VCOM_EN=0 -> 0xAF) and raise PWRUP with VCOM_CTRL=0 (Hi-Z)
+    if (tps_write_register(s_ioexp_port, TPS_REG_ENABLE, 0xAF) != ESP_OK) {
+        goto cleanup;
+    }
     if (set_ctrl_with_tps(&state, &mask, CFG_PIN_PWRUP | CFG_PIN_VCOM_CTRL, CFG_PIN_PWRUP) != ESP_OK) {
         goto cleanup;
     }
     {
-        bool pg_gpio = false;
-        const int64_t deadline = esp_timer_get_time() + 200000;
-        while (esp_timer_get_time() < deadline) {
-            uint8_t p0 = 0;
-            if (pca9555_read_input_ex(s_ioexp_port, CFG_PORT_CTRL, &p0) == ESP_OK && (p0 & CFG_PIN_PWRGOOD)) {
-                pg_gpio = true;
-                break;
-            }
-            vTaskDelay(1);
-        }
-        if (!pg_gpio) {
-            ESP_LOGW(TAG, "VCOM measure: PWR_GOOD timeout");
-            goto cleanup;
-        }
-    }
-
-    // 3) Enable all power rails EXCEPT VCOM_EN (bit 4 = 0 -> 0x2F)
-    if (tps_write_register(s_ioexp_port, TPS_REG_ENABLE, 0x2F) != ESP_OK) {
-        goto cleanup;
-    }
-    {
         int tries = 0;
-        while ((tps_read_register(s_ioexp_port, TPS_REG_PG) & 0xFA) != 0xFA) {
+        uint8_t pg = 0;
+        while (((pg = tps_read_register(s_ioexp_port, TPS_REG_PG)) & 0xFA) != 0xFA) {
             if (++tries >= 200) {
-                ESP_LOGW(TAG, "VCOM measure: TPS PG timeout");
+                ESP_LOGW(TAG, "VCOM measure: TPS PG timeout (PG=0x%02X)", pg);
                 goto cleanup;
             }
             vTaskDelay(1);
         }
     }
 
-    // 4) Clear INT1 and start Kick-Back VCOM acquisition: ACQ=1 (0x80) | HIZ=1 (0x20) | AVG=11b (0x18)
+    // 3) Clear INT1 and start Kick-Back VCOM acquisition: ACQ=1 (0x80) | HIZ=1 (0x20) | AVG=11b (0x18)
     (void)tps_read_register(s_ioexp_port, TPS_REG_INT1);
     if (tps_write_register(s_ioexp_port, TPS_REG_VCOM2, 0xB8) != ESP_OK) {
         goto cleanup;
     }
 
-    // 5) Wait for ACQC (bit 1 = 0x02) in INT1
+    // 4) Wait for ACQC (bit 1 = 0x02) in INT1
     {
         bool ready = false;
         for (int tries = 0; tries < 150; ++tries) {
@@ -1105,7 +1088,7 @@ bool epd_board_adapter_measure_panel_vcom(int* out_mv) {
                 if (measured_mv >= EPD_VCOM_MIN_MV && measured_mv <= EPD_VCOM_MAX_MV) {
                     *out_mv = measured_mv;
                     ok = true;
-                    ESP_LOGI(TAG, "TPS65185 kick-back VCOM measured: -%d.%02d V (%d mV)",
+                    ESP_LOGW(TAG, "TPS65185 kick-back VCOM measured: -%d.%02d V (%d mV)",
                              measured_mv / 1000, (measured_mv % 1000) / 10, measured_mv);
                 } else {
                     ESP_LOGW(TAG, "TPS65185 kick-back VCOM out of range: %d mV (valid %d..%d)",

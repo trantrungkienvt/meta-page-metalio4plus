@@ -162,6 +162,10 @@ void ReaderApp::Impl::back() {
         }
         draw_import(); overlay(); return;
     }
+    if (view == View::DownloadFonts) {
+        if (font_download_running) cancel_font_download();
+        draw_settings(); overlay(); return;
+    }
     if (view == View::Help || view == View::About || view == View::WifiSettings || view == View::PowerSettings || view == View::StorageSettings || view == View::InputSettings || view == View::LanguageSettings || view == View::ControlsSettings || view == View::StatusBarSettings ||
         view == View::SyncSettings || (view == View::Import && import_from_settings) ||
         (view == View::Refresh && refresh_from_settings)) {
@@ -590,6 +594,20 @@ void ReaderApp::Impl::control(int id, PageTurnOrigin turn_origin) {
     if (id == UpdateOpen) { update_open(); return; }
     if (id == SleepCustom) { draft.sleep_screen = "custom"; draw_power(); overlay(); return; }
     if (id == SleepOverlay) { draft.sleep_overlay = !draft.sleep_overlay; draw_power(); overlay(); return; }
+    if (id == VcomDown || id == VcomUp || id == VcomReset) {
+        const int next = id == VcomReset
+            ? 1200
+            : std::clamp(settings.panel_vcom_mv + (id == VcomUp ? 50 : -50), 1000, 3000);
+        if (next != settings.panel_vcom_mv) {
+            settings.panel_vcom_mv = next;
+            edit_snapshot.config.settings.panel_vcom_mv = next;
+            save_panel_vcom();
+            apply_panel_vcom();
+            draw_reading_settings();
+            overlay(true);
+        }
+        return;
+    }
     if (id == DarkModeToggle) {
         settings.dark_mode = !settings.dark_mode;
         save_frontlight();
@@ -603,17 +621,15 @@ void ReaderApp::Impl::control(int id, PageTurnOrigin turn_origin) {
             if (settings.frontlight_enabled && settings.frontlight_brightness == 0)
                 settings.frontlight_brightness = 30;
         } else if (id == FrontlightBrightDown) {
-            settings.frontlight_brightness = std::max(0, settings.frontlight_brightness - 10);
+            settings.frontlight_brightness = std::max(0, settings.frontlight_brightness - 1);
             if (settings.frontlight_brightness == 0) settings.frontlight_enabled = false;
         } else if (id == FrontlightBrightUp) {
             settings.frontlight_enabled = true;
-            settings.frontlight_brightness = std::min(100, settings.frontlight_brightness + 10);
+            settings.frontlight_brightness = std::min(100, settings.frontlight_brightness + 1);
         } else if (id == FrontlightWarmDown) {
-            settings.frontlight_enabled = true;
-            settings.frontlight_warmth = std::max(0, settings.frontlight_warmth - 10);
+            settings.frontlight_warmth = std::max(0, settings.frontlight_warmth - 1);
         } else if (id == FrontlightWarmUp) {
-            settings.frontlight_enabled = true;
-            settings.frontlight_warmth = std::min(100, settings.frontlight_warmth + 10);
+            settings.frontlight_warmth = std::min(100, settings.frontlight_warmth + 1);
         } else if (id == FrontlightCoolPreset) {
             settings.frontlight_enabled = true;
             settings.frontlight_warmth = 0;
@@ -628,7 +644,7 @@ void ReaderApp::Impl::control(int id, PageTurnOrigin turn_origin) {
         save_frontlight();
         draw_tools();
         display.present({{"ui", 0, 0, ++ui_sequence}, {}, FramePurpose::Overlay,
-                         RefreshIntent::Content, RefreshRegion{0, 936, 684, toolbar_top - 936}});
+                         RefreshIntent::Content, RefreshRegion{0, 858, 684, toolbar_top - 858}});
         return;
     }
     if (id == SleepPreview) { preview_lock_screen(); return; }
@@ -662,6 +678,17 @@ void ReaderApp::Impl::control(int id, PageTurnOrigin turn_origin) {
     }
     if (usb_prepared && id != UsbExit && id != UsbExitConfirm && id != UsbCancel)
         return;
+    if (id >= DownloadFontsOpen) {
+        if (id == DownloadFontsOpen) { open_download_fonts(); return; }
+        if (id == DownloadFontsRefresh) { start_font_catalog_fetch(); return; }
+        if (id == DownloadFontsCancel) { cancel_font_download(); return; }
+        if (id == DownloadFontsPrevPage && font_catalog_page > 0) { --font_catalog_page; draw_download_fonts(); overlay(); return; }
+        if (id == DownloadFontsNextPage) { ++font_catalog_page; draw_download_fonts(); overlay(); return; }
+        if (id >= DownloadFontsDeleteBase) { delete_downloaded_font(static_cast<std::size_t>(id - DownloadFontsDeleteBase)); return; }
+        if (id >= DownloadFontsFallbackBase) { toggle_fallback_font(static_cast<std::size_t>(id - DownloadFontsFallbackBase)); return; }
+        if (id >= DownloadFontsGetBase) { start_font_file_download(static_cast<std::size_t>(id - DownloadFontsGetBase)); return; }
+        return;
+    }
     if (id >= FileExplorerOpen) { explorer_control(id); return; }
     if (id >= ContentsJumpOpen && id <= ContentsJumpDigit9) { contents_jump_control(id); return; }
     if (view == View::Contents && contents_jump_open && (id == Prev || id == Next)) return;
@@ -1014,9 +1041,13 @@ void ReaderApp::Impl::control(int id, PageTurnOrigin turn_origin) {
     case IntervalLess:
     case IntervalMore: {
         auto &interval = draft.refresh_preset == "fast" ? draft.fast_full_refresh_pages : draft.balanced_full_refresh_pages;
-        constexpr int interval_count = 31;
-        const int step = id == IntervalMore ? 1 : -1;
-        interval = (interval + step + interval_count) % interval_count;
+        constexpr int max_interval = 30;
+        constexpr int step = 5;
+        if (id == IntervalMore) {
+            interval = interval >= max_interval ? 0 : ((interval / step) + 1) * step;
+        } else {
+            interval = interval <= 0 ? max_interval : ((interval - 1) / step) * step;
+        }
         draw_interval();
         break;
     }
@@ -1527,12 +1558,60 @@ void ReaderApp::Impl::control(int id, PageTurnOrigin turn_origin) {
 }
 
 bool ReaderApp::Impl::slider_contact_input(const AppInput& input) {
-    if (view != View::Tools || !frontlight_supported || !input.touch || input.queued) {
+    if (!input.touch || input.queued) {
         if (!input.touch || input.event.phase == Phase::End || input.event.phase == Phase::Cancel) active_slider = 0;
         return false;
     }
-    constexpr int slider_x = 220, slider_w = 440;
-    constexpr int bright_y = 948, warm_y = 1014, slider_h = 54;
+    if (view == View::Refresh) {
+        constexpr int vcom_x = 106, vcom_y = 858, vcom_w = 472, vcom_h = 52;
+        const auto vcom_for = [](int x) {
+            const int raw = 1000 + std::clamp((x - vcom_x) * 2000 / vcom_w, 0, 2000);
+            return std::clamp(((raw + 25) / 50) * 50, 1000, 3000);
+        };
+        const auto update_vcom = [&](int mv, bool commit) {
+            const bool changed = settings.panel_vcom_mv != mv;
+            if (changed) {
+                settings.panel_vcom_mv = mv;
+                edit_snapshot.config.settings.panel_vcom_mv = mv;
+            }
+            if (commit) {
+                save_panel_vcom();
+                apply_panel_vcom();
+                draw_reading_settings();
+                overlay(true);
+            } else if (changed && !display.busy()) {
+                draw_reading_settings();
+                display.present({{"ui", 0, 0, ++ui_sequence}, {}, FramePurpose::Overlay,
+                                 RefreshIntent::Content, RefreshRegion{24, 796, 636, 132}});
+            }
+        };
+        if (input.event.phase == Phase::Begin) {
+            if (input.x >= vcom_x && input.x < vcom_x + vcom_w &&
+                input.y >= vcom_y && input.y < vcom_y + vcom_h) {
+                active_slider = 3;
+                update_vcom(vcom_for(input.x), !input.continuous);
+                return true;
+            }
+            return false;
+        }
+        if (active_slider != 3) return false;
+        if (input.event.phase == Phase::Move) {
+            update_vcom(vcom_for(input.x), false);
+            return true;
+        }
+        if (input.event.phase == Phase::End || input.event.phase == Phase::Cancel) {
+            active_slider = 0;
+            update_vcom(input.event.phase == Phase::End ? vcom_for(input.x) : settings.panel_vcom_mv, true);
+            return true;
+        }
+        return false;
+    }
+    if (view != View::Tools || !frontlight_supported) {
+        if (input.event.phase == Phase::End || input.event.phase == Phase::Cancel) active_slider = 0;
+        return false;
+    }
+    constexpr int slider_x = 100, slider_w = 484;
+    constexpr int bright_y = 872, warm_y = 934, slider_h = 52;
     const auto pct_for = [](int x) {
         return std::clamp((x - slider_x) * 100 / slider_w, 0, 100);
     };
@@ -1554,7 +1633,7 @@ bool ReaderApp::Impl::slider_contact_input(const AppInput& input) {
         if ((changed || commit) && !display.busy()) {
             draw_tools();
             display.present({{"ui", 0, 0, ++ui_sequence}, {}, FramePurpose::Overlay,
-                             RefreshIntent::Content, RefreshRegion{0, 936, 684, toolbar_top - 936}});
+                             RefreshIntent::Content, RefreshRegion{0, 858, 684, toolbar_top - 858}});
         }
     };
     if (input.event.phase == Phase::Begin) {

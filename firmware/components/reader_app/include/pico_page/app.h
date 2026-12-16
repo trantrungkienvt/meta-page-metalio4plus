@@ -53,6 +53,7 @@ enum class View {
     ControlsSettings,
     StatusBarSettings,
     FileExplorer,
+    DownloadFonts,
     Statistics
 };
 enum class PageEffect { Off, Ripple, Diagonal, TouchPosition };
@@ -137,6 +138,17 @@ struct UpdateOperation {
     WifiTargets targets;
     network::Hold cancelled;
 };
+/** One font catalog or font file download request for the network worker. */
+struct FontDownloadOperation {
+    enum class Kind { Catalog, File };
+    Kind kind = Kind::Catalog;
+    std::uint64_t id = 0;
+    std::string url;
+    std::string destination_path;
+    std::uint32_t expected_size = 0;
+    WifiTargets targets;
+    network::Hold cancelled;
+};
 struct AppInput {
     InputEvent event;
     bool touch = false;
@@ -198,6 +210,9 @@ class ReaderApp {
     using FrontlightApply = std::function<void(bool enabled, int brightness, int warmth)>;
     /** Configures optional dual-channel frontlight hardware control. */
     void set_frontlight_handler(bool supported, FrontlightApply apply);
+    using PanelVcomApply = std::function<void(int mv)>;
+    /** Configures runtime E-Ink panel VCOM control (1000..3000 mV magnitude). */
+    void set_panel_vcom_handler(PanelVcomApply apply);
     void input(const AppInput &event);
     /** True when a held touch can select reading text, open an image or open a library book's details here. */
     bool can_long_press_at(int x, int y) const;
@@ -332,6 +347,10 @@ class ReaderApp {
     static constexpr std::int64_t background_idle_ms = 1000;
     /** True when optional background work is due or active, including covers, caches and page counting. */
     bool background_due() const;
+    /** True when foreground-accelerating next-page or next-chapter prefetch can run while reading. */
+    bool reading_prefetch_due(bool allow_chapter_prefetch = true) const;
+    /** Advances next-page layout/render or next-chapter prefetch without waiting for background_idle_ms. */
+    void reading_prefetch_step(const std::function<bool()>& stop = {}, bool allow_chapter_prefetch = true);
     /** True while foreground content is pending, including the inline-image dwell interval and cancellation. */
     bool content_busy() const;
     /**
@@ -387,6 +406,14 @@ class ReaderApp {
                          const std::string& detail, LinkFailure link = LinkFailure::None, const std::string& ssid = "");
     /** True from a check or download request until its completion; the device stays awake meanwhile. */
     bool update_busy() const;
+    /** Consumes one font catalog or font file download request when the display is idle. */
+    std::optional<FontDownloadOperation> take_font_download_request();
+    /** Bytes downloaded so far for a font file request; redraws progress in 5% steps. */
+    void font_download_progress(std::uint64_t id, std::uint32_t bytes, std::uint32_t total);
+    /** Ends a font catalog or font file download request after the worker releases its resources. */
+    void complete_font_download(std::uint64_t id, bool ok, const std::string& body, const std::string& error);
+    /** True while a font catalog fetch or font download is active. */
+    bool font_download_busy() const;
     /**
      * Best-effort record of an installation request, after switching the boot slot and before
      * releasing the card. The next startup uses it for the result report; it does not confirm
