@@ -7,8 +7,10 @@
 #include <cstdio>
 #include <cstring>
 #include <fcntl.h>
+#include <iterator>
 #include <limits>
 #include <sys/stat.h>
+#include <tuple>
 #include <unistd.h>
 
 #include <ft2build.h>
@@ -67,8 +69,10 @@ struct Font::Stream {
 };
 
 struct Font::FileStream {
-    static constexpr unsigned long window_bytes = 512;
-    static constexpr std::size_t window_count = 16;
+    static constexpr unsigned long block_bytes = 512;
+    static constexpr unsigned long window_bytes = 3 * block_bytes;
+    static constexpr std::size_t window_count = 5;
+    static constexpr std::size_t max_cached_tables = 2;
 
     struct Window {
         unsigned long offset = 0;
@@ -85,7 +89,8 @@ struct Font::FileStream {
     FT_StreamRec record{};
     int fd = -1;
     off_t file_offset = 0;
-    std::array<CachedTable, 3> cached_tables;
+    bool io_failed = false;
+    std::array<CachedTable, max_cached_tables> cached_tables;
     std::size_t cached_table_count = 0;
     std::array<Window, window_count> windows{};
     std::unique_ptr<unsigned char, decltype(&std::free)> window_storage{nullptr, &std::free};
@@ -120,9 +125,11 @@ struct Font::FileStream {
     }
 
     unsigned long read_file(unsigned long offset, unsigned char* buffer, unsigned long count) {
+        if (io_failed) return 0;
         const auto position = static_cast<off_t>(offset);
         if (position != file_offset) {
             file_offset = lseek(fd, position, SEEK_SET);
+            if (file_offset < 0 && errno == EIO) io_failed = true;
             if (file_offset != position) return 0;
         }
         unsigned long filled = 0;
@@ -130,7 +137,10 @@ struct Font::FileStream {
             const auto size = std::min<std::size_t>(count - filled, static_cast<std::size_t>(std::numeric_limits<ssize_t>::max()));
             const auto received = ::read(fd, buffer + filled, size);
             if (received < 0 && errno == EINTR) continue;
-            if (received < 0) file_offset = -1;
+            if (received < 0) {
+                if (errno == EIO) io_failed = true;
+                file_offset = -1;
+            }
             if (received <= 0) break;
             file_offset += received;
             filled += static_cast<unsigned long>(received);
@@ -149,30 +159,28 @@ struct Font::FileStream {
                 return count;
             }
         }
-        if (!window_storage || count > window_bytes) return read_file(offset, buffer, count);
-
-        unsigned long filled = 0;
-        while (filled < count) {
-            const auto position = offset + filled;
-            const auto window_offset = position - (position & (window_bytes - 1));
-            std::size_t slot = window_count;
-            for (std::size_t i = 0; i < window_count; ++i) {
-                if (windows[i].size && windows[i].offset == window_offset) { slot = i; break; }
+        const auto prefix = offset % block_bytes;
+        if (!window_storage || count > window_bytes - prefix) return read_file(offset, buffer, count);
+        for (std::size_t i = 0; i < windows.size(); ++i) {
+            const auto& window = windows[i];
+            if (offset >= window.offset && count <= window.size && offset - window.offset <= window.size - count) {
+                std::memcpy(buffer, window_storage.get() + i * window_bytes + (offset - window.offset), count);
+                return count;
             }
-            if (slot == window_count) {
-                slot = next_window;
-                next_window = (next_window + 1) % window_count;
-                windows[slot].offset = window_offset;
-                const auto size = std::min(window_bytes, record.size - window_offset);
-                windows[slot].size = read_file(window_offset, window_storage.get() + slot * window_bytes, size);
-            }
-            const auto within = position - window_offset;
-            if (within >= windows[slot].size) return filled + read_file(position, buffer + filled, count - filled);
-            const auto size = std::min(count - filled, windows[slot].size - within);
-            std::memcpy(buffer + filled, window_storage.get() + slot * window_bytes + within, size);
-            filled += size;
         }
-        return filled;
+
+        const auto start = offset - prefix;
+        const auto blocks = (prefix + count + block_bytes - 1) / block_bytes;
+        const auto length = std::min(blocks * block_bytes, record.size - start);
+        auto* data = window_storage.get() + next_window * window_bytes;
+        const auto loaded = read_file(start, data, length);
+        windows[next_window] = {start, loaded};
+        next_window = (next_window + 1) % window_count;
+        if (loaded <= prefix) return read_file(offset, buffer, count);
+        const auto copied = std::min(count, loaded - prefix);
+        std::memcpy(buffer, data + prefix, copied);
+        if (copied == count) return count;
+        return copied + read_file(offset + copied, buffer + copied, count - copied);
     }
 };
 
@@ -224,12 +232,12 @@ void Canvas::pixel(int x, int y, std::uint8_t gray) {
 }
 
 void Canvas::blend_glyph(std::int64_t x, std::int64_t y, unsigned glyph_width, unsigned glyph_height,
-                         const std::vector<std::uint8_t>& mask, std::uint8_t gray) {
+                         const std::vector<std::uint8_t>& mask, std::uint8_t gray, bool sparse) {
     const auto left = std::max<std::int64_t>(0, x);
     const auto top = std::max<std::int64_t>(0, y);
     const auto right = std::min<std::int64_t>(width_, x + glyph_width);
     const auto bottom = std::min<std::int64_t>(height_, y + glyph_height);
-    if (left >= right || top >= bottom || !glyph_width || glyph_height > mask.size() / glyph_width)
+    if (left >= right || top >= bottom || !glyph_width || (!sparse && glyph_height > mask.size() / glyph_width))
         return;
 
     const int clipped_width = static_cast<int>(right - left);
@@ -272,6 +280,28 @@ void Canvas::blend_glyph(std::int64_t x, std::int64_t y, unsigned glyph_width, u
         return (v + (v >> 8)) >> 8;
     };
 
+    if (sparse) {
+        const auto* source = mask.data();
+        const int start_x = static_cast<int>(x);
+        for (int row = static_cast<int>(y); row < bottom; ++row) {
+            auto* pixels = row < 0 ? nullptr : pixels_.data() + static_cast<std::size_t>(row) * row_stride;
+            for (unsigned col = 0; col < glyph_width; col += 8) {
+                unsigned bits = *source++;
+                while (bits) {
+                    const int at = start_x + static_cast<int>(col) + __builtin_ctz(bits);
+                    bits &= bits - 1;
+                    const unsigned alpha = *source++;
+                    if (!pixels || static_cast<unsigned>(at) >= static_cast<unsigned>(width_)) continue;
+                    auto& pixel = pixels[at / 2];
+                    const auto shift = (at & 1) * 4;
+                    const unsigned old = (pixel >> shift) & 15U;
+                    const unsigned out = old == 15U && ink == 1U ? kWhiteToInk1[alpha] : blend(old, alpha);
+                    pixel = static_cast<std::uint8_t>((pixel & ~(15U << shift)) | (out << shift));
+                }
+            }
+        }
+        return;
+    }
     if (ink == 1U) {
         for (int row = 0; row < clipped_height; ++row) {
             auto* pixels = pixels_.data() + first_byte + static_cast<std::size_t>(row) * row_stride;
@@ -425,6 +455,10 @@ void Font::close_cjk_fallback() {
         clear_caches();
     }
 }
+
+bool Font::has_io_error() const { return file_stream_ && file_stream_->io_failed; }
+
+bool Font::valid() const { return face_ && !has_io_error(); }
 
 void Font::close() {
     close_primary();
@@ -620,7 +654,7 @@ bool Font::cache_sfnt_tables(const std::uint32_t* wanted_tags, std::size_t wante
         unsigned long offset = 0, length = 0;
         std::uint32_t checksum = 0;
     };
-    std::array<Candidate, 3> found{};
+    std::array<Candidate, FileStream::max_cached_tables> found{};
     std::size_t found_count = 0;
     for (unsigned i = 0; i < table_count; ++i) {
         std::array<unsigned char, 16> entry;
@@ -676,11 +710,10 @@ bool Font::cache_sfnt_tables(const std::uint32_t* wanted_tags, std::size_t wante
 
 bool Font::cache_reading_tables(bool (*memory_available)(std::size_t), const std::function<bool()>& stop) {
     static constexpr std::uint32_t tags[] = {
-        FT_MAKE_TAG('c', 'm', 'a', 'p'),
-        FT_MAKE_TAG('l', 'o', 'c', 'a'),
         FT_MAKE_TAG('h', 'm', 't', 'x'),
+        FT_MAKE_TAG('v', 'm', 't', 'x'),
     };
-    return cache_sfnt_tables(tags, 3, 256U * 1024, 640U * 1024, memory_available, stop);
+    return cache_sfnt_tables(tags, std::size(tags), 256U * 1024, 512U * 1024, memory_available, stop);
 }
 
 std::string Font::resolve_cjk_fallback_path(const std::string& card_root) {
@@ -720,7 +753,7 @@ std::vector<std::string> Font::resolve_cjk_fallback_paths(const std::string& car
 }
 
 bool Font::set_pixel_size(int pixels) {
-    if (!face_) return fail("Font face unavailable");
+    if (!valid()) return fail("Font face unavailable");
     if (pixels < 8 || pixels > 256) return fail("Invalid font size");
     const auto sized = FT_Set_Pixel_Sizes(static_cast<FT_Face>(face_), 0, pixels);
     if (sized) return fail("Invalid font size", sized);
@@ -735,7 +768,7 @@ bool Font::set_pixel_size(int pixels) {
 void Font::trim_glyph_cache(std::size_t target_bytes, std::size_t max_entries) {
     while (max_entries-- && glyph_bytes_ > target_bytes && !glyph_order_.empty()) {
         const auto oldest = glyph_order_.front();
-        glyph_bytes_ -= glyphs_.at(oldest).coverage.size();
+        glyph_bytes_ -= glyphs_.at(oldest).cache_bytes();
         glyphs_.erase(oldest); glyph_order_.pop_front();
     }
 }
@@ -819,6 +852,7 @@ int Font::advance(char32_t scalar) {
             width = static_cast<int>((face->glyph->advance.x + 32) >> 6);
         }
     }
+    if (!valid()) { fail("Font glyph metrics failed", 0, scalar); return -1; }
     if (advances_.size() >= advance_cache_limit_) {
         advances_.erase(advance_order_.front());
         advance_order_.pop_front();
@@ -866,13 +900,39 @@ bool Font::placeholder(char32_t scalar, Glyph& glyph) {
     return true;
 }
 
+bool Font::Glyph::pack_coverage(const std::uint8_t* pixels) {
+    if (width > 64 || rows > 64 || width * rows < 512) return false;
+    const auto area = width * rows;
+    const auto occupied = std::count_if(pixels, pixels + area, [](auto value) { return value != 0; });
+    const std::size_t packed_bytes = ((width + 7) / 8) * rows + occupied;
+    if (packed_bytes + sparse_entry_allowance >= area) return false;
+    coverage.resize(packed_bytes);
+    auto* out = coverage.data();
+    for (unsigned row = 0; row < rows; ++row) {
+        for (unsigned col = 0; col < width; col += 8) {
+            auto* flags = out++;
+            const auto count = std::min(8U, width - col);
+            unsigned bits = 0;
+            for (unsigned i = 0; i < count; ++i) {
+                const auto value = *pixels++;
+                if (!value) continue;
+                bits |= 1U << i;
+                *out++ = value;
+            }
+            *flags = static_cast<std::uint8_t>(bits);
+        }
+    }
+    sparse = true;
+    return true;
+}
+
 bool Font::rasterize(char32_t scalar, std::uint32_t glyph_index, bool bold, bool italic, int weight_adjustment, Glyph& glyph) {
     const auto active = glyph_index ? static_cast<FT_Face>(face_) : static_cast<FT_Face>(face_for_scalar(scalar));
     if (!active) return fail("Font glyph load failed", 0, scalar);
     const auto loaded = glyph_index
         ? FT_Load_Glyph(active, glyph_index, FT_LOAD_DEFAULT | FT_LOAD_TARGET_NORMAL)
         : FT_Load_Char(active, scalar, FT_LOAD_DEFAULT | FT_LOAD_TARGET_NORMAL);
-    if (loaded) return fail("Font glyph load failed", loaded, scalar);
+    if (loaded || !valid()) return fail("Font glyph load failed", loaded, scalar);
     const auto slot = active->glyph;
     const int clamped_adj = std::clamp(weight_adjustment, -1, 3);
     const int adjustment = clamped_adj < 0 ? -pixel_size_ / 2 : clamped_adj * pixel_size_;
@@ -890,9 +950,13 @@ bool Font::rasterize(char32_t scalar, std::uint32_t glyph_index, bool bold, bool
         bitmap.rows) return fail("Unsupported glyph pixel format", 0, scalar);
     glyph.left = slot->bitmap_left; glyph.top = slot->bitmap_top;
     glyph.width = bitmap.width; glyph.rows = bitmap.rows;
+    const bool contiguous = bitmap.pixel_mode == FT_PIXEL_MODE_GRAY && bitmap.pitch >= 0 &&
+        static_cast<unsigned>(bitmap.pitch) == bitmap.width;
+    if (bitmap.width && bitmap.rows > glyph_cache_limit_bytes_ / bitmap.width)
+        return fail("Font glyph exceeds cache budget", 0, scalar);
+    if (file_stream_ && contiguous && glyph.pack_coverage(bitmap.buffer)) return true;
     glyph.coverage.resize(static_cast<std::size_t>(bitmap.width) * bitmap.rows);
-    if (bitmap.pixel_mode == FT_PIXEL_MODE_GRAY && bitmap.pitch >= 0 &&
-        static_cast<unsigned>(bitmap.pitch) == bitmap.width) {
+    if (contiguous) {
         if (!glyph.coverage.empty()) std::memcpy(glyph.coverage.data(), bitmap.buffer, glyph.coverage.size());
     } else {
         for (unsigned row = 0; row < bitmap.rows; ++row) {
@@ -918,19 +982,15 @@ const Font::Glyph* Font::warm_glyph(char32_t scalar, bool bold, bool italic, int
     if (cached == glyphs_.end()) {
         Glyph glyph;
         if (!((index || face_for_scalar(scalar)) ? rasterize(scalar, index, bold, italic, weight_adjustment, glyph) : placeholder(scalar, glyph))) return nullptr;
-        if (glyph.coverage.size() > glyph_cache_limit_bytes_) {
+        const auto bytes = glyph.cache_bytes();
+        if (bytes > glyph_cache_limit_bytes_) {
             fail("Font glyph exceeds cache budget", 0, scalar);
             return nullptr;
         }
-        while (!glyph_order_.empty() && glyph_bytes_ + glyph.coverage.size() > glyph_cache_limit_bytes_) {
-            const auto oldest = glyph_order_.front();
-            glyph_bytes_ -= glyphs_.at(oldest).coverage.size();
-            glyphs_.erase(oldest);
-            glyph_order_.pop_front();
-        }
+        trim_glyph_cache(glyph_cache_limit_bytes_ - bytes, glyph_order_.size());
         glyph_order_.push_back(key);
         glyph.age = std::prev(glyph_order_.end());
-        glyph_bytes_ += glyph.coverage.size();
+        glyph_bytes_ += bytes;
         cached = glyphs_.emplace(key, std::move(glyph)).first;
     }
     glyph_order_.splice(glyph_order_.end(), glyph_order_, cached->second.age);
@@ -961,7 +1021,7 @@ bool Font::draw(Canvas& canvas, char32_t scalar, int x, int baseline, std::uint8
     const auto blend_start_us = timing ? esp_timer_get_time() : 0;
 #endif
     canvas.blend_glyph(static_cast<std::int64_t>(x) + glyph->left, static_cast<std::int64_t>(baseline) - glyph->top,
-                       glyph->width, glyph->rows, glyph->coverage, gray);
+                       glyph->width, glyph->rows, glyph->coverage, gray, glyph->sparse);
 #ifdef CONFIG_PICO_PAGE_LEGACY_PERF_LOG
     if (timing) timing->glyph_blend_us += esp_timer_get_time() - blend_start_us;
 #endif
@@ -982,7 +1042,8 @@ bool closing(char32_t c) { return std::u32string_view(U"，。！？、：；）
 bool opening(char32_t c) { return std::u32string_view(U"（【《「『〈‘“﹙﹛﹝｢([{").find(c) != std::u32string_view::npos; }
 bool latin_letter(char32_t scalar) {
     return (scalar >= U'A' && scalar <= U'Z') || (scalar >= U'a' && scalar <= U'z') ||
-           (scalar >= 0xc0 && scalar <= 0x24f && scalar != 0xd7 && scalar != 0xf7);
+           (scalar >= 0xc0 && scalar <= 0x24f && scalar != 0xd7 && scalar != 0xf7) ||
+           (scalar >= 0x1ea0 && scalar <= 0x1ef9);
 }
 
 bool pattern_letter(char32_t scalar) {
@@ -1029,6 +1090,87 @@ bool extends_pattern_word(char32_t scalar) {
     return latin_letter(scalar) || (scalar >= U'0' && scalar <= U'9') ||
         scalar == U'\'' || scalar == 0x2019 || scalar == 0xad || scalar == 0x2060 ||
         continues_grapheme(0, scalar);
+}
+
+struct LayoutGlyph {
+    char32_t scalar;
+    std::uint8_t source_scalars = 1;
+};
+
+struct VietnameseVowels {
+    char32_t base;
+    char32_t shape;
+    std::u32string_view forms;
+};
+
+constexpr std::u32string_view vietnamese_tone_marks = U"\u0300\u0301\u0309\u0303\u0323";
+constexpr bool possible_vietnamese_mark(char32_t scalar) { return scalar >= 0x0300 && scalar <= 0x0341; }
+
+constexpr VietnameseVowels vietnamese_vowels[] = {
+    {U'A', 0, U"AÀÁẢÃẠ"},
+    {U'E', 0, U"EÈÉẺẼẸ"},
+    {U'I', 0, U"IÌÍỈĨỊ"},
+    {U'O', 0, U"OÒÓỎÕỌ"},
+    {U'U', 0, U"UÙÚỦŨỤ"},
+    {U'Y', 0, U"YỲÝỶỸỴ"},
+    {U'A', 0x0306, U"ĂẰẮẲẴẶ"},
+    {U'A', 0x0302, U"ÂẦẤẨẪẬ"},
+    {U'E', 0x0302, U"ÊỀẾỂỄỆ"},
+    {U'O', 0x0302, U"ÔỒỐỔỖỘ"},
+    {U'O', 0x031b, U"ƠỜỚỞỠỢ"},
+    {U'U', 0x031b, U"ƯỪỨỬỮỰ"},
+    {U'a', 0, U"aàáảãạ"},
+    {U'e', 0, U"eèéẻẽẹ"},
+    {U'i', 0, U"iìíỉĩị"},
+    {U'o', 0, U"oòóỏõọ"},
+    {U'u', 0, U"uùúủũụ"},
+    {U'y', 0, U"yỳýỷỹỵ"},
+    {U'a', 0x0306, U"ăằắẳẵặ"},
+    {U'a', 0x0302, U"âầấẩẫậ"},
+    {U'e', 0x0302, U"êềếểễệ"},
+    {U'o', 0x0302, U"ôồốổỗộ"},
+    {U'o', 0x031b, U"ơờớởỡợ"},
+    {U'u', 0x031b, U"ưừứửữự"},
+};
+
+bool has_same_glyph_style(const GlyphStyle& first, const GlyphStyle& next) {
+    const auto fields = [](const GlyphStyle& style) {
+        return std::tie(style.font_px, style.line_height, style.bold, style.italic,
+                        style.underline, style.hidden, style.omitted, style.font_families,
+                        style.hyphenation, style.english, style.float_left, style.float_gap_px, style.superscript);
+    };
+    return fields(first) == fields(next);
+}
+
+LayoutGlyph compose_vietnamese_vowel(std::u32string_view text) {
+    const auto* const last = std::end(vietnamese_vowels);
+    auto* vowel = std::find_if(std::begin(vietnamese_vowels), last, [&](const auto& row) {
+        return row.forms.find(text.front()) != std::u32string_view::npos;
+    });
+    if (vowel == last) return {text.front()};
+
+    constexpr char32_t horn = 0x031b, dot_below = 0x0323;
+    auto tone = vowel->forms.find(text.front());
+    std::uint8_t source_scalars = 1;
+    while (source_scalars < text.size()) {
+        auto mark = text[source_scalars];
+        if (mark == 0x0340 || mark == 0x0341) mark -= 0x0040;
+        const auto tone_index = vietnamese_tone_marks.find(mark);
+        if (tone_index != std::u32string_view::npos) {
+            if (tone) break;
+            tone = tone_index + 1;
+        } else {
+            const bool tone_above = tone && vietnamese_tone_marks[tone - 1] != dot_below;
+            if (vowel->shape || (tone_above && mark != horn)) break;
+            const auto* shaped = std::find_if(std::begin(vietnamese_vowels), last, [&](const auto& row) {
+                return row.base == vowel->base && row.shape == mark;
+            });
+            if (shaped == last) break;
+            vowel = shaped;
+        }
+        ++source_scalars;
+    }
+    return {vowel->forms[tone], source_scalars};
 }
 
 class LayoutText {
@@ -1170,6 +1312,20 @@ Page layout_page(Font& font, std::u32string_view text, std::size_t start, const 
         style.english = spec.english;
         return style;
     };
+    const auto has_vietnamese_mark = [&](std::size_t index, std::size_t limit, char32_t scalar) {
+        return scalar >= U'A' && scalar <= 0x1ef9 && index + 1 < limit && possible_vietnamese_mark(text[index + 1]);
+    };
+    const auto composed_glyph = [&](std::size_t index, std::size_t limit, char32_t scalar, const GlyphStyle& style) {
+        auto end = index + 1;
+        while (end < limit && end - index < 3 && possible_vietnamese_mark(text[end]) &&
+               (!styles || has_same_glyph_style(style, glyph_style(end)))) ++end;
+        const auto composed = compose_vietnamese_vowel(text.substr(index, end - index));
+        if (composed.source_scalars > 1 &&
+            (select_slot(style.font_families, composed.scalar) || font.contains(composed.scalar))) {
+            return composed;
+        }
+        return LayoutGlyph{scalar};
+    };
     const LayoutText layout_text(text, spec.txt_reflow ? soft_line_breaks : nullptr, spec.starts_in_paragraph);
     const auto alignment = styles ? styles->align : spec.justify ? TextAlign::Justify : TextAlign::Start;
     const bool inspect_script = spec.limit_english_justification && alignment == TextAlign::Justify;
@@ -1188,7 +1344,7 @@ Page layout_page(Font& font, std::u32string_view text, std::size_t start, const 
         const int compression = english_justification(candidate.line) ? candidate.line.compression_budget(false, 0) : 0;
         if (candidate.line.width + advance - spec.width > compression) return false;
         candidate.line.include(scalar, source, advance, face, style, false, 0, inspect_script);
-        candidate.hyphen = PositionedGlyph{scalar, source, 0, 0, style.font_px, style.bold, advance,
+        candidate.hyphen = PositionedGlyph{scalar, source, 0, 0, style.font_px, advance, style.bold,
                                          style.italic, style.underline, slot, true};
         return true;
     };
@@ -1239,12 +1395,84 @@ Page layout_page(Font& font, std::u32string_view text, std::size_t start, const 
     std::size_t cursor = start;
     int top = spec.top;
     const auto none = text.size();
+    int float_indent = 0;
+    int float_lines_left = 0;
+    int float_bottom = top;
+    std::size_t drop_line_start = none;
+    if (styles && cursor == styles->block_start && cursor < text.size() && glyph_style(cursor).float_left) {
+        std::size_t drop_end = cursor;
+        while (drop_end < text.size() && drop_end - cursor < 4 && glyph_style(drop_end).float_left &&
+               text[drop_end] != U'\n' && text[drop_end] != U'\r') ++drop_end;
+        if (drop_end > cursor && drop_end < text.size()) {
+            struct DropGlyph {
+                char32_t scalar;
+                std::size_t index;
+                int font_px;
+                int advance;
+                int ascender;
+                bool bold, italic, underline, hidden;
+                std::uint8_t slot;
+            };
+            std::array<DropGlyph, 4> drops{};
+            std::size_t drop_count = 0;
+            int drop_width = 0, drop_max_asc = 0, drop_max_px = 0, drop_gap = 0;
+            for (std::size_t i = cursor; i < drop_end; ++i) {
+                const auto fmt = glyph_style(i);
+                if (fmt.omitted) continue;
+                const auto scalar = layout_text.at(i);
+                const auto slot = select_slot(fmt.font_families, scalar);
+                auto& face = font_for_slot(font, fonts, slot);
+                if (!prepare_size(face, fmt.font_px)) break;
+                const int adv = face.advance(scalar);
+                if (adv < 0) { page.error = face.error(); break; }
+                const auto dm = face.metrics();
+                drops[drop_count++] = {scalar, i, fmt.font_px, adv, dm.ascender,
+                                       fmt.bold, fmt.italic, fmt.underline, fmt.hidden, slot};
+                drop_width += adv;
+                drop_max_asc = std::max(drop_max_asc, dm.ascender);
+                drop_max_px = std::max(drop_max_px, fmt.font_px);
+                drop_gap = std::max(drop_gap, fmt.float_gap_px);
+            }
+            if (!page.error.empty()) { page.lines.clear(); page.glyphs.clear(); return page; }
+            if (drop_count > 0 && drop_width > 0 && drop_width < spec.width / 2) {
+                const int body_lh = std::max(spec.line_height, spec.font_px);
+                const int drop_lines = std::clamp((drop_max_asc + body_lh / 2) / std::max(1, body_lh), 2, 4);
+                if (top + drop_lines * body_lh > spec.top + spec.height) {
+                    page.end = start;
+                    page.next_top = top;
+                    return page;
+                }
+                const int drop_baseline = top + (drop_lines - 1) * body_lh +
+                    (body_lh - metrics.ascender - metrics.descender) / 2 + metrics.ascender;
+                const int drop_cap_top = drop_baseline - (drop_max_px * 72 + 50) / 100;
+                if (collect) {
+                    int dx = spec.left;
+                    for (std::size_t k = 0; k < drop_count; ++k) {
+                        const auto& d = drops[k];
+                        const int base = d.font_px * 3 < drop_max_px * 2 ? (drop_cap_top + d.ascender) : drop_baseline;
+                        if (!d.hidden)
+                            page.glyphs.push_back({d.scalar, d.index, dx, base, d.font_px, d.advance, d.bold,
+                                                  d.italic, d.underline, d.slot});
+                        dx += d.advance;
+                    }
+                }
+                drop_line_start = cursor;
+                cursor = drop_end;
+                const int gap = std::max(std::max(6, spec.font_px / 3), drop_gap);
+                float_indent = std::min(spec.width / 2, drop_width + gap);
+                float_lines_left = drop_lines;
+                float_bottom = top + drop_lines * body_lh;
+            }
+        }
+    }
     while (cursor < text.size() && top + (styles ? 1 : spec.line_height) <= spec.top + spec.height) {
         if (stop && stop()) { page.error = "Layout cancelled"; break; }
         const bool paragraph_start = styles ? cursor == styles->block_start : layout_text.paragraph_start(cursor);
         const bool source_indented = text[cursor] == U'\u3000' || text[cursor] == U'\t';
         int indent = 0;
-        if (paragraph_start) {
+        if (float_lines_left > 0) {
+            indent = float_indent;
+        } else if (paragraph_start) {
             if (styles) indent = styles->indent_px;
             else if (!source_indented) indent = spec.indent_chars * spec.font_px;
         }
@@ -1260,20 +1488,31 @@ Page layout_page(Font& font, std::u32string_view text, std::size_t start, const 
         while (paragraph_start && indent_end < text.size() && (text[indent_end] == U'\u3000' || text[indent_end] == U'\t'))
             ++indent_end;
         std::size_t end = cursor, previous = none;
+        std::size_t next_cancel_check = cursor;
         char32_t prior = 0;
         int prior_width = 0;
-        bool newline = false;
+        bool newline = false, line_has_composed_vowel = false;
         while (end < text.size()) {
-            if ((end - cursor) % 64 == 0 && stop && stop()) { page.error = "Layout cancelled"; break; }
+            if (end >= next_cancel_check) {
+                if (stop && stop()) { page.error = "Layout cancelled"; break; }
+                next_cancel_check += 64;
+            }
             const auto format = glyph_style(end);
             if (format.omitted || layout_text.suppressed(end)) { ++end; continue; }
-            const auto scalar = layout_text.at(end);
-            if (scalar == U'\n' || scalar == U'\r') {
+            const auto source_scalar = layout_text.at(end);
+            if (source_scalar == U'\n' || source_scalar == U'\r') {
                 ++end;
-                if (scalar == U'\r' && end < text.size() && layout_text.at(end) == U'\n') ++end;
+                if (source_scalar == U'\r' && end < text.size() && layout_text.at(end) == U'\n') ++end;
                 newline = true;
                 break;
             }
+            LayoutGlyph glyph{source_scalar};
+            if (has_vietnamese_mark(end, text.size(), source_scalar)) {
+                glyph = composed_glyph(end, text.size(), source_scalar, format);
+                line_has_composed_vowel = line_has_composed_vowel || glyph.source_scalars > 1;
+            }
+            const auto scalar = glyph.scalar;
+            const auto next = end + glyph.source_scalars;
             const bool legal_break = previous != none && break_after(prior, scalar);
             if (legal_break) {
                 last_break = {end, line, std::nullopt};
@@ -1297,12 +1536,10 @@ Page layout_page(Font& font, std::u32string_view text, std::size_t start, const 
                 preceding_word_space = space_width;
             }
 
-            if (end + 1 < text.size() && (continues_grapheme(scalar, text[end + 1]) || text[end + 1] == 0xad) &&
+            if (next < text.size() && (continues_grapheme(scalar, text[next]) || text[next] == 0xad) &&
                 (previous == none || !continues_grapheme(prior, scalar)))
                 before_cluster = {end, line, std::nullopt};
             if (line_control(scalar)) {
-                previous = end++;
-                prior = scalar;
                 prior_width = 0;
             } else {
                 auto& face = font_for_slot(font, fonts, select_slot(format.font_families, scalar));
@@ -1327,11 +1564,12 @@ Page layout_page(Font& font, std::u32string_view text, std::size_t start, const 
                     if (last_break.offset > cursor) { end = last_break.offset; line = last_break.line; }
                     break;
                 }
-                line.include(scalar, end, width, face, format, gap, space_width, inspect_script);
-                previous = end++;
-                prior = scalar;
+                line.include(scalar, next - 1, width, face, format, gap, space_width, inspect_script);
                 prior_width = width;
             }
+            previous = end;
+            end = next;
+            prior = scalar;
             if (end - cursor > 65536) { page.error = "Too many scalars in one text line"; break; }
         }
         if ((newline || end == text.size()) && line.remaining_width(spec.width) < 0 && last_break.offset > cursor) {
@@ -1366,11 +1604,14 @@ Page layout_page(Font& font, std::u32string_view text, std::size_t start, const 
         prior = 0;
         for (std::size_t i = cursor; collect && i < end; ++i) {
             if (layout_text.suppressed(i)) continue;
-            const auto scalar = layout_text.at(i);
-            if (scalar == U'\n' || scalar == U'\r') continue;
+            const auto source_scalar = layout_text.at(i);
+            if (source_scalar == U'\n' || source_scalar == U'\r') continue;
             const auto format = glyph_style(i);
             if (format.omitted) continue;
-            if (line_control(scalar)) { previous = i; prior = scalar; continue; }
+            if (line_control(source_scalar)) { previous = i; prior = source_scalar; continue; }
+            const auto glyph = line_has_composed_vowel && has_vietnamese_mark(i, end, source_scalar) ?
+                composed_glyph(i, end, source_scalar, format) : LayoutGlyph{source_scalar};
+            const auto scalar = glyph.scalar;
             const auto slot = select_slot(format.font_families, scalar);
             auto& face = font_for_slot(font, fonts, slot);
             if (!prepare_size(face, format.font_px)) break;
@@ -1388,10 +1629,13 @@ Page layout_page(Font& font, std::u32string_view text, std::size_t start, const 
                 break;
             previous = i;
             prior = scalar;
-            if (!format.hidden)
-                page.glyphs.push_back({scalar, i, x, baseline, format.font_px, format.bold, advance,
-                                      format.italic, format.underline, slot});
+            if (!format.hidden) {
+                const int glyph_baseline = format.superscript ? baseline - std::max(4, metrics.ascender / 3) : baseline;
+                page.glyphs.push_back({scalar, i, x, glyph_baseline, format.font_px, advance, format.bold,
+                                      format.italic, format.underline, slot, false, glyph.source_scalars});
+            }
             x += advance;
+            i += glyph.source_scalars - 1;
         }
         if (!page.error.empty()) break;
         if (collect) {
@@ -1401,12 +1645,17 @@ Page layout_page(Font& font, std::u32string_view text, std::size_t start, const 
                 mark.baseline = baseline;
                 page.glyphs.push_back(mark);
             }
-            page.lines.push_back({cursor, end, top, baseline, top + height});
+            const std::size_t line_start = drop_line_start != none ? drop_line_start : cursor;
+            page.lines.push_back({line_start, end, top, baseline, top + height});
         }
+        drop_line_start = none;
+        if (float_lines_left > 0) --float_lines_left;
         cursor = end;
         top += height + (newline ? spec.paragraph_gap : 0);
     }
     if (!page.error.empty()) { page.lines.clear(); page.glyphs.clear(); return page; }
+    if (drop_line_start != none) { page.lines.clear(); page.glyphs.clear(); page.end = start; page.next_top = spec.top; return page; }
+    if (cursor > start && top < float_bottom) top = std::min(spec.top + spec.height, float_bottom);
     page.end = cursor;
     page.next_top = top;
     return page;
@@ -1446,10 +1695,11 @@ std::vector<SelectionBox> selection_boxes(const Page& page, std::size_t begin, s
     begin = std::max(begin, page.start); end = std::min(end, page.end);
     for (const auto& line : page.lines) {
         if (line.end <= begin || line.start >= end) continue;
+        const auto selection_start = std::max(begin, line.start), selection_end = std::min(end, line.end);
         int left = 0, right = 0;
         bool present = false;
         for (const auto& glyph : page.glyphs) {
-            if (glyph.generated || glyph.index < std::max(begin, line.start) || glyph.index >= std::min(end, line.end) ||
+            if (glyph.generated || glyph.index + glyph.source_scalars <= selection_start || glyph.index >= selection_end ||
                 glyph.advance <= 0 || invisible_without_glyph(glyph.scalar) || glyph.scalar == U'\ufffc') continue;
             left = present ? std::min(left, glyph.x) : glyph.x;
             right = std::max(right, glyph.x + glyph.advance);

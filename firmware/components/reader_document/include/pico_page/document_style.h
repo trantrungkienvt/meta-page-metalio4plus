@@ -26,8 +26,8 @@ struct ComputedStyle {
     uint8_t bleed = 0;  // Image sides extended to the screen edge, in margin side bit order.
     Hyphens hyphens = Hyphens::Manual;
     TextLanguage language = TextLanguage::Unknown;
-    constexpr ComputedStyle() : bold(false), italic(false), underline(false), hidden(false), align_declared(false) {}
+    constexpr ComputedStyle() : bold(false), italic(false), underline(false), hidden(false), align_declared(false), float_left(false), superscript(false) {}
     bool operator==(const ComputedStyle& other) const;
-    bool bold : 1, italic : 1, underline : 1, hidden : 1, align_declared : 1;
+    bool bold : 1, italic : 1, underline : 1, hidden : 1, align_declared : 1, float_left : 1, superscript : 1;
 };
 }

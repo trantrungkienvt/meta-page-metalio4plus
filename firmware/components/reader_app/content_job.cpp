@@ -178,7 +178,10 @@ graphics::Page plan_author_content(graphics::Font& font, const Chapter& source, 
                         css_pixels(selected.font_px, scale, 8, maximum_font),
                         css_pixels(selected.line_height_px, scale * line_scale, 1, 320),
                         selected.bold, selected.italic, selected.underline,
-                        selected.hidden, selected.display == css::Display::None, selected.font_families, hyphens, english};
+                        selected.hidden, selected.display == css::Display::None, selected.font_families, hyphens, english,
+                        selected.float_left,
+                        selected.float_left ? css_pixels(selected.margin_px[1] + selected.padding_px[1], scale, 0, part.width / 8) : 0,
+                        selected.superscript};
                 }};
             auto section = graphics::layout_page(font, std::u32string_view(source.text).substr(0, block->end),
                                                  cursor, part, collect, stop, &format, fonts);
@@ -671,10 +674,15 @@ void ContentJob::run() {
         release(source);
         session->author_fonts.clear();
         session->loaded = false;
-        if (!load_content(FileStore(request.root), document, request.chapter, source, result.error, request.layout.original_epub ? ChapterLoad::Original : ChapterLoad::Layout, request.part, stop)) {
+        ContentCacheEntry loaded;
+        if (!load_content(FileStore(request.root), document, request.chapter, source, result.error,
+                          request.layout.original_epub ? ChapterLoad::Original : ChapterLoad::Layout, request.part, stop,
+                          request.layout.original_epub ? &loaded : nullptr)) {
             if (result.error == kChapterCancelled) result.error.clear();
             return;
         }
+        session->chapter_from_cache = loaded.from_disk;
+        loaded = {};
         if (source.author_style_fallback) { result.error = "Original layout unavailable for page counting"; return; }
         session->author_fonts = prepare_embedded_fonts(FileStore(request.root), document, source, result.author_fonts_stable, stop);
         if (stop()) return;
@@ -684,7 +692,10 @@ void ContentJob::run() {
     while (!stop()) {
         const auto start = readable_offset(source, result.offset, request.layout.original_epub);
         if (start >= source.text.size()) {
-            result.part_done = true; result.last_part = source.last_part; return;
+            result.part_done = true; result.last_part = source.last_part;
+            if (request.cache_counted_chapter && request.layout.original_epub && !session->chapter_from_cache)
+                result.content_cache = prepare_counted_chapter_cache(document, request.chapter, source, stop);
+            return;
         }
         const auto page = plan_content(font, source, start, request.layout, false, stop, &session->author_fonts);
         if (page.error == "Layout cancelled") return;

@@ -88,6 +88,7 @@ struct PaginationSession {
     std::size_t chapter_index = 0;
     std::uint32_t part = 0;
     bool opened = false, font_opened = false, loaded = false;
+    bool chapter_from_cache = false;
 };
 
 struct ChapterSession {
@@ -192,6 +193,7 @@ public:
         std::chrono::steady_clock::time_point lock_screen_deadline{};
         bool progressive = false;
         bool chapter_prefetch = false;
+        bool cache_counted_chapter = false;
         std::uint64_t generation = 0;
         PP_DIAGNOSTIC(std::uint64_t diagnostic_session = 0, diagnostic_layout = 0;)
         std::size_t chapter = 0, offset = 0;
@@ -266,6 +268,7 @@ public:
 #endif
     bool started() const { return started_; }
     void cancel() { cancelled_.store(true, std::memory_order_relaxed); }
+    bool cancellation_requested() const { return cancelled_.load(std::memory_order_relaxed); }
     bool pause() {
         auto generation = pause_generation_.load(std::memory_order_relaxed);
         if (!(generation & 1U)) {

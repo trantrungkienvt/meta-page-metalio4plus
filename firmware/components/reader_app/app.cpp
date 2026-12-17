@@ -24,7 +24,8 @@ void ReaderApp::Impl::poll_save() {
     }
     save_failed = !okay;
     save_error_pending = !okay;
-    if (!okay) message = tr(kSaveFailed);
+    if (okay) defer_statistics_commit();
+    else message = tr(kSaveFailed);
     if (job->result.last_book_saved) last_recorded = job->request.relative_path;
     else if (okay && job->request.save_last_book) {
         recent_save_failed = true; message = tr("最近阅读记录未保存");
@@ -268,12 +269,17 @@ bool ReaderApp::can_drag_selection_at(int x, int y) const {
         return (hit.id == DictionaryStart || hit.id == DictionaryEnd) && hit.contains(x, y);
     });
 }
-bool ReaderApp::is_tools_library_tap(const AppInput::TouchBounds& bounds) const {
-    return impl_->view == View::Tools && !impl_->pending &&
-        std::any_of(impl_->hits.begin(), impl_->hits.end(), [&](const auto& hit) {
-            return hit.id == Library && hit.contains(bounds.min_x, bounds.min_y) &&
-                hit.contains(bounds.max_x, bounds.max_y);
-        });
+bool ReaderApp::accepts_queued_page_turn(const AppInput& input) const {
+    return impl_->queued_page_turn(input) != Action::None;
+}
+bool ReaderApp::accepts_tap_during_refresh(const AppInput::TouchBounds& bounds) const {
+    if (impl_->pending || (impl_->view != View::Tools && impl_->view != View::WifiSettings)) return false;
+    return std::any_of(impl_->hits.begin(), impl_->hits.end(), [&](const auto& hit) {
+        const bool allowed = impl_->view == View::Tools ? hit.id == Library :
+            hit.id == WifiJoinDone ||
+                (hit.id == WifiConnect && impl_->presented_wifi_action != Impl::PresentedWifiAction::ReplacedDisconnect);
+        return allowed && hit.contains(bounds.min_x, bounds.min_y) && hit.contains(bounds.max_x, bounds.max_y);
+    });
 }
 const graphics::Canvas &ReaderApp::canvas() const {
     if (impl_->settings.dark_mode && impl_->view != View::Sleeping && impl_->view != View::PowerOff) {
@@ -314,8 +320,14 @@ void ReaderApp::complete_frame(bool success) {
         impl_->custom_rotation_name.clear();
     }
     if (success) {
-        if (impl_->statistics_collector.pending_count())
-            impl_->statistics_commit_after_ms = impl_->statistics_milliseconds() + background_idle_ms;
+        const bool wifi_settings = impl_->view == View::WifiSettings;
+        const bool shows_disconnect = wifi_settings &&
+            std::any_of(impl_->hits.begin(), impl_->hits.end(), [](const auto& hit) { return hit.id == WifiDisconnect; });
+        if (shows_disconnect) impl_->presented_wifi_action = Impl::PresentedWifiAction::Disconnect;
+        else if (wifi_settings && impl_->presented_wifi_action == Impl::PresentedWifiAction::Disconnect)
+            impl_->presented_wifi_action = Impl::PresentedWifiAction::ReplacedDisconnect;
+        else impl_->presented_wifi_action = Impl::PresentedWifiAction::Other;
+        if (impl_->statistics_collector.pending_count()) impl_->defer_statistics_commit();
         if (impl_->view == View::Reading && !impl_->image_viewing && impl_->body_images_pending && !impl_->inline_image_pending) {
             const auto delay = frame.purpose == FramePurpose::Body && !impl_->session.visible_record()
                 ? std::chrono::milliseconds(0) : inline_image_delay;
@@ -959,8 +971,13 @@ void ReaderApp::wake(bool slept) {
     impl_->custom_notice_pending = slept && impl_->settings.sleep_screen == "custom" && !impl_->custom_notice.empty();
     if (slept) {
         impl_->sleep_wifi_target.reset();
-        // ESP32-S31 light sleep unmounts/remounts SD; reopen font file streams so glyphs never read stale handles.
+        // ESP32-S31 light sleep unmounts/remounts SD; drop cached EPUB/font sessions and reopen streams so no stale handles survive.
         if (impl_->card_available) {
+            impl_->release_chapter_session();
+            impl_->release_counting();
+            impl_->counting_session.reset();
+            impl_->clear_prefetch();
+            impl_->release_author_fonts();
             impl_->ui.close_cjk_fallback();
             impl_->body.close();
             impl_->effective_font.clear();
@@ -1063,7 +1080,8 @@ bool ReaderApp::background_due() const {
 #if !defined(ESP_PLATFORM) || defined(CONFIG_PICO_PAGE_DIAGNOSTIC_CONSOLE)
 const char *ReaderApp::sync_state() const {
     static constexpr const char *names[] = {"unchecked", "no-record", "same", "different", "unmapped", "uploaded",
-                                            "uncertain", "unauthorized", "failed", "link-failed", "config-changed"};
+                                            "uncertain", "unauthorized", "failed", "link-failed", "config-changed",
+                                            "uploading", "confirming", "comparing", "missing-upload"};
     return names[static_cast<unsigned>(impl_->sync_state)];
 }
 int ReaderApp::sync_order() const { return impl_->sync_state == Impl::SyncState::Different ? impl_->further() : 0; }

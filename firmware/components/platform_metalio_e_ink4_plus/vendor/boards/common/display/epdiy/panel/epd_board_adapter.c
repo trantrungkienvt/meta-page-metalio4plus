@@ -362,21 +362,36 @@ esp_err_t epd_board_adapter_sleep_cut_rails(void) {
 }
 
 esp_err_t epd_board_adapter_sleep_restore_rails(void) {
+    // Allow ESP32-S31 LDO/PMU to stabilize after light-sleep wake before switching external loads,
+    // and stagger P14 (VOUT: SD/peripherals) and P5 (display rail) so simultaneous capacitor inrush
+    // after long sleep cannot trigger ESP_RST_PWR_GLITCH.
+    vTaskDelay(pdMS_TO_TICKS(15));
     output_lock();
     if (s_bt_reset_active) {
         output_unlock();
         return ESP_ERR_INVALID_STATE;
     }
-    // Restore P14 (VOUT) before P5 (display rail), matching KiikoRead / vendor power sequencing.
     s_outputs[CFG_PORT_INT].desired |= CFG_PIN_BT_PA_PWR;
     esp_err_t err_p14 = s_ioexp_ok ? output_write_locked(CFG_PORT_INT) : ESP_ERR_INVALID_STATE;
+    output_unlock();
+
+    if (err_p14 == ESP_OK) {
+        vTaskDelay(pdMS_TO_TICKS(35));
+    }
+
+    output_lock();
+    if (s_bt_reset_active) {
+        output_unlock();
+        return ESP_ERR_INVALID_STATE;
+    }
     s_outputs[CFG_PORT_CTRL].desired |= CFG_PIN_CAM_SCR;
     esp_err_t err_p5 = s_ioexp_ok ? output_write_locked(CFG_PORT_CTRL) : ESP_ERR_INVALID_STATE;
     output_unlock();
+
     esp_err_t err = err_p14 != ESP_OK ? err_p14 : err_p5;
     if (err == ESP_OK) {
         vTaskDelay(pdMS_TO_TICKS(POWER_RAIL_SETTLE_MS));
-        ESP_LOGI(TAG, "sleep restore P14 + P5");
+        ESP_LOGI(TAG, "sleep restore P14 -> 35ms -> P5");
     }
     return err;
 }

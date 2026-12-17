@@ -8,6 +8,7 @@
 #endif
 
 #include <algorithm>
+#include <bitset>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
@@ -18,6 +19,7 @@ namespace pico_page::document::css {
 namespace {
 constexpr size_t max_token_bytes = 256, max_tokens = 128, max_nesting = 32;
 constexpr size_t max_selector_steps = 8, max_compound_atoms = 16, max_ancestors = 64;
+constexpr size_t max_element_id_bytes = 256;
 struct PhaseScope {
     Checkpoint checkpoint;
     explicit PhaseScope(Checkpoint value, Phase phase) : checkpoint(value) { change(phase); }
@@ -297,21 +299,21 @@ template<class T> struct Pool {
 enum class Property : uint8_t {
     FontSize, LineHeight, Indent, MarginTop, MarginRight, MarginBottom, MarginLeft,
     PaddingTop, PaddingRight, PaddingBottom, PaddingLeft, Weight, FontStyle, Align, Hyphens,
-    Display, Visibility, Decoration, BreakBefore, BreakAfter, BreakInside, Width, MaxWidth, FontFamily, Bleed, Count
+    Display, Float, VerticalAlign, Visibility, Decoration, BreakBefore, BreakAfter, BreakInside, Width, MaxWidth, FontFamily, Bleed, Count
 };
 constexpr size_t property_count = static_cast<size_t>(Property::Count);
 enum class Unit : uint8_t { Number, Px, Em, Rem, Percent, Pt, Keyword };
 enum class Word : uint8_t { None, Initial, Inherit, Unset, Normal, Auto, Bold, Italic,
-    Start, Left, Right, Center, Justify, Inline, Block, Hidden, Visible, Underline, Always, Avoid, Manual };
+    Start, Left, Right, Center, Justify, Inline, Block, Hidden, Visible, Underline, Always, Avoid, Manual, Super };
 struct Value { float number = 0; Unit unit = Unit::Number; Word word = Word::None; };
 struct Declaration { Value value; Property property = Property::FontSize; bool important = false; };
 struct Atom { uint16_t offset = 0, bytes = 0; char kind = 0; };
 struct Step { uint16_t first = 0; uint8_t count = 0; char relation = 0; };
-struct Selector { uint32_t specificity = 0; uint16_t first = 0; uint8_t count = 0; uint8_t key_kind = '*'; };
+struct Selector { uint32_t specificity = 0; uint16_t first = 0; uint8_t count = 0; uint8_t key_kind = '*'; uint8_t first_letter = 0; };
 struct Rule {
     uint16_t first_selector = 0, selectors = 0, first_declaration = 0, declarations = 0;
     uint16_t key_hash = 0;
-    uint8_t key_kind = 0, reserved = 0;
+    uint8_t key_kind = 0, first_letter_mask = 0;
 };
 uint16_t selector_key_hash(std::string_view text) {
     uint32_t h = 2166136261u;
@@ -450,11 +452,11 @@ Value bleed_value(const Token* tokens, std::size_t count) {
 constexpr std::string_view property_names[] = {
     "font-size", "line-height", "text-indent", "margin-top", "margin-right", "margin-bottom", "margin-left",
     "padding-top", "padding-right", "padding-bottom", "padding-left", "font-weight", "font-style", "text-align", "hyphens",
-    "display", "visibility", "text-decoration", "page-break-before", "page-break-after", "page-break-inside", "width", "max-width", "font-family"
+    "display", "float", "vertical-align", "visibility", "text-decoration", "page-break-before", "page-break-after", "page-break-inside", "width", "max-width", "font-family"
 };
 constexpr std::string_view word_names[] = {
     "none", "initial", "inherit", "unset", "normal", "auto", "bold", "italic", "start", "left", "right",
-    "center", "justify", "inline", "block", "hidden", "visible", "underline", "always", "avoid", "manual"
+    "center", "justify", "inline", "block", "hidden", "visible", "underline", "always", "avoid", "manual", "super"
 };
 bool length_value(const Token& token, Value& value) {
     value.number = token.number;
@@ -481,6 +483,8 @@ bool property_value(Property property, const Token& token, Value& value) {
             case Property::Align: return value.word >= Word::Start && value.word <= Word::Justify;
             case Property::Hyphens: return value.word == Word::None || value.word == Word::Manual || value.word == Word::Auto;
             case Property::Display: return value.word == Word::None || value.word == Word::Inline || value.word == Word::Block;
+            case Property::Float: return value.word == Word::None || value.word == Word::Left || value.word == Word::Right;
+            case Property::VerticalAlign: return value.word == Word::Super || value.word == Word::Normal;
             case Property::Visibility: return value.word == Word::Hidden || value.word == Word::Visible;
             case Property::Decoration: return value.word == Word::None || value.word == Word::Underline;
             case Property::BreakBefore: case Property::BreakAfter:
@@ -534,6 +538,35 @@ size_t declarations(TokenList& list, std::array<Declaration, 4>& output, const F
         return 4;
     }
     if (count != 3) return 0;
+    if (keyword(tokens[0], "display")) {
+        if (keyword(tokens[2], "inline-block")) {
+            output[0] = {{0, Unit::Keyword, Word::Inline}, Property::Display, important};
+            return 1;
+        }
+        if (keyword(tokens[2], "table") || keyword(tokens[2], "table-cell")) {
+            output[0] = {{0, Unit::Keyword, Word::Block}, Property::Display, important};
+            return 1;
+        }
+    }
+    if (keyword(tokens[0], "vertical-align")) {
+        if (keyword(tokens[2], "baseline") || keyword(tokens[2], "middle") || keyword(tokens[2], "top") || keyword(tokens[2], "bottom")) {
+            output[0] = {{0, Unit::Keyword, Word::Normal}, Property::VerticalAlign, important};
+            return 1;
+        }
+    }
+    if (keyword(tokens[0], "break-before") || keyword(tokens[0], "break-after") || keyword(tokens[0], "break-inside")) {
+        const auto prop = keyword(tokens[0], "break-before") ? Property::BreakBefore :
+                          keyword(tokens[0], "break-after") ? Property::BreakAfter : Property::BreakInside;
+        if (prop != Property::BreakInside && keyword(tokens[2], "page")) {
+            output[0] = {{0, Unit::Keyword, Word::Always}, prop, important};
+            return 1;
+        }
+        if (property_value(prop, tokens[2], output[0].value)) {
+            output[0].property = prop; output[0].important = important;
+            return 1;
+        }
+        return 0;
+    }
     for (size_t i = 0; i < static_cast<size_t>(Property::FontFamily); ++i) {
         if (keyword(tokens[0], property_names[i]) && property_value(static_cast<Property>(i), tokens[2], output[0].value)) {
             output[0].property = static_cast<Property>(i); output[0].important = important; return 1;
@@ -609,6 +642,8 @@ Value computed_value(Property property, const ComputedStyle& style) {
     case Property::Align: word = static_cast<Word>(static_cast<unsigned>(Word::Start) + static_cast<unsigned>(style.align)); break;
     case Property::Hyphens: word = style.hyphens == Hyphens::None ? Word::None : style.hyphens == Hyphens::Auto ? Word::Auto : Word::Manual; break;
     case Property::Display: word = style.display == Display::None ? Word::None : style.display == Display::Block ? Word::Block : Word::Inline; break;
+    case Property::Float: word = style.float_left ? Word::Left : Word::None; break;
+    case Property::VerticalAlign: word = style.superscript ? Word::Super : Word::Normal; break;
     case Property::Visibility: word = style.hidden ? Word::Hidden : Word::Visible; break;
     case Property::Decoration: word = style.underline ? Word::Underline : Word::None; break;
     case Property::BreakBefore: case Property::BreakAfter: case Property::BreakInside: {
@@ -670,6 +705,8 @@ void resolve(const std::array<Winner, property_count>& winners, const ComputedSt
             case Property::Align: result.align = static_cast<Align>(static_cast<unsigned>(value.word) - static_cast<unsigned>(Word::Start)); break;
             case Property::Hyphens: result.hyphens = value.word == Word::None ? Hyphens::None : value.word == Word::Auto ? Hyphens::Auto : Hyphens::Manual; break;
             case Property::Display: result.display = value.word == Word::None ? Display::None : value.word == Word::Block ? Display::Block : Display::Inline; break;
+            case Property::Float: result.float_left = value.word == Word::Left; break;
+            case Property::VerticalAlign: result.superscript = value.word == Word::Super; break;
             case Property::Visibility: result.hidden = value.word == Word::Hidden; break;
             case Property::Decoration: result.underline = value.word == Word::Underline; break;
             case Property::BreakBefore: case Property::BreakAfter: case Property::BreakInside: {
@@ -726,6 +763,7 @@ private:
 }
 
 struct StyleSheet::Impl {
+    std::bitset<256> subject_id_hashes;
     Limits limits;
     Report report;
     Result ready = Result::Complete;
@@ -735,6 +773,7 @@ struct StyleSheet::Impl {
     Pool<Atom> atoms;
     Pool<Declaration> values;
     Pool<char> names;
+    bool has_first_letter = false;
     std::unique_ptr<TokenList, PoolDelete<TokenList>> scratch;
     explicit Impl(Limits value) : limits(value) {
         if (limits.source_bytes > 262144 || limits.rules > 512 || limits.selectors > 1024 || limits.steps > 4096 ||
@@ -758,7 +797,7 @@ struct StyleSheet::Impl {
         for (size_t i = 0; i < text.size; ++i) names.push(text.bytes[i]);
         return atoms.push({static_cast<uint16_t>(offset), static_cast<uint16_t>(text.size), kind});
     }
-    bool selector(const TokenList& list, size_t begin, size_t end, uint8_t& out_key_kind, uint16_t& out_key_hash) {
+    bool selector(const TokenList& list, size_t begin, size_t end, uint8_t& out_key_kind, uint16_t& out_key_hash, uint8_t& out_first_letter) {
         while (begin < end && list.values[begin].kind == Kind::Space) ++begin;
         while (end > begin && list.values[end - 1].kind == Kind::Space) --end;
         if (begin == end) return false;
@@ -774,7 +813,53 @@ struct StyleSheet::Impl {
                 if (!atom(list.values[cursor++], 't')) return false;
                 ++step.count; ++selector.specificity;
             } else if (is(list.values[cursor], '*')) ++cursor;
-            while (cursor < end && (is(list.values[cursor], '.') || is(list.values[cursor], '#'))) {
+            while (cursor < end && (is(list.values[cursor], '.') || is(list.values[cursor], '#') || is(list.values[cursor], ':'))) {
+                if (is(list.values[cursor], ':')) {
+                    size_t p = cursor + 1;
+                    const bool dbl = p < end && is(list.values[p], ':');
+                    if (dbl) ++p;
+                    if (p < end && keyword(list.values[p], "first-letter") && p + 1 == end) {
+                        selector.first_letter = 1;
+                        ++selector.specificity;
+                        cursor = end;
+                        break;
+                    }
+                    if (!dbl && p < end && (keyword(list.values[p], "first-child") || keyword(list.values[p], "first-of-type"))) {
+                        if (step.count == max_compound_atoms) return false;
+                        const char pkind = keyword(list.values[p], "first-child") ? 'F' : 'T';
+                        if (!atoms.push({0, 0, pkind})) { ready = Result::Limit; return false; }
+                        ++step.count; selector.specificity += 256;
+                        cursor = p + 1;
+                        continue;
+                    }
+                    if (!dbl && p + 1 < end && keyword(list.values[p], "not") && is(list.values[p + 1], '(')) {
+                        size_t q = p + 2;
+                        int depth = 1;
+                        while (q < end && depth > 0) {
+                            if (is(list.values[q], '(')) ++depth;
+                            else if (is(list.values[q], ')')) --depth;
+                            ++q;
+                        }
+                        if (depth != 0) return false;
+                        const size_t inner_begin = p + 2, inner_end = q - 1;
+                        if (inner_begin + 1 < inner_end && is(list.values[inner_begin], '.') &&
+                            list.values[inner_begin + 1].kind == Kind::Ident && inner_begin + 2 == inner_end) {
+                            if (step.count == max_compound_atoms) return false;
+                            if (!atom(list.values[inner_begin + 1], '!')) return false;
+                            ++step.count; selector.specificity += 256;
+                            cursor = q;
+                            continue;
+                        }
+                        if (inner_begin < inner_end && is(list.values[inner_begin], ':') &&
+                            inner_begin + 1 < inner_end && keyword(list.values[inner_begin + 1], "has")) {
+                            // :not(:has(.dropcap)) on ::first-letter is guarded in document.cpp.
+                            cursor = q;
+                            continue;
+                        }
+                        return false;
+                    }
+                    return false;
+                }
                 if (step.count == max_compound_atoms) return false;
                 const char kind = list.values[cursor++].delimiter;
                 if (cursor == end || list.values[cursor].kind != Kind::Ident || !atom(list.values[cursor++], kind)) return false;
@@ -786,19 +871,20 @@ struct StyleSheet::Impl {
             bool whitespace = false;
             while (cursor < end && list.values[cursor].kind == Kind::Space) { ++cursor; whitespace = true; }
             if (cursor == end) break;
-            if (is(list.values[cursor], '>')) {
-                ++cursor;
+            if (is(list.values[cursor], '>') || is(list.values[cursor], '+')) {
+                relation = list.values[cursor++].delimiter;
                 while (cursor < end && list.values[cursor].kind == Kind::Space) ++cursor;
-                relation = '>';
                 if (cursor == end) return false;
             } else if (whitespace) relation = ' ';
             else return false;
         }
         out_key_kind = '*';
         out_key_hash = 0;
+        out_first_letter = selector.first_letter;
         const auto& last_step = steps[selector.first + selector.count - 1];
         for (size_t i = 0; i < last_step.count; ++i) {
             const auto& a = atoms[last_step.first + i];
+            if (a.kind == '#') subject_id_hashes[selector_key_hash(name(a)) % subject_id_hashes.size()] = true;
             const int rank = a.kind == '#' ? 3 : a.kind == '.' ? 2 : a.kind == 't' ? 1 : 0;
             const int current_rank = out_key_kind == '#' ? 3 : out_key_kind == '.' ? 2 : out_key_kind == 't' ? 1 : 0;
             if (rank > current_rank) {
@@ -810,21 +896,30 @@ struct StyleSheet::Impl {
         if (!selectors.push(selector)) { ready = Result::Limit; return false; }
         return true;
     }
-    bool selector_group(const TokenList& list, uint8_t& rule_key_kind, uint16_t& rule_key_hash) {
+    bool selector_group(const TokenList& list, uint8_t& rule_key_kind, uint16_t& rule_key_hash, uint8_t& out_fl_mask) {
         if (!list.valid) return false;
         size_t begin = 0, count = 0;
         uint8_t single_kind = 0;
         uint16_t single_hash = 0;
+        out_fl_mask = 0;
         for (size_t i = 0; i <= list.size; ++i) {
             if (i == list.size || is(list.values[i], ',')) {
+                const auto s_steps = steps.size, s_atoms = atoms.size, s_names = names.size;
                 uint8_t k = '*';
                 uint16_t h = 0;
-                if (!selector(list, begin, i, k, h)) return false;
-                if (count == 0) { single_kind = k; single_hash = h; }
-                ++count;
+                uint8_t fl = 0;
+                if (selector(list, begin, i, k, h, fl)) {
+                    if (count == 0) { single_kind = k; single_hash = h; }
+                    out_fl_mask |= fl ? 2u : 1u;
+                    ++count;
+                } else {
+                    if (ready != Result::Complete) return false;
+                    steps.size = s_steps; atoms.size = s_atoms; names.size = s_names;
+                }
                 begin = i + 1;
             }
         }
+        if (count == 0) return false;
         rule_key_kind = count == 1 ? single_kind : 0;
         rule_key_hash = count == 1 ? single_hash : 0;
         return true;
@@ -833,7 +928,10 @@ struct StyleSheet::Impl {
         if (!matching.take()) return false;
         for (size_t i = 0; i < step.count; ++i) {
             const auto& atom = atoms[step.first + i];
+            if (atom.kind == 'F') { if (!element.first_child) return false; continue; }
+            if (atom.kind == 'T') { if (!element.first_of_type) return false; continue; }
             const auto text = name(atom);
+            if (atom.kind == '!') { if (matching.has_class(element.classes, text)) return false; continue; }
             if (atom.kind == '.' ? !matching.has_class(element.classes, text) :
                 !matching.equal(atom.kind == '#' ? element.id : element.tag, text)) return false;
         }
@@ -843,7 +941,21 @@ struct StyleSheet::Impl {
                  size_t depth, size_t element_index, Matching& matching) const {
         if (element_index == depth || !matches_step(steps[selector.first + step_index], *ancestry[element_index], matching)) return false;
         if (!step_index) return true;
-        if (steps[selector.first + step_index].relation == '>')
+        const char rel = steps[selector.first + step_index].relation;
+        if (rel == '+') {
+            const auto* cur = ancestry[element_index];
+            if (cur->prev_tag.empty()) return false;
+            Element prev{cur->prev_tag, {}, cur->prev_classes, cur->parent, {}, {}, false, false};
+            if (!matches_step(steps[selector.first + step_index - 1], prev, matching)) return false;
+            if (step_index == 1) return true;
+            const char prev_rel = steps[selector.first + step_index - 1].relation;
+            if (prev_rel == '>') return matches(selector, step_index - 2, ancestry, depth, element_index + 1, matching);
+            if (prev_rel == '+') return false;
+            for (size_t i = element_index + 1; i < depth && matching.result == Result::Complete; ++i)
+                if (matches(selector, step_index - 2, ancestry, depth, i, matching)) return true;
+            return false;
+        }
+        if (rel == '>')
             return matches(selector, step_index - 1, ancestry, depth, element_index + 1, matching);
         for (size_t i = element_index + 1; i < depth && matching.result == Result::Complete; ++i)
             if (matches(selector, step_index - 1, ancestry, depth, i, matching)) return true;
@@ -859,11 +971,19 @@ bool ComputedStyle::operator==(const ComputedStyle& other) const {
             style.hyphens, style.language);
     };
     return bold == other.bold && italic == other.italic && underline == other.underline &&
-        hidden == other.hidden && align_declared == other.align_declared && fields(*this) == fields(other);
+        hidden == other.hidden && align_declared == other.align_declared &&
+        float_left == other.float_left && superscript == other.superscript && fields(*this) == fields(other);
 }
 
 StyleSheet::StyleSheet(Limits limits) : impl_(new(std::nothrow) Impl(limits)) {}
 StyleSheet::~StyleSheet() = default;
+bool StyleSheet::has_first_letter_rules() const {
+    return impl_ && impl_->has_first_letter;
+}
+bool StyleSheet::can_share_style_for_id(std::string_view id) const {
+    return id.empty() || (impl_ && id.size() <= max_element_id_bytes &&
+        !impl_->subject_id_hashes[selector_key_hash(id) % impl_->subject_id_hashes.size()]);
+}
 Report StyleSheet::report() const {
     if (!impl_) return {};
     auto result = impl_->report;
@@ -966,9 +1086,10 @@ Result StyleSheet::append(std::string_view source, Checkpoint checkpoint, const 
                    atoms_start = data.atoms.size, names_start = data.names.size, values_start = data.values.size;
         uint8_t rule_key_kind = 0;
         uint16_t rule_key_hash = 0;
-        const bool valid = data.selector_group(list, rule_key_kind, rule_key_hash);
+        uint8_t rule_fl_mask = 0;
+        const bool valid = data.selector_group(list, rule_key_kind, rule_key_hash, rule_fl_mask);
         Rule rule{static_cast<uint16_t>(selectors_start), static_cast<uint16_t>(data.selectors.size - selectors_start),
-                  static_cast<uint16_t>(values_start), 0, rule_key_hash, rule_key_kind, 0};
+                  static_cast<uint16_t>(values_start), 0, rule_key_hash, rule_key_kind, rule_fl_mask};
         if (valid) {
             for (;;) {
                 const auto token = nonspace(scanner);
@@ -990,6 +1111,8 @@ Result StyleSheet::append(std::string_view source, Checkpoint checkpoint, const 
             data.selectors.size = selectors_start; data.steps.size = steps_start;
             data.atoms.size = atoms_start; data.names.size = names_start; data.values.size = values_start;
             if (valid && scanner.result == Result::Complete && data.ready == Result::Complete) data.ready = Result::Limit;
+        } else if (rule.first_letter_mask & 2u) {
+            data.has_first_letter = true;
         }
         if (data.ready != Result::Complete) return data.ready;
     }
@@ -997,7 +1120,9 @@ Result StyleSheet::append(std::string_view source, Checkpoint checkpoint, const 
 }
 Result StyleSheet::compute(const Element& element, const ComputedStyle* parent, const Context& context,
                            std::string_view inline_style, WorkBudget& budget, ComputedStyle& output,
-                           Checkpoint checkpoint, const ComputedStyle* defaults, const FontFamilies* families) const {
+                           Checkpoint checkpoint, const ComputedStyle* defaults, const FontFamilies* families,
+                           bool first_letter, bool* matched_any) const {
+    if (matched_any) *matched_any = false;
     PhaseScope phase(checkpoint, Phase::Match);
     output = {};
     const float fields[] = {context.initial_font_px, context.root_font_px, context.containing_width_px,
@@ -1014,7 +1139,8 @@ Result StyleSheet::compute(const Element& element, const ComputedStyle* parent, 
     std::array<const Element*, max_ancestors> ancestry{};
     size_t depth = 0;
     for (const Element* current = &element; current; current = current->parent) {
-        if (depth == ancestry.size() || current->tag.size() > 256 || current->id.size() > 256 || current->classes.size() > 4096)
+        if (depth == ancestry.size() || current->tag.size() > 256 ||
+            current->id.size() > max_element_id_bytes || current->classes.size() > 4096)
             return Result::InvalidInput;
         if (!matching.take()) return matching.result;
         ancestry[depth++] = current;
@@ -1054,9 +1180,12 @@ Result StyleSheet::compute(const Element& element, const ComputedStyle* parent, 
         for (size_t k = 0; k < elem_class_count; ++k) if (elem_class_hashes[k] == hash) return true;
         return false;
     };
+    const uint8_t want_fl_bit = first_letter ? 2u : 1u;
+    bool any_matched = false;
     for (size_t i = 0; i < data.rules.size && matching.result == Result::Complete; ++i) {
         if (!matching.take()) break;
         const auto& rule = data.rules[i];
+        if (!(rule.first_letter_mask & want_fl_bit)) continue;
         if (rule.key_kind == 't') {
             if (rule.key_hash != tag_hash) continue;
         } else if (rule.key_kind == '#') {
@@ -1068,16 +1197,21 @@ Result StyleSheet::compute(const Element& element, const ComputedStyle* parent, 
         uint32_t specificity = 0;
         for (size_t j = 0; j < rule.selectors && matching.result == Result::Complete; ++j) {
             const auto& selector = data.selectors[rule.first_selector + j];
+            if ((selector.first_letter != 0) != first_letter) continue;
             if ((selector.key_kind == '#' && !has_id) || (selector.key_kind == '.' && !has_classes)) continue;
             if (data.matches(selector, selector.count - 1, ancestry.data(), depth, 0, matching)) {
                 matched = true; specificity = std::max(specificity, selector.specificity);
             }
         }
-        if (matched) for (size_t j = 0; j < rule.declarations; ++j) {
-            if (!matching.take()) break;
-            consider(winners, data.values[rule.first_declaration + j], specificity);
+        if (matched) {
+            any_matched = true;
+            for (size_t j = 0; j < rule.declarations; ++j) {
+                if (!matching.take()) break;
+                consider(winners, data.values[rule.first_declaration + j], specificity);
+            }
         }
     }
+    if (matched_any) *matched_any = any_matched;
     if (matching.result != Result::Complete) return matching.result;
     if (!matching.take(static_cast<uint32_t>(inline_style.size()))) return matching.result;
     Scanner scanner(inline_style, checkpoint);

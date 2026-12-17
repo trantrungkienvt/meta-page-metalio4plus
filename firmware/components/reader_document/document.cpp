@@ -830,13 +830,19 @@ struct AuthorLayoutState {
         css::Element element;
         css::ComputedStyle style;
         std::size_t names_begin = 0;
+        std::uint32_t child_count = 0;
+        std::uint32_t seen_tag_bits = 0;
+        std::array<char, 12> last_child_tag{};
+        std::array<char, 16> last_child_classes{};
+        std::uint8_t last_child_tag_len = 0, last_child_classes_len = 0;
     };
     struct SiblingStyle {
         const Ancestor* parent = nullptr;
         std::array<char, 64> names{};
         std::size_t tag_bytes = 0, class_bytes = 0;
         css::TextLanguage language{};
-        bool block = false, heading = false;
+        bool block = false, heading = false, has_id = false, first_child = false, first_of_type = false;
+        std::uint32_t prev_hash = 0;
         std::uint32_t work = 0;
         css::ComputedStyle computed;
     };
@@ -849,7 +855,7 @@ struct AuthorLayoutState {
     std::array<Ancestor, 64> ancestors;
     std::array<SiblingStyle, 4> sibling_styles;
     std::size_t sibling_next = 0;
-    std::array<char, 32 * 1024> names;
+    std::array<char, 30 * 1024> names;
     std::size_t names_used = 0;
     css::TextLanguage book_language;
     const std::function<bool()>* stop;
@@ -885,6 +891,10 @@ struct AuthorLayoutState {
         auto& current = ancestors[depth];
         for (auto& s : sibling_styles) if (s.parent == &current) s.parent = nullptr;
         current.names_begin = names_used;
+        current.child_count = 0;
+        current.seen_tag_bits = 0;
+        current.last_child_tag_len = 0;
+        current.last_child_classes_len = 0;
         const auto copy = [&](std::string_view value) {
             auto* destination = names.data() + names_used;
             if (!value.empty()) std::memcpy(destination, value.data(), value.size());
@@ -892,8 +902,27 @@ struct AuthorLayoutState {
             return std::string_view(destination, value.size());
         };
         const auto id = attr_view(attrs, "id"), classes = attr_view(attrs, "class");
-        if (tag.size() + id.size() + classes.size() > names.size() - names_used) return false;
-        current.element = {copy(tag), copy(id), copy(classes), parent ? &parent->element : nullptr};
+        bool is_first_child = false, is_first_of_type = false;
+        std::string_view prev_tag, prev_classes;
+        std::uint32_t prev_hash = 0;
+        if (parent) {
+            is_first_child = (parent->child_count == 0);
+            std::uint32_t th = 2166136261u;
+            for (unsigned char c : tag) th = (th ^ c) * 16777619u;
+            const std::uint32_t bit = 1u << (th & 31u);
+            is_first_of_type = (parent->seen_tag_bits & bit) == 0;
+            parent->seen_tag_bits |= bit;
+            prev_tag = {parent->last_child_tag.data(), parent->last_child_tag_len};
+            prev_classes = {parent->last_child_classes.data(), parent->last_child_classes_len};
+            prev_hash = 2166136261u;
+            for (unsigned char c : prev_tag) prev_hash = (prev_hash ^ c) * 16777619u;
+            prev_hash = (prev_hash ^ 0xFFu) * 16777619u;
+            for (unsigned char c : prev_classes) prev_hash = (prev_hash ^ c) * 16777619u;
+            ++parent->child_count;
+        }
+        if (tag.size() + id.size() + classes.size() + prev_tag.size() + prev_classes.size() > names.size() - names_used) return false;
+        current.element = {copy(tag), copy(id), copy(classes), parent ? &parent->element : nullptr,
+                           copy(prev_tag), copy(prev_classes), is_first_child, is_first_of_type};
         css::ComputedStyle defaults;
         defaults.language = element_language(attrs, parent ? parent->style.language : book_language);
         if (parent) {
@@ -920,13 +949,17 @@ struct AuthorLayoutState {
         if (heading || tag == "b" || tag == "strong") defaults.bold = true;
         if (tag == "em" || tag == "i") defaults.italic = true;
         if (tag == "u") defaults.underline = true;
+        if (tag == "sup") defaults.superscript = true;
         const auto inline_style = attr_view(attrs, "style");
-        const bool cacheable = parent && id.empty() && inline_style.empty() &&
-            tag.size() + classes.size() <= sibling_styles[0].names.size();
+        const bool has_id = !id.empty();
+        const bool cacheable = parent && inline_style.empty() &&
+            tag.size() + classes.size() <= sibling_styles[0].names.size() && sheet.can_share_style_for_id(id);
         const SiblingStyle* matched_sibling = nullptr;
         if (cacheable && work.styles < work.maximum_styles && work.work <= work.maximum_work) {
             for (const auto& entry : sibling_styles) {
-                if (entry.parent == parent && entry.language == defaults.language &&
+                if (entry.parent == parent && entry.has_id == has_id &&
+                    entry.first_child == is_first_child && entry.first_of_type == is_first_of_type &&
+                    entry.prev_hash == prev_hash && entry.language == defaults.language &&
                     entry.block == block && entry.heading == heading &&
                     entry.tag_bytes == tag.size() && entry.class_bytes == classes.size() &&
                     entry.work <= work.maximum_work - work.work &&
@@ -949,6 +982,10 @@ struct AuthorLayoutState {
             if (cacheable) {
                 auto& slot = sibling_styles[sibling_next++ & (sibling_styles.size() - 1)];
                 slot.parent = parent;
+                slot.has_id = has_id;
+                slot.first_child = is_first_child;
+                slot.first_of_type = is_first_of_type;
+                slot.prev_hash = prev_hash;
                 slot.tag_bytes = tag.size();
                 slot.class_bytes = classes.size();
                 if (!tag.empty()) std::memcpy(slot.names.data(), tag.data(), tag.size());
@@ -960,8 +997,16 @@ struct AuthorLayoutState {
                 slot.computed = current.style;
             }
         }
+        if (parent) {
+            parent->last_child_tag_len = static_cast<std::uint8_t>(std::min(tag.size(), parent->last_child_tag.size()));
+            if (parent->last_child_tag_len) std::memcpy(parent->last_child_tag.data(), tag.data(), parent->last_child_tag_len);
+            parent->last_child_classes_len = static_cast<std::uint8_t>(std::min(classes.size(), parent->last_child_classes.size()));
+            if (parent->last_child_classes_len) std::memcpy(parent->last_child_classes.data(), classes.data(), parent->last_child_classes_len);
+        }
         if (parent && parent->style.underline) current.style.underline = true;
         if (parent && parent->style.display == css::Display::None) current.style.display = css::Display::None;
+        if (parent && parent->style.float_left) current.style.float_left = true;
+        if (parent && parent->style.superscript) current.style.superscript = true;
         if (!parent) context.root_font_px = current.style.font_px;
         return true;
     }
@@ -1076,10 +1121,12 @@ struct ChapterParser {
     std::uint64_t next_node_id = 1, last_run_node_id = 0, pending_node_id = 0;
     std::uint32_t room_check_budget = 0;
     std::u32string decoded_scratch;
-    Anchor pending_anchor;
+    std::string pending_node_path;
+    std::uint32_t pending_source_offset = 0;
     BlockKind block_kind = BlockKind::Paragraph;
     AuthorLayoutState* author = nullptr;
-    css::ComputedStyle block_style, pending_space_style;
+    css::ComputedStyle block_style, pending_space_style, block_first_letter;
+    bool has_block_first_letter = false;
     std::uint16_t last_retained_style_id = 0;
 #ifdef CONFIG_PICO_PAGE_LEGACY_PERF_LOG
     ChapterCallbackTiming* callback_timing = nullptr;
@@ -1282,6 +1329,35 @@ struct ChapterParser {
         pending_space = false;
         const auto end = static_cast<std::uint32_t>(chapter.text.size());
         if (end > block_start) {
+            if (author && has_block_first_letter) {
+                std::uint32_t fl_end = block_start;
+                const auto is_opening_punct = [](char32_t c) {
+                    return c == U'"' || c == U'\'' || c == U'\u201C' || c == U'\u2018' || c == U'\u00AB' || c == U'(';
+                };
+                if (fl_end < end && is_opening_punct(chapter.text[fl_end])) ++fl_end;
+                if (fl_end < end) {
+                    ++fl_end;
+                    while (fl_end < end && chapter.text[fl_end] >= 0x0300 && chapter.text[fl_end] <= 0x036F) ++fl_end;
+                }
+                if (fl_end > block_start && fl_end < end && chapter.runs.size() < 8192) {
+                    auto it = std::lower_bound(chapter.runs.begin(), chapter.runs.end(), block_start,
+                        [](const TextRun& r, std::uint32_t pos) { return r.end <= pos; });
+                    if (it != chapter.runs.end() && it->begin == block_start && it->end > fl_end) {
+                        const auto& existing = chapter.style(it->style);
+                        if (!existing.float_left) {
+                            const std::uint16_t fl_id = retain_style(block_first_letter);
+                            if (fl_id) {
+                                TextRun prefix = *it;
+                                prefix.end = fl_end;
+                                prefix.style = fl_id;
+                                it->begin = fl_end;
+                                it->source.offset += (fl_end - block_start);
+                                chapter.runs.insert(it, std::move(prefix));
+                            }
+                        }
+                    }
+                }
+            }
             const std::uint16_t style = author ? retain_style(block_style) : 0;
             {
 #ifdef CONFIG_PICO_PAGE_LEGACY_PERF_LOG
@@ -1291,6 +1367,7 @@ struct ChapterParser {
             }
             append_text_scalar(U'\n');
         }
+        has_block_first_letter = false;
         block_start = static_cast<std::uint32_t>(chapter.text.size());
         if (soft_full()) split_pending = true;
     }
@@ -1459,7 +1536,7 @@ struct ChapterParser {
                 xml.stop(kAuthorUnavailable); return;
             }
             style = &author->ancestors[frames.size()].style;
-            if (style->display != css::Display::None) frame.block = style->display == css::Display::Block;
+            if (style->display != css::Display::None) frame.block = !style->float_left && style->display == css::Display::Block;
         }
         if (frame.body && !frame.hidden) {
             if (author && name == "br" && !frame.block) {
@@ -1468,7 +1545,21 @@ struct ChapterParser {
             } else if (frame.block || name == "br") {
                 finish_block();
                 if (!style || frame.block) block_kind = frame.kind;
-                if (style && frame.block) set_block_style(*style);
+                if (style && frame.block) {
+                    set_block_style(*style);
+                    has_block_first_letter = false;
+                    if (author && author->sheet.has_first_letter_rules()) {
+                        css::ComputedStyle fl{};
+                        bool fl_matched = false;
+                        if (author->sheet.compute(author->ancestors[frames.size()].element, style, author->context,
+                                                  {}, author->work, fl, author->checkpoint, nullptr,
+                                                  &author->font_families, true, &fl_matched) == css::Result::Complete &&
+                            fl_matched && (fl.float_left || fl.font_px > style->font_px + 1.f)) {
+                            block_first_letter = fl;
+                            has_block_first_letter = true;
+                        }
+                    }
+                }
             }
             if (name == "td" || name == "th") { if (!chapter.text.empty() && chapter.text.back() != U'\n') append(U'\t', nullptr); warn(chapter, "Tables are rendered as text rows"); }
             const auto id = attr_view(attrs, "id");
@@ -1627,24 +1718,38 @@ struct ChapterParser {
         const auto pending_style_id = [&]() -> std::uint16_t {
             return style ? retain_style(pending_space_style) : 0;
         };
-        for (auto cp : scalars) {
+        for (auto it = scalars.begin(); it != scalars.end();) {
+            const auto cp = *it++;
             const auto cp_offset = frame.source_offset++;
             if (!frame.pre && space(cp)) {
                 if (!pending_space && chapter.text.size() > block_start && chapter.text.back() != U'\n') {
                     pending_space = true;
-                    pending_anchor = {chapter.resource, frame.node, cp_offset};
-                    pending_node_id = frame.node_id;
+                    if (pending_node_id != frame.node_id) {
+                        pending_node_id = frame.node_id;
+                        pending_node_path = frame.node;
+                    }
+                    pending_source_offset = cp_offset;
                     if (style) pending_space_style = *style;
                 }
                 continue;
             }
             if (pending_space) {
-                append_node_scalar(U' ', pending_anchor.node, pending_node_id, pending_anchor.offset, pending_style_id);
+                append_node_scalar(U' ', pending_node_path, pending_node_id, pending_source_offset, pending_style_id);
                 pending_space = false;
                 if (!xml.error.empty()) return;
             }
             append_node_scalar(cp, frame.node, frame.node_id, cp_offset, current_style_id);
             if (!xml.error.empty()) return;
+            if (it == scalars.end() || hard_full()) continue;
+            const auto available = std::min<std::size_t>(kMaxText, chapter.text.capacity()) - chapter.text.size();
+            const auto limit = it + std::min<std::size_t>(available, scalars.end() - it);
+            const auto end = frame.pre ? limit : std::find_if(it, limit, space);
+            if (it == end) continue;
+            const auto count = static_cast<std::uint32_t>(end - it);
+            chapter.text.append(&*it, count);
+            chapter.runs.back().end += count;
+            frame.source_offset += count;
+            it = end;
         }
     }
 };

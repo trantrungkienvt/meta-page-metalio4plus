@@ -15,7 +15,7 @@ namespace pico_page {
 namespace {
 constexpr std::size_t limit = 2U * 1024 * 1024;
 constexpr char version[] = "content-reading-v6";
-constexpr char original_version[] = "content-original-v5";
+constexpr char original_version[] = "content-original-v7";
 const char* revision(bool original) { return original ? original_version : version; }
 bool room(std::size_t bytes) {
     const bool admitted = bytes <= limit && chapter_memory_available(bytes + 64);
@@ -152,7 +152,7 @@ void encode_author(Writer& w, const Chapter& chapter, const std::function<bool()
         w.word(static_cast<unsigned>(style.break_inside));
         w.word(static_cast<unsigned>(style.hyphens)); w.word(static_cast<unsigned>(style.language));
         w.word(style.bold); w.word(style.italic); w.word(style.underline); w.word(style.hidden);
-        w.word(style.align_declared);
+        w.word(style.align_declared); w.word(style.float_left); w.word(style.superscript);
     }
 }
 bool decode_author(Reader& r, Chapter& chapter, const std::function<bool()>& stop) {
@@ -186,7 +186,7 @@ bool decode_author(Reader& r, Chapter& chapter, const std::function<bool()>& sto
         style.hyphens = static_cast<css::Hyphens>(r.bounded(static_cast<unsigned>(css::Hyphens::Auto)));
         style.language = static_cast<css::TextLanguage>(r.bounded(static_cast<unsigned>(css::TextLanguage::EnglishGB)));
         style.bold = r.flag(); style.italic = r.flag(); style.underline = r.flag(); style.hidden = r.flag();
-        style.align_declared = r.flag();
+        style.align_declared = r.flag(); style.float_left = r.flag(); style.superscript = r.flag();
         if (!r.okay || style.font_px < 6 || style.font_px > 192 || style.line_height_px < 0) return false;
         chapter.author_styles.push_back(style);
     }
@@ -359,6 +359,12 @@ void save_missing(const FileStore& store, const EpubDocument& doc, std::size_t i
     if (store.open_cache(key(doc.metadata().book_id, index, chapter.part, false), limit, reader) == StoreStatus::Ok) return;
     save(store, doc, index, chapter, stop);
 }
+}
+ContentCacheEntry prepare_counted_chapter_cache(const EpubDocument& document, std::size_t index,
+                                                const Chapter& chapter, const std::function<bool()>& stop) {
+    if (chapter.part != 0 || !chapter.last_part || chapter.text.empty() ||
+        chapter.author_style_fallback || !chapter.author_fonts.empty()) return {};
+    return prepare(document, index, chapter, stop, true);
 }
 bool content_cache_matches(const ContentCacheEntry& entry, const std::string& book_id,
                            std::size_t index, std::uint32_t part, bool original) {

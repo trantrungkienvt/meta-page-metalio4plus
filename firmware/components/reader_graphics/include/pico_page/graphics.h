@@ -34,7 +34,7 @@ public:
 private:
     friend class Font;
     void blend_glyph(std::int64_t x, std::int64_t y, unsigned glyph_width, unsigned glyph_height,
-                     const std::vector<std::uint8_t>& mask, std::uint8_t gray);
+                     const std::vector<std::uint8_t>& mask, std::uint8_t gray, bool sparse);
     int width_;
     int height_;
     std::vector<std::uint8_t> pixels_;
@@ -85,7 +85,8 @@ public:
     bool set_pixel_size(int pixels);
     /** Synthetic stroke strength: 0 regular, 1 medium, 2 bold; larger values clamp to 2. Advances are unchanged. */
     void set_synthetic_weight(unsigned strength) { weight_ = strength > 2 ? 2 : strength; }
-    bool valid() const { return face_ != nullptr; }
+    bool valid() const;
+    bool has_io_error() const;
     /** Failure stage, with the native FreeType error and Unicode scalar when available. */
     const std::string& error() const { return error_; }
     int pixel_size() const { return pixel_size_; }
@@ -129,10 +130,14 @@ private:
     std::deque<std::uint64_t> advance_order_;
     std::list<std::uint64_t> glyph_order_;
     struct Glyph {
+        static constexpr std::size_t sparse_entry_allowance = 128;
         int left = 0, top = 0;
         unsigned width = 0, rows = 0;
         std::vector<std::uint8_t> coverage;
         std::list<std::uint64_t>::iterator age;
+        bool sparse = false;
+        std::size_t cache_bytes() const { return coverage.size() + (sparse ? sparse_entry_allowance : 0); }
+        bool pack_coverage(const std::uint8_t* pixels);
     };
     std::unordered_map<std::uint64_t, Glyph> glyphs_;
     std::size_t glyph_bytes_ = 0;
@@ -200,11 +205,11 @@ struct PositionedGlyph {
     int x;
     int baseline;
     int font_px;
-    bool bold = false;
     int advance = 0;
-    bool italic = false, underline = false;
+    bool bold = false, italic = false, underline = false;
     std::uint8_t font_slot = 0;
     bool generated = false;  // The glyph shares a source index and cannot be selected independently.
+    std::uint8_t source_scalars = 1;
 };
 
 struct ImageBox {
@@ -252,6 +257,9 @@ struct GlyphStyle {
     std::uint16_t font_families = 0;
     Hyphenation hyphenation = Hyphenation::Manual;
     EnglishHyphenation english = EnglishHyphenation::None;
+    bool float_left = false;
+    int float_gap_px = 0;
+    bool superscript = false;
 };
 struct StyledLayout {
     std::size_t block_start;

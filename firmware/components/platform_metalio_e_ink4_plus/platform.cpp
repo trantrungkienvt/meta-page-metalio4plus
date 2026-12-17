@@ -1259,8 +1259,12 @@ bool present(const std::uint8_t* packed, std::size_t size, bool full_clean,
             base_mode = MODE_DU;
         }
         epd_hl_waveform(&display, wf);
+        const bool dark_frame = !region && size >= static_cast<std::size_t>(width / 2) * height &&
+            packed[0] == 0x00u && packed[width / 2 - 1] == 0x00u &&
+            packed[size - width / 2] == 0x00u && packed[size - 1] == 0x00u;
         const auto mode = static_cast<EpdDrawMode>(
-            base_mode | (changed_pixels_only ? MODE_SKIP_UNCHANGED : 0));
+            base_mode |
+            (dark_frame ? MODE_EQUALIZE_BLACK : (changed_pixels_only ? MODE_SKIP_UNCHANGED : 0)));
         if (region) {
             // Portrait {x, y, w, h} -> Native Landscape {xP=y, yP=width-x-w, wP=h, hP=w}.
             const EpdRect area{
@@ -1476,9 +1480,10 @@ bool sleep(std::string& error, bool& entered_sleep) {
     if (res == ESP_OK) {
         epd_board_adapter_bus_hold_low();
         epd_board_adapter_bus_latch_for_sleep();
-        res = epd_board_adapter_sleep_cut_rails();
-    }
-    if (res == ESP_OK) {
+        // Keep P14 (VOUT) and P5 (display rail) stably powered during Light Sleep:
+        // TPS65185 is already in ~2 uA sleep and FT6336U in hibernate; cutting P14/P5
+        // drains their bulk capacitors after ~60s and causes an inrush ESP_RST_PWR_GLITCH
+        // on ESP32-S31 when re-energized on wake.
         res = epd_board_adapter_ioexp_mask_for_sleep();
     }
 
@@ -1534,6 +1539,7 @@ bool sleep(std::string& error, bool& entered_sleep) {
             ESP_LOGI(tag, "Auto power-off timeout (%d min) reached; syncing RTC and cutting system power (P13)", off_minutes);
             rtc_clock::persist();
             esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_ALL);
+            epd_board_adapter_sleep_cut_rails();
             epd_board_adapter_pwr_key_pulse_train();
             vTaskDelay(pdMS_TO_TICKS(1000));
             // Only reached if power cut did not take effect (e.g. cable attached right at cutoff).
@@ -1544,9 +1550,12 @@ bool sleep(std::string& error, bool& entered_sleep) {
     }
 
     epd_board_adapter_ioexp_restore_keys();
-    epd_board_adapter_sleep_restore_rails();
+    S31SleepCheckpoint(S31SleepPhase::KeysRestored, 0);
+    S31SleepCheckpoint(S31SleepPhase::BeforeSdRestore, 0);
     SdmmcStorage_ReleaseHold();
+    S31SleepCheckpoint(S31SleepPhase::BeforeBusRestore, 0);
     epd_board_adapter_bus_restore();
+    S31SleepCheckpoint(S31SleepPhase::Restored, 0);
     if (sd_was_mounted) {
         std::string sd_err;
         if (!mount_sd_card(sd_err)) {

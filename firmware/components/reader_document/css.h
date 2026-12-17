@@ -34,6 +34,9 @@ struct Report {
 struct Element {
     std::string_view tag, id, classes;
     const Element* parent = nullptr;
+    std::string_view prev_tag, prev_classes;
+    bool first_child = false;
+    bool first_of_type = false;
 };
 struct Context {
     float initial_font_px = 16, root_font_px = 16, containing_width_px = 600;
@@ -59,7 +62,10 @@ public:
     Result compute(const Element& element, const ComputedStyle* parent, const Context& context,
                    std::string_view inline_style, WorkBudget& budget, ComputedStyle& output,
                    Checkpoint checkpoint = {}, const ComputedStyle* defaults = nullptr,
-                   const FontFamilies* families = nullptr) const;
+                   const FontFamilies* families = nullptr, bool first_letter = false,
+                   bool* matched_any = nullptr) const;
+    bool has_first_letter_rules() const;
+    bool can_share_style_for_id(std::string_view id) const;
     Report report() const;
 private:
     struct Impl;

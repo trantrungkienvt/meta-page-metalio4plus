@@ -218,7 +218,10 @@ class ReaderApp {
     bool can_long_press_at(int x, int y) const;
     /** True only for visible selection handles; no file or font access is performed. */
     bool can_drag_selection_at(int x, int y) const;
-    bool is_tools_library_tap(const AppInput::TouchBounds& bounds) const;
+    /** Checks whether a released input can chain the current reading page turn. The runtime validates its frame timing. */
+    bool accepts_queued_page_turn(const AppInput& input) const;
+    /** Checks the presented control and contact bounds after the runtime validates the tap timing. */
+    bool accepts_tap_during_refresh(const AppInput::TouchBounds& bounds) const;
     /** The canvas must remain immutable until complete_frame is called. */
     const graphics::Canvas &canvas() const;
     const std::optional<Frame> &pending_frame() const;
