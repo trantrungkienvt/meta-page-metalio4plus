@@ -36,6 +36,7 @@ extern "C" {
 #include "driver/sdmmc_host.h"
 #include "driver/uart.h"
 #include "driver/usb_serial_jtag.h"
+#include "esp_attr.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_memory_utils.h"
@@ -44,6 +45,7 @@ extern "C" {
 #include "esp_private/esp_gpio_reserve.h"
 #include "esp_rom_gpio.h"
 #include "esp_sleep.h"
+#include "esp_system.h"
 #include "esp_timer.h"
 #include "esp_vfs_fat.h"
 #include "ff.h"
@@ -205,6 +207,18 @@ QueueHandle_t input_events = nullptr;
 TouchMoves touch_moves;
 SemaphoreHandle_t input_lock = nullptr;
 TaskHandle_t sampler = nullptr;
+constexpr int kDefaultDeepSleepMinutes = 10;
+constexpr std::uint32_t kDeepSleepResumeMagic = 0x4D504453u; // "MPDS"
+struct DeepSleepResumeState {
+    std::uint32_t magic;
+    std::uint32_t resume_book;
+};
+RTC_NOINIT_ATTR DeepSleepResumeState deep_sleep_resume;
+
+std::atomic<bool> sleep_resume_book_cfg{false};
+bool pending_deep_sleep_resume_book = false;
+bool woke_from_deep_sleep = false;
+
 std::atomic<bool> sampler_paused{false};
 std::atomic<bool> suppress_touch{true};
 std::atomic<std::uint32_t> input_overflows{0};
@@ -856,9 +870,9 @@ void append_sleep_diag_log(const char* event, const char* detail) {
     const char* mode = (stat(path, &st) == 0 && st.st_size > 16384) ? "w" : "a";
     std::FILE* f = std::fopen(path, mode);
     if (!f) return;
-    std::time_t now_t = std::time(nullptr);
+    std::time_t now_t = std::time(nullptr) + 7 * 3600;
     struct tm tm_buf{};
-    localtime_r(&now_t, &tm_buf);
+    gmtime_r(&now_t, &tm_buf);
     char ts[80];
     std::snprintf(ts, sizeof(ts), "%04d-%02d-%02d %02d:%02d:%02d",
                   tm_buf.tm_year + 1900, tm_buf.tm_mon + 1, tm_buf.tm_mday,
@@ -891,10 +905,24 @@ bool initialize(std::string& error) {
     owner = xTaskGetCurrentTaskHandle();
 
     S31SleepCaptureReset();
+    const auto reset_reason = esp_reset_reason();
+    if (reset_reason == ESP_RST_DEEPSLEEP || reset_reason == ESP_RST_PWR_GLITCH) {
+        woke_from_deep_sleep = (reset_reason == ESP_RST_DEEPSLEEP);
+        if (deep_sleep_resume.magic == kDeepSleepResumeMagic) {
+            pending_deep_sleep_resume_book = (deep_sleep_resume.resume_book != 0);
+        }
+    } else {
+        deep_sleep_resume.magic = 0;
+        deep_sleep_resume.resume_book = 0;
+    }
     epd_board_adapter_boot_release_holds();
     S31SleepInit();
     force_frontlight_off();
     init_frontlight_pwm();
+
+    // Keep CPU at low frequency while epd_init() energizes P5/P14 after Deep Sleep,
+    // then boost to 320 MHz once rails have settled.
+    epd_init(&epd_board_adapter, &E0470A14_AF, EPD_LUT_1K);
 
     // ESP32-S31 supports up to 320 MHz; keep 80 MHz minimum when idle.
     esp_pm_config_t power{320, 80, false};
@@ -907,7 +935,6 @@ bool initialize(std::string& error) {
         }
     }
 
-    epd_init(&epd_board_adapter, &E0470A14_AF, EPD_LUT_1K);
     epd_set_vcom(EPD_VCOM_MV);
     epd_set_rotation(EPD_ROT_LANDSCAPE);
     if (epd_width() != height || epd_height() != width) {
@@ -1072,13 +1099,16 @@ bool initialize(std::string& error) {
     std::string card_err;
     mount_sd_card(card_err);
     if (mounted) {
+        last_battery_poll = 0;
+        poll_battery(esp_timer_get_time());
         const auto diag = S31SleepGetDiagSnapshot();
         char line[192];
         std::snprintf(line, sizeof(line),
-                      "rst=%d raw0=%d raw1=%d prev_valid=%d cycle=%lu phase=%lu applied=0x%lx vbat=%dmV soc=%d%%",
-                      diag.reset_reason, diag.raw_cpu0, diag.raw_cpu1, diag.valid ? 1 : 0,
+                      "rst=%d raw0=%d raw1=%d deep=%d resume=%d cycle=%lu phase=%lu vbat=%dmV soc=%d%%",
+                      diag.reset_reason, diag.raw_cpu0, diag.raw_cpu1,
+                      woke_from_deep_sleep ? 1 : 0, pending_deep_sleep_resume_book ? 1 : 0,
                       static_cast<unsigned long>(diag.cycle), static_cast<unsigned long>(diag.phase),
-                      static_cast<unsigned long>(diag.applied), battery_state.millivolts, battery_state.percent);
+                      battery_state.millivolts, battery_state.percent);
         append_sleep_diag_log("BOOT", line);
     }
 
@@ -1413,6 +1443,18 @@ void set_auto_power_off_minutes(int minutes) {
     auto_power_off_minutes_cfg.store(std::clamp(minutes, 0, 360), std::memory_order_relaxed);
 }
 
+void set_sleep_resume_book(bool reading) {
+    sleep_resume_book_cfg.store(reading, std::memory_order_relaxed);
+}
+
+bool take_deep_sleep_resume_book() {
+    const bool v = pending_deep_sleep_resume_book;
+    pending_deep_sleep_resume_book = false;
+    deep_sleep_resume.magic = 0;
+    deep_sleep_resume.resume_book = 0;
+    return v;
+}
+
 void set_haptic_enabled(bool enabled) {
     haptic_enabled.store(enabled, std::memory_order_relaxed);
     if (!enabled && haptic_mutex) {
@@ -1502,20 +1544,20 @@ bool sleep(std::string& error, bool& entered_sleep) {
     bool slept = false;
     std::uint32_t last_wake_causes = 0;
     if (wake_armed) {
-        // Two-stage sleep (KiikoRead-style):
-        // Stage 1: Light Sleep for instant wake with RAM/book/font retained.
-        // Stage 2 (if auto_power_off_minutes > 0 and unplugged): Hardware power-off via TCA9555 P13 (~0 mA).
+        // Two-stage sleep (Mogo-style):
+        // Stage 1: Light Sleep (instant 0.2s wake, P14/P5 kept on -> zero PWR_GLITCH).
+        // Stage 2 (after 10 min default, or configured Auto Power Off minutes when unplugged):
+        //   True ESP32-S31 Deep Sleep (esp_deep_sleep_start) with P5+P14 cut (~0.5-1% overnight)
+        //   and EXT1 wake on GPIO2 (short-press Power wakes cleanly and auto-resumes the book).
         const int off_minutes = auto_power_off_minutes_cfg.load(std::memory_order_relaxed);
-        const std::int64_t staged_off_us = off_minutes > 0 ? static_cast<std::int64_t>(off_minutes) * 60LL * 1'000'000LL : 0;
-        std::int64_t power_off_at = staged_off_us > 0 ? (esp_timer_get_time() + staged_off_us) : 0;
+        const int deep_minutes = off_minutes > 0 ? off_minutes : kDefaultDeepSleepMinutes;
+        const std::int64_t staged_deep_us = static_cast<std::int64_t>(deep_minutes) * 60LL * 1'000'000LL;
+        std::int64_t deep_sleep_at = esp_timer_get_time() + staged_deep_us;
         for (;;) {
-            if (staged_off_us > 0) {
-                const std::int64_t now = esp_timer_get_time();
-                const std::int64_t remaining = std::max<std::int64_t>(1'000'000, power_off_at - now);
-                esp_sleep_enable_timer_wakeup(static_cast<std::uint64_t>(remaining));
-            } else {
-                esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_TIMER);
-            }
+            const std::int64_t now = esp_timer_get_time();
+            const std::int64_t remaining = std::max<std::int64_t>(1'000'000, deep_sleep_at - now);
+            esp_sleep_enable_timer_wakeup(static_cast<std::uint64_t>(remaining));
+
             S31SleepBeginCycle();
             S31SleepCheckpoint(S31SleepPhase::WakeArmed, 0);
             res = S31SleepLightSleep(0);
@@ -1527,24 +1569,36 @@ bool sleep(std::string& error, bool& entered_sleep) {
             last_wake_causes = causes;
             const bool timer_wake = (causes & (1u << ESP_SLEEP_WAKEUP_TIMER)) != 0;
             const bool key_wake = (causes & (1u << ESP_SLEEP_WAKEUP_EXT1)) != 0;
-            if (key_wake || !timer_wake || staged_off_us <= 0) {
+            if (key_wake || !timer_wake) {
                 break;
             }
-            // Timer fired after configured auto power-off delay: power off if not connected to USB/charger.
+            // Timer fired after deep-sleep delay: escalate to Deep Sleep if not connected to USB/charger.
             if (usb_vbus_present()) {
-                ESP_LOGI(tag, "Staged power-off deferred (USB/charger connected)");
-                power_off_at = esp_timer_get_time() + staged_off_us;
+                ESP_LOGI(tag, "Staged deep sleep deferred (USB/charger connected)");
+                deep_sleep_at = esp_timer_get_time() + staged_deep_us;
                 continue;
             }
-            ESP_LOGI(tag, "Auto power-off timeout (%d min) reached; syncing RTC and cutting system power (P13)", off_minutes);
+            ESP_LOGI(tag, "Deep sleep timeout (%d min) reached; cutting P5+P14 and entering ESP32-S31 Deep Sleep", deep_minutes);
             rtc_clock::persist();
-            esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_ALL);
+            deep_sleep_resume.magic = kDeepSleepResumeMagic;
+            deep_sleep_resume.resume_book = sleep_resume_book_cfg.load(std::memory_order_relaxed) ? 1u : 0u;
+
             epd_board_adapter_sleep_cut_rails();
-            epd_board_adapter_pwr_key_pulse_train();
-            vTaskDelay(pdMS_TO_TICKS(1000));
-            // Only reached if power cut did not take effect (e.g. cable attached right at cutoff).
-            ESP_LOGW(tag, "Staged power-off did not cut power; restoring wake state");
-            break;
+            std::uint8_t port1 = 0xFF;
+            (void)epd_board_adapter_ioexp_read_port(1, &port1);
+            const bool power_low = (port1 & (1u << (EPD_IO_POWER & 7))) == 0;
+            if (power_low || gpio_get_level(IO_EXPANDER_INT_GPIO) == 0) {
+                // Power key pressed right at deep-sleep transition: cold-reboot cleanly instead of restoring P14 in-place.
+                esp_restart();
+            }
+
+            esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_ALL);
+            const std::uint64_t wake_io = 1ULL << static_cast<unsigned>(IO_EXPANDER_INT_GPIO);
+            if (esp_sleep_enable_ext1_wakeup_io(wake_io, ESP_EXT1_WAKEUP_ANY_LOW) == ESP_OK) {
+                esp_deep_sleep_start();
+            }
+            // Only reached if deep sleep failed to start.
+            esp_restart();
         }
         esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_ALL);
     }
@@ -1561,6 +1615,8 @@ bool sleep(std::string& error, bool& entered_sleep) {
         if (!mount_sd_card(sd_err)) {
             ESP_LOGW(tag, "SD remount after sleep failed: %s", sd_err.c_str());
         } else {
+            last_battery_poll = 0;
+            poll_battery(esp_timer_get_time());
             const long long dur_s = (esp_timer_get_time() - sleep_enter_us) / 1'000'000LL;
             char line[160];
             std::snprintf(line, sizeof(line), "slept=%d causes=0x%lx dur=%llds auto_off=%dm vbat=%dmV soc=%d%%",

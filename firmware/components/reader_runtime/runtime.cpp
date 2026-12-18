@@ -713,7 +713,8 @@ void pico_page::runtime::run() {
         if (unconfirmed) reject_startup_firmware();
         return;
     }
-    if (!app->initialize()) {
+    const bool deep_sleep_resume = pico_page::platform::take_deep_sleep_resume_book();
+    if (!app->initialize(deep_sleep_resume && card && !unconfirmed)) {
         ESP_LOGE(tag, "Reader initialization failed");
         if (unconfirmed) reject_startup_firmware();
         return;
@@ -794,6 +795,7 @@ void pico_page::runtime::run() {
             bool slept = false;
             if (polled && sleep_input.kind == pico_page::platform::EventKind::None) {
                 pico_page::platform::set_auto_power_off_minutes(app->auto_power_off_minutes());
+                pico_page::platform::set_sleep_resume_book(app->in_book());
                 if (!pico_page::platform::sleep(error, slept))
                     ESP_LOGW(tag, "Sleep failed: %s", error.c_str());
             }

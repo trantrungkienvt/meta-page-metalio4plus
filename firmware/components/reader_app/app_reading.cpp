@@ -632,8 +632,8 @@ bool ReaderApp::Impl::render_body(std::size_t start) {
         for (const auto &line : page.lines) {
             int left = 684, right = 0;
             for (const auto &glyph : page.glyphs)
-                if (glyph.baseline == line.baseline && glyph.index >= link.begin &&
-                    glyph.index < link.end) {
+                if (glyph.index >= line.start && glyph.index < line.end &&
+                    glyph.index >= link.begin && glyph.index < link.end) {
                     left = std::min(left, glyph.x);
                     right = std::max(right, glyph.x + glyph.advance);
                 }
@@ -908,34 +908,44 @@ std::vector<std::u32string> wrap_footnote_lines(graphics::Font& font, const std:
 
 bool ReaderApp::Impl::try_open_footnote_popup(std::size_t target_chapter, const std::string& fragment,
                                               const Hit& anchor) {
-    if (fragment.empty()) return false;
+    if (fragment.empty() && target_chapter == chapter_index) return false;
     Chapter loaded;
     const Chapter* source = nullptr;
     std::uint32_t pos = 0;
-    if (target_chapter == chapter_index && chapter.fragment_offset(fragment, pos)) {
+    if (!fragment.empty() && target_chapter == chapter_index && chapter.fragment_offset(fragment, pos)) {
         source = &chapter;
     } else {
         std::string detail;
         const auto holds = [&](const Chapter& part) {
+            if (fragment.empty()) return part.part == 0;
             std::uint32_t ignored = 0;
             return part.fragment_offset(fragment, ignored);
         };
+        const std::string full_path = book_path.empty() ? std::string() : (root + "/" + book_path);
         EpubDocument local_doc;
-        EpubDocument* reader = &document;
+        bool loaded_ok = false;
         if (async_content) {
-            if (chapter_session && chapter_session.use_count() == 1) {
-                reader = &chapter_session->document;
-            } else if (!book_path.empty() &&
-                       local_doc.open_verified(root + "/" + book_path, document.metadata(), detail, {},
-                                               document.book_index())) {
-                reader = &local_doc;
-            } else {
-                reader = nullptr;
+            if (chapter_session && chapter_session->path == full_path && chapter_session.use_count() == 1) {
+                loaded_ok = find_content(store, chapter_session->document, target_chapter, loaded, detail,
+                                         reading_detail(), holds);
             }
+            if (!loaded_ok && !full_path.empty() &&
+                (local_doc.open_verified(full_path, document.metadata(), detail, {}, verified_reader_index()) ||
+                 local_doc.open(full_path, detail))) {
+                loaded_ok = find_content(store, local_doc, target_chapter, loaded, detail, reading_detail(), holds);
+            }
+        } else {
+            loaded_ok = find_content(store, document, target_chapter, loaded, detail, reading_detail(), holds);
         }
-        if (reader && find_content(store, *reader, target_chapter, loaded, detail, ChapterLoad::Reading, holds) &&
-            loaded.fragment_offset(fragment, pos)) {
-            source = &loaded;
+        if (loaded_ok) {
+            if (fragment.empty()) {
+                if (loaded.last_part && !loaded.text.empty() && loaded.text.size() <= 1200) {
+                    pos = 0;
+                    source = &loaded;
+                }
+            } else if (loaded.fragment_offset(fragment, pos)) {
+                source = &loaded;
+            }
         }
     }
     if (!source) return false;

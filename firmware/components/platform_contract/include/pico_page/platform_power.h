@@ -29,8 +29,12 @@ Battery battery();
  * USB storage must be stopped; connected diagnostic-console handles may need to reopen.
  * Incomplete peripheral recovery blocks sampling/display until restoration succeeds.
  */
-/** Sets the staged auto power-off delay during sleep in minutes (0 disables auto power-off). */
+/** Sets the staged auto power-off delay during sleep in minutes (0 uses default 10-minute deep sleep). */
 void set_auto_power_off_minutes(int minutes);
+/** Records whether the reader was inside a book when entering sleep, for deep-sleep wake resume. */
+void set_sleep_resume_book(bool reading);
+/** Returns true once on boot if waking from deep sleep while reading a book. */
+bool take_deep_sleep_resume_book();
 
 /** Enables or disables haptic vibration feedback on button/touch clicks. */
 void set_haptic_enabled(bool enabled);

@@ -871,6 +871,8 @@ bool input_waiting_before(std::int64_t time_us) {
 }
 
 void set_auto_power_off_minutes(int) {}
+void set_sleep_resume_book(bool) {}
+bool take_deep_sleep_resume_book() { return false; }
 void set_haptic_enabled(bool) {}
 void haptic_click() {}
 

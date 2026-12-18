@@ -171,12 +171,12 @@ ReaderApp::~ReaderApp() {
     if (impl_->foreground_job) impl_->foreground_job->cancel();
     impl_->drain_save();
 }
-bool ReaderApp::initialize() {
+bool ReaderApp::initialize(bool resume_last_book) {
 #ifdef ESP_PLATFORM
     if (impl_->async_content && ContentJob::prepare_worker() != ContentJob::StartFailure::None)
         ESP_LOGW("reader_app", "Content worker reservation failed; content requests will retry");
 #endif
-    return impl_->initialize();
+    return impl_->initialize(resume_last_book);
 }
 bool ReaderApp::open_book(const std::string &path) {
     if (impl_->portal_live || impl_->active_network || impl_->update_waiting()) return false;
@@ -185,6 +185,13 @@ bool ReaderApp::open_book(const std::string &path) {
     impl_->clear_prefetch();
     impl_->release_counting();
     return !impl_->usb_prepared && impl_->open(path);
+}
+bool ReaderApp::in_book() const {
+    return impl_->has_book() && impl_->view != View::Library;
+}
+bool ReaderApp::resume_last_book() {
+    if (impl_->last_book.empty()) return false;
+    return open_book(impl_->last_book);
 }
 void ReaderApp::set_battery(std::optional<int> percent, bool charging, bool allow_refresh) {
     const auto prev_percent = impl_->battery_percent;

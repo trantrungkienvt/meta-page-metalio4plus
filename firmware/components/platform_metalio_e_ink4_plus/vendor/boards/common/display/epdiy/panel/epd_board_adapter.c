@@ -745,6 +745,9 @@ static bool probe_and_init_ioexp(i2c_port_t port) {
             output_unlock();
             continue;
         }
+        output_unlock();
+        vTaskDelay(pdMS_TO_TICKS(30));
+        output_lock();
         /* Port1：P12/P14 输出拉高、关机脉冲默认低；P16=RTC_INT 输入 */
         s_outputs[CFG_PORT_INT].desired = CFG_PIN_TP_RST | CFG_PIN_BT_PA_PWR;
         s_outputs[CFG_PORT_INT].valid = false;

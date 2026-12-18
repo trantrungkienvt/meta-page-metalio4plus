@@ -1830,7 +1830,7 @@ struct ReaderApp::Impl final : DisplayBackend {
         if (std::find(fonts.begin(), fonts.end(), settings.font) == fonts.end())
             fonts.push_back(settings.font);
     }
-    bool initialize() {
+    bool initialize(bool resume_last_book = false) {
         const bool first_boot = store.needs_onboarding();
         last_clock_sync_at = store.last_clock_sync();
         refresh_badge_config();
@@ -1857,6 +1857,10 @@ struct ReaderApp::Impl final : DisplayBackend {
                 int error_number = 0;
                 store.create_top_level_directory(directory, error_number);
             }
+        }
+        if (resume_last_book && !first_boot && card_available && !last_book.empty() && open(last_book)) {
+            update_boot();
+            return true;
         }
         draw_library();
         update_boot();
