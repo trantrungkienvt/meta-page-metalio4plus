@@ -1,88 +1,16 @@
 {
     "board":  "metalio_e_ink4_plus",
     "layout":  "ota7",
-    "latest":  "1.8.0",
+    "latest":  "1.9.0",
     "releases":  [
                      {
-                         "version":  "1.8.0",
-                         "published_at":  "2026-12-17",
-                         "file":  "meta-page-1.8.0-metalio_e_ink4_plus.bin",
-                         "size":  3344528,
-                         "sha256":  "ee7e25c538691d72afe7e5162af3db10f8181de3e34e8c08492cda69800997a1",
-                         "notes":  "• Fixed long-sleep freeze/reboot and post-wake chapter loading.\n• Fixed Dark Mode uniform black background without horizontal banding.\n• Improved EPUB CSS \u0026 multi-line Dropcap layout (float: left, :first-letter, \u003csup\u003e).\n• Balanced top and bottom reading margins with or without Header/Footer.\n• Faster page turns, chapter prefetch, Vietnamese combining marks \u0026 KOReader sync verification.",
-                         "notes_vi":  "• Sửa lỗi treo/tự reset khi sleep lâu và lỗi tải chương khi bật lại máy.\n• Sửa nền Dark Mode đen đồng đều, hết sọc ngang quanh chữ.\n• Cải thiện hiển thị CSS EPUB \u0026 Dropcap nhiều dòng (float: left, :first-letter, \u003csup\u003e).\n• Cân đều lề trên/dưới khi đọc (cả khi bật lẫn tắt Header/Footer).\n• Lật trang mượt hơn, tải trước chương, sửa dấu tiếng Việt NFD \u0026 kiểm tra đồng bộ KOReader."
-                     },
-                     {
-                         "version":  "1.7.0",
-                         "published_at":  "2026-12-17",
-                         "file":  "meta-page-1.7.0-metalio_e_ink4_plus.bin",
-                         "size":  3328624,
-                         "sha256":  "39b57482f38c236529f7ac55bc2de4447ef68b9750d72ac1386cb731272d7ce6",
-                         "notes":  "• Immediate TPS65185 HV cutoff (0 ms) to prevent sunlight ghosting.\n• Panel VCOM slider (-1000 to -3000 mV, 50 mV step + Reset).\n• Redesigned Reading Tools (Bright/Warm ±1% + Light/Dark on one row).\n• Download Fonts (ZH/JA/KO) \u0026 up to 6 fallback fonts.\n• Faster EPUB/CSS \u0026 image/font cache, fixed USB Transfer \u0026 5-page Full Refresh step.",
-                         "notes_vi":  "• Ngắt cao áp TPS65185 ở 0 ms chống sạm và bóng mờ ngoài nắng.\n• Thêm thanh trượt chỉnh Panel VCOM (-1000 đến -3000 mV, bước 50 mV + Reset).\n• Thiết kế lại Reading Tools (Bright/Warm ±1% + Light/Dark cùng hàng).\n• Thêm Download Fonts (Trung – Nhật – Hàn) \u0026 tối đa 6 font fallback.\n• Tăng tốc EPUB/CSS \u0026 cache ảnh/font, sửa USB Transfer \u0026 bước Full Refresh 5 trang."
-                     },
-                     {
-                         "version":  "1.6.0",
-                         "published_at":  "2026-12-10",
-                         "file":  "meta-page-1.6.0-metalio_e_ink4_plus.bin",
-                         "size":  3274960,
-                         "sha256":  "72fb67bb0d87881b853b4c51433cbf0f55d7454418734ffac56ac29b86547c46",
-                         "notes":  "• Overnight sleep battery optimization.\n• Configurable Auto Sleep (0–60 min) \u0026 Auto Power Off (0–360 min).\n• Added Vibrate toggle in Controls \u0026 Touch \u0026 Vibrate.\n• Show latest book cover when sleeping from Library.\n• Instant page count display on Pages footer.",
-                         "notes_vi":  "• Tối ưu pin khi sleep qua đêm.\n• Thêm tùy chỉnh Auto Sleep (0–60p) \u0026 Auto Power Off (0–360p).\n• Thêm bật/tắt rung phản hồi (Vibrate).\n• Hiện bìa sách gần nhất khi ngủ từ Library.\n• Hiển thị ngay số trang ở footer Pages."
-                     },
-                     {
-                         "version":  "1.5.0",
-                         "published_at":  "2026-12-09",
-                         "file":  "meta-page-1.5.0-metalio_e_ink4_plus.bin",
-                         "size":  3269232,
-                         "sha256":  "7e9192ac20f76561867a4bf6400bdae2dcf038fbc9704af210d4cd00e0ab132d",
-                         "notes":  "• True 1% battery \u0026 clock widget beside Library.\n• Improved frontlight curve \u0026 anti-flash wake.\n• Added File Explorer \u0026 cleaned up /Books/ folder.\n• Balanced reading margins, fixed Footnote Popup \u0026 Vietnamese wrapping.",
-                         "notes_vi":  "• Hiển thị pin 1%, thêm pin \u0026 đồng hồ cạnh Library.\n• Tối ưu đèn nền trắng/vàng và chống nháy khi mở máy.\n• Thêm File Explorer \u0026 làm gọn thư mục /Books/.\n• Cân đều lề đọc, sửa popup chú thích \u0026 ngắt dòng tiếng Việt."
-                     },
-                     {
-                         "version":  "1.4.0",
-                         "published_at":  "2026-12-06",
-                         "file":  "meta-page-1.4.0-metalio_e_ink4_plus.bin",
-                         "size":  3259184,
-                         "sha256":  "587503b50f98db3f43c09b52024a6db76dfa289b64204243323bed8a87fdddd4",
-                         "notes":  "• Inline EPUB Footnote Popup.\n• Fixed Page-Turn Effects (Ripple, Diagonal, TouchPosition).\n• Fixed screen edge dark bands.\n• Publisher line spacing \u0026 0–52 px margins.",
-                         "notes_vi":  "• Xem chú thích EPUB dạng popup nổi.\n• Sửa chọn hiệu ứng lật trang.\n• Sửa lỗi vệt đen viền màn hình.\n• Thêm giãn dòng Publisher \u0026 lề 0–52 px."
-                     },
-                     {
-                         "version":  "1.3.0",
-                         "published_at":  "2026-12-06",
-                         "file":  "meta-page-1.3.0-metalio_e_ink4_plus.bin",
-                         "size":  3229568,
-                         "sha256":  "5a8b318e6fe5cf54656df9af9b7bc9d3bc138ef98a98e2035d80f5b771aa273d",
-                         "notes":  "• Added Dark Mode \u0026 Bright/Warm sliders.\n• Improved Vietnamese justification \u0026 Header/Footer spacing.\n• Fixed AI key Tools toggle \u0026 Header/Footer sync.",
-                         "notes_vi":  "• Thêm Dark Mode \u0026 thanh trượt Bright/Warm.\n• Tối ưu căn đều tiếng Việt \u0026 khoảng trống Header/Footer.\n• Sửa nút AI đóng Tools \u0026 đồng bộ Header/Footer."
-                     },
-                     {
-                         "version":  "1.2.0",
-                         "published_at":  "2026-12-05",
-                         "file":  "meta-page-1.2.0-metalio_e_ink4_plus.bin",
-                         "size":  3227888,
-                         "sha256":  "d9975e34cdf01e76682037a042305a6652f61a3f881dcff0b88648b2dbfc4d1a",
-                         "notes":  "• Stability and OTA update improvements.",
-                         "notes_vi":  "• Cải thiện độ ổn định và cập nhật OTA."
-                     },
-                     {
-                         "version":  "1.1.0",
-                         "published_at":  "2026-12-05",
-                         "file":  "meta-page-1.1.0-metalio_e_ink4_plus.bin",
-                         "size":  3213728,
-                         "sha256":  "29e2e753c0323cf0aa0c749a0cb04011cec52ed5fd03cd464581603628107308",
-                         "notes":  "• Remap all 6 keys \u0026 3x3 reading touch zones.\n• Orange dot returns to Library from any screen.",
-                         "notes_vi":  "• Tùy chỉnh 6 phím \u0026 lưới chạm 3x3.\n• Nút cam về Library từ mọi màn hình."
-                     },
-                     {
-                         "version":  "1.0.0",
-                         "published_at":  "2026-12-05",
-                         "file":  "meta-page-1.0.0-metalio_e_ink4_plus.bin",
-                         "size":  3196688,
-                         "sha256":  "bd39af4d9d726715b88d2dca5cde320e7b521c80c2178c269b70bbbd3fcf0f94",
-                         "notes":  "• Initial Meta Page release (Literata font, EPUB metadata, Web Flasher \u0026 OTA).",
-                         "notes_vi":  "• Phát hành Meta Page chính thức (font Literata, metadata EPUB, Web Flasher \u0026 OTA)."
+                         "version":  "1.9.0",
+                         "published_at":  "2026-12-18",
+                         "file":  "meta-page-1.9.0-metalio_e_ink4_plus.bin",
+                         "size":  3346064,
+                         "sha256":  "f5f1324e92e443ce13536e96897b366d77dee47431cd3c630895d480286fae0a",
+                         "notes":  "• Two-stage sleep: instant Light Sleep -\u003e Deep Sleep (~0–1% overnight, short-press Power wakes \u0026 auto-resumes book).\n• Uniform black Dark Mode, 0 ms TPS65185 HV cutoff against sunlight ghosting \u0026 Panel VCOM slider.\n• Upgraded EPUB CSS \u0026 multi-line Dropcap, inline Footnote Popup (\u003csup\u003e) \u0026 balanced reading margins.\n• Faster page turns, chapter prefetch, Vietnamese NFD accents \u0026 KOReader sync verification.\n• Redesigned Reading Tools, Download Fonts (ZH/JA/KO), File Explorer, 6-key remap \u0026 3x3 touch zones.",
+                         "notes_vi":  "• Sleep 2 tầng: Light Sleep tức thì -\u003e Deep Sleep (~0–1%/đêm, bấm nhẹ nút nguồn dậy \u0026 mở thẳng đúng trang sách).\n• Dark Mode đen đều, ngắt cao áp TPS65185 ở 0 ms chống bóng mờ ngoài nắng \u0026 thanh trượt chỉnh Panel VCOM.\n• Nâng cấp CSS EPUB \u0026 Dropcap nhiều dòng, popup chú thích nổi (\u003csup\u003e) \u0026 cân đều lề đọc.\n• Lật trang mượt hơn, tải trước chương, sửa dấu tiếng Việt NFD \u0026 kiểm tra đồng bộ KOReader.\n• Reading Tools gọn gàng, Download Fonts (Trung–Nhật–Hàn), File Explorer, tùy chỉnh 6 phím \u0026 chạm 3x3."
                      }
                  ]
 }
