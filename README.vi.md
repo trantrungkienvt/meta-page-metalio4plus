@@ -36,21 +36,21 @@ Firmware đọc sách mã nguồn mở dành riêng cho **Metalio E-Ink 4 Plus**
 
 ## Có gì mới ở bản 2.0.0
 
-- Thiết kế lại toàn bộ giao diện theo phong cách **Literata Duo** gọn gàng, tương phản cao trên mọi tab, menu đọc sách và màn hình con.
-- Gộp thanh chuyển mục trong trình đọc thành 1 hàng (`Contents · Layout · Sync · Mode`), mở rộng khung Live Preview và hỗ trợ lật trang xoay vòng.
-- Thêm màn hình khóa **Bookshelf Collage** ghép bìa sách thật nghiêng 15° kèm công tắc **Recent / Random**, tùy chỉnh tiêu đề và xem trước trực tiếp.
-- Nâng cấp **File Explorer** với đầy đủ **Copy / Paste**, **Move**, **Rename**, **New Folder** và **Delete**.
-- Thêm tính năng **bật/tắt đèn nền** cho phím AI, tăng lực rung phản hồi +50%, menu chọn dạng droplist cho Header & Footer và lưu tiến độ theo tên file sách dễ nhận biết trong `MetaPage/books/`.
-- Sửa lỗi trượt thanh Panel VCOM bước 50 mV, canh giữa con trỏ Quick Jump, cập nhật sơ đồ phần cứng Metalio E-Ink 4 Plus trong Help và sửa cắt chữ ở Lịch năm, Thống kê sách & Giới thiệu.
+- Làm mới toàn bộ giao diện theo phong cách **Literata Duo** gọn gàng, độ tương phản cao và đồng nhất mọi màn hình.
+- Gộp thanh chuyển mục trong trình đọc thành 1 hàng (**Contents · Layout · Sync · Mode**), mở rộng **Live Preview** và hỗ trợ lật trang xoay vòng.
+- Ra mắt màn hình khóa **Bookshelf Collage** ghép bìa sách thật nghiêng 15° kèm tùy chọn **Recent / Random**, tiêu đề riêng và xem trước trực tiếp.
+- Nâng cấp **File Explorer** đầy đủ thao tác: **Copy / Paste**, **Move**, **Rename**, **New Folder** và **Delete**.
+- Gán **phím AI** bật/tắt đèn nền, tăng lực rung +50%, thêm menu thả xuống cho **Header & Footer** và lưu tiến độ rõ ràng tại `MetaPage/books/`.
+- Sửa lỗi trượt **Panel VCOM** bước 50 mV, canh giữa **Quick Jump**, cập nhật sơ đồ **Metalio E-Ink 4 Plus** trong Help và sửa cắt chữ ở Lịch năm, Thống kê & Giới thiệu.
 
 ## Tính năng nổi bật
 
-- **Giao diện Literata Duo & Đọc ngoại tuyến**: Tích hợp sẵn bộ chữ **Literata Regular & Bold (OFL 1.1)** hiển thị tiếng Việt sắc nét, đọc trực tiếp EPUB/TXT, **Popup chú thích nổi**, **Dark Mode**, **Quick Jump** (nhảy theo chương hoặc phần trăm) và xem trước trực tiếp 2 chế độ **Publisher / Uniform** (font, 5 mức độ đậm, cỡ chữ, giãn dòng, lề, khoảng cách đoạn, thụt đầu dòng, canh lề).
-- **Màn hình khóa Ghép bìa & Pin bền bỉ**: 5 chế độ màn hình chờ (**Bìa sách**, **Giữ nguyên trang đang đọc**, **Tối giản**, **Ảnh tùy chọn / PNG trong suốt phủ lên trang đọc**, và **Bookshelf Collage** ghép bìa sách có chọn Recent/Random & tiêu đề tùy chỉnh); ngủ 2 tầng **Auto Sleep** (`0–60 phút`) và **Auto Power Off** (`0–360 phút`) chỉ hao ~0–1% pin qua đêm.
-- **Màn hình E-Ink & Đèn nền 2 màu**: 3 chế độ làm mới **Clear**, **Balanced** (16 mức xám), **Fast**, tùy chỉnh chu kỳ full refresh, hiệu ứng lật trang thử nghiệm, thanh trượt chỉnh **Panel VCOM** trực tiếp (`-1000` đến `-3000 mV`, bước `50 mV`), ngắt cao áp tức thì chống bóng mờ ngoài nắng và thanh kéo **Độ sáng / Độ ấm** kèm nút tinh chỉnh `±1%`.
-- **Đầu/Chân trang & Thống kê đọc sách**: Tùy biến đầy đủ thanh tiêu đề, đồng hồ, tiến độ, pin, thanh tiến trình qua menu droplist; tích hợp **Thống kê đọc sách** với biểu đồ 7 ngày, lịch nhiệt theo năm/tháng và thống kê chi tiết từng cuốn.
-- **Tùy biến phím cứng, cảm ứng & Rung**: Gán lại chức năng cả 6 phím (`AI` hỗ trợ bật/tắt đèn nền toàn cục, `Vol+`, `Vol−`, `Nút cam`, `2 phím cảm ứng dưới`), lưới chạm `3×3` khi đọc và bật/tắt rung phản hồi.
-- **Quản lý tệp, Tải font & Kết nối**: **File Explorer** đầy đủ (**Copy / Paste**, **Move**, **Rename**, **New Folder**, **Delete**), tải font CJK qua Wi-Fi (**Download Fonts**, bật cùng lúc tới 6 font fallback), truyền sách qua **USB & Wi-Fi**, **KOReader Sync**, từ điển ngoại tuyến **StarDict**, lưu tiến độ dễ đọc tại `MetaPage/books/` và cập nhật **OTA qua Wi-Fi**.
+- **Literata Duo & Đọc ngoại tuyến**: Bộ chữ **Literata Regular & Bold (OFL 1.1)** sắc nét; đọc EPUB/TXT, **Popup chú thích nổi**, **Dark Mode**, **Quick Jump** và xem trước trực tiếp 2 chế độ **Publisher / Uniform**.
+- **Màn hình khóa & Pin bền bỉ**: 5 chế độ màn hình chờ (**Bìa sách**, **Giữ nguyên trang**, **Tối giản**, **Ảnh/PNG tùy chọn**, **Bookshelf Collage**); ngủ 2 tầng **Auto Sleep** (`0–60 phút`) và **Auto Power Off** (`0–360 phút`) chỉ hao khoảng 0–1% pin qua đêm.
+- **E-Ink & Đèn nền 2 màu**: 3 chế độ làm mới (**Clear**, **Balanced** 16 mức xám, **Fast**), chỉnh **Panel VCOM** trực tiếp (`-1000` đến `-3000 mV`, bước `50 mV`), ngắt cao áp tức thì và kéo **Độ sáng / Độ ấm** kèm nút tinh chỉnh `±1%`.
+- **Đầu/Chân trang & Thống kê**: Tùy biến tiêu đề, đồng hồ, tiến độ, pin qua menu droplist; theo dõi biểu đồ 7 ngày, lịch nhiệt năm/tháng và số liệu từng cuốn.
+- **Tùy biến phím cứng, cảm ứng & Rung**: Gán lại cả 6 phím (`AI`, `Vol+`, `Vol−`, `Nút cam`, `2 phím cảm ứng dưới`), lưới chạm `3×3` khi đọc và bật/tắt rung phản hồi.
+- **Quản lý tệp & Kết nối**: **File Explorer** trọn bộ, tải font CJK qua Wi-Fi (tới 6 font fallback), truyền sách USB/Wi-Fi, **KOReader Sync**, từ điển **StarDict** và cập nhật OTA.
 
 ## Bắt đầu nhanh
 

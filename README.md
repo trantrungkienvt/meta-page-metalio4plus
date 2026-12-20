@@ -36,21 +36,21 @@ Open-source e-reader firmware for the **Metalio E-Ink 4 Plus** (`ESP32-S31NRV16`
 
 ## What's New in 2.0.0
 
-- Complete **Literata Duo** editorial E-Ink UI redesign across all tabs, reading menus, modals, and sub-screens.
-- Unified 1-row in-book menu (`Contents · Layout · Sync · Mode`) with enlarged Live Preview, single-line action bar, and wrap-around pagination.
-- New **Bookshelf Collage** lock screen with 15° tilted real book covers, **Recent / Random** order switch, custom title, and live preview.
-- Upgraded **File Explorer** with **Copy / Paste**, **Move**, **Rename**, **New Folder**, and **Delete**.
-- Added **Frontlight toggle** to the AI button, +50% stronger haptic vibration, Header & Footer dropdown menus, and human-readable `MetaPage/books/<Book Name>/` progress folders.
-- Fixed Panel VCOM 50 mV slider dragging, Quick Jump cursor alignment, Help hardware guide for Metalio E-Ink 4 Plus, and truncated labels in Year Calendar, Book Statistics, and About.
+- Refreshed the entire UI in a clean, high-contrast **Literata Duo** style for a consistent look across every screen.
+- Consolidated the reader's navigation bar into a single row (**Contents · Layout · Sync · Mode**), expanded **Live Preview**, and added loop-around page turning.
+- Introduced the **Bookshelf Collage** lock screen, displaying real book covers tilted at 15° with **Recent / Random** modes, custom titles, and live preview.
+- Upgraded **File Explorer** with full file operations: **Copy / Paste**, **Move**, **Rename**, **New Folder**, and **Delete**.
+- Mapped the **AI button** to toggle the frontlight, boosted haptic feedback by +50%, added dropdown menus for **Header & Footer**, and switched reading progress to readable file names in `MetaPage/books/`.
+- Fixed the 50 mV **Panel VCOM** slider bug, centered the **Quick Jump** cursor, updated the **Metalio E-Ink 4 Plus** layout diagram in Help, and resolved text clipping in the yearly calendar, reading stats, and About screen.
 
 ## Key Features
 
-- **Literata Duo UI & Offline Reading**: Embedded **Literata Regular & Bold (OFL 1.1)** with full English and Vietnamese support, direct EPUB/TXT reading, inline EPUB **Footnote Popup**, **Dark Mode**, **Quick Jump** (by chapter or percentage), and live **Publisher / Uniform** layout preview (font, 5-level weight, size, spacing, margins, paragraph gap, indent, alignment).
-- **Bookshelf Collage & Flexible Sleep**: 5 sleep screen styles (**Book Cover**, **Keep Book Page**, **Simple**, **Custom Image / Transparent PNG Overlay**, and **Bookshelf Collage** with Recent/Random shuffle & custom sticker title), plus two-stage **Auto Sleep** (`0–60 min`) and **Auto Power Off** (`0–360 min`) with ~0–1% overnight drain.
-- **E-Ink Display & Dual Frontlight**: **Clear**, **Balanced** (16-gray), and **Fast** refresh modes, configurable full-refresh interval, experimental page-turn effects, live **Panel VCOM** calibration slider (`-1000` to `-3000 mV`, step `50 mV`), immediate HV rail cutoff for outdoor sunlight stability, and draggable **Brightness / Warmth** sliders with `±1%` fine control.
-- **Header, Footer & Reading Statistics**: Customizable reading header/footer with modal dropdown pickers (title, clock, progress, battery, progress bar thickness) and built-in **Reading Statistics** (daily chart, year/month heatmap calendars, and per-book stats).
-- **Controls, Touch & Haptics**: Remap all 6 hardware/capacitive keys (`AI` including global Frontlight toggle, `Vol+`, `Vol−`, `Orange dot`, `Left/Right pill`), `3×3` reading tap zones, and haptic vibration feedback.
-- **File Explorer, Fonts & Connect**: Built-in **File Explorer** (**Copy / Paste**, **Move**, **Rename**, **New Folder**, **Delete**), Wi-Fi **Download Fonts** (CJK fallbacks, up to 6 active simultaneously), **USB & Wi-Fi Transfer**, **KOReader Sync**, **StarDict** offline dictionaries, readable `MetaPage/books/` progress storage, and one-tap **Wi-Fi OTA** updates.
+- **Literata Duo & Offline Reading**: Built-in crisp **Literata Regular & Bold (OFL 1.1)** fonts; EPUB/TXT support, floating footnote popups, **Dark Mode**, **Quick Jump**, and live previews for **Publisher / Uniform** layouts.
+- **Lock Screens & Long Battery Life**: 5 standby modes (**Book Cover**, **Keep Current Page**, **Minimal**, **Custom Image/PNG**, and **Bookshelf Collage**); two-stage sleep with **Auto Sleep** (`0–60 min`) and **Auto Power Off** (`0–360 min`) with roughly 0–1% overnight drain.
+- **E-Ink & Dual-Tone Frontlight**: 3 refresh modes (**Clear**, **Balanced** 16-level grayscale, **Fast**), live **Panel VCOM** tuning (`-1000` to `-3000 mV` in `50 mV` steps), instant high-voltage cutoff, and **Brightness / Warmth** sliders with `±1%` fine controls.
+- **Headers, Footers & Reading Stats**: Customize titles, clock, progress, and battery via dropdowns; track habits with a 7-day chart, monthly/yearly heatmaps, and per-book stats.
+- **Buttons, Touch & Haptics**: Remap all 6 buttons (`AI`, `Vol+`, `Vol−`, `Orange Button`, and 2 bottom touch keys), customize the `3×3` in-reader touch grid, and toggle haptic feedback.
+- **File Management & Connectivity**: Full **File Explorer**, Wi-Fi CJK font downloads (up to 6 fallback fonts), USB/Wi-Fi book transfer, **KOReader Sync**, **StarDict** offline dictionaries, and OTA updates.
 
 ## Quick Start
 
