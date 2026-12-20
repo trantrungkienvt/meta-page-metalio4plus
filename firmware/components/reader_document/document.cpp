@@ -3288,12 +3288,13 @@ std::unique_ptr<AuthorLayoutState> EpubDocument::Impl::prepare_author_styles(
     }
 
     const css::Limits limits = bytes ? css::Limits{} : css::Limits{0, 0, 0, 0, 0, 0, 0};
-    constexpr std::size_t maximum_pool_bytes = 168 * 1024;
+    constexpr std::size_t maximum_pool_bytes = (sizeof(void*) == 4 ? 168 : 256) * 1024;
     constexpr std::size_t retained_style_bytes = 4 * kAuthorStyleCount * sizeof(css::ComputedStyle);
     constexpr std::size_t source_records = kAuthorSources * (544 + sizeof(Source));
     constexpr std::size_t font_records = css::kEmbeddedFontCount * (272 + 4 * (544 + sizeof(EmbeddedFont)));
     static_assert(kAuthorSourceBytes + sizeof(AuthorLayoutState) + maximum_pool_bytes +
-                  source_records + retained_style_bytes + font_records + 8 * 1024 <= 512 * 1024);
+                  source_records + retained_style_bytes + font_records + 8 * 1024 <=
+                  (sizeof(void*) == 4 ? 512 : 768) * 1024);
     if (!memory_room(sizeof(AuthorLayoutState) + (bytes ? maximum_pool_bytes : 0))) return {};
     auto author = std::unique_ptr<AuthorLayoutState>(
         new(std::nothrow) AuthorLayoutState(limits, text_language(book().metadata.language), stop));

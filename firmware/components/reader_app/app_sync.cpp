@@ -9,38 +9,63 @@ void ReaderApp::Impl::draw_sync_settings() {
     hits.clear(); canvas.clear();
     if (account_page == AccountPage::Remove) {
         header(tr("移除同步账户"), 0);
-        text(tr("移除同步账户？"), 36, 160, 34, 612, 1, true);
-        wrapped(tr("设备会删除 MetaPage/sync.toml。阅读位置仍保存在 TF 卡，服务器上的记录不受影响。"), 36, 244, 612, 28);
-        button(Back, tr("取消"), 24, 1080, 306, 96, true);
-        button(AccountRemoveConfirm, tr("移除"), 354, 1080, 306, 96);
+        constexpr int cx = 24, cy = 260, cw = 636, ch = 460, pad = 28;
+        outline(cx, cy, cw, ch, 3, 1);
+        text(ui_bold, tr("移除同步账户？"), cx + pad, cy + 36, 32, cw - pad * 2, 1, false);
+        canvas.fill_rect(cx + pad, cy + 92, cw - pad * 2, 2, 1);
+        wrapped(tr("设备会删除 MetaPage/sync.toml。阅读位置仍保存在 TF 卡，服务器上的记录不受影响。"), cx + pad, cy + 120, cw - pad * 2, 24);
+        button(Back, tr("取消"), cx + pad, cy + ch - 114, 282, 82, false, 24, false);
+        button(AccountRemoveConfirm, tr("移除"), cx + pad + 298, cy + ch - 114, 282, 82, true, 24, true);
         return;
     }
     if (account_page == AccountPage::Verifying) {
         header(tr("KOReader 同步"), 0);
-        text(tr("正在验证账户"), 36, 160, 34, 612, 1, true);
-        text(trf("网络：{network}", {{"network", network_label()}}), 36, 236, 24, 612, 3);
-        button(AccountCancel, tr("取消"), 24, 1000, 636, 96);
-        note(account.had_saved_config ? tr("取消后保留原来的账户。") : tr("取消后不保存账户。"), 1124);
+        constexpr int cx = 24, cy = 260, cw = 636, ch = 360, pad = 28;
+        outline(cx, cy, cw, ch, 2, 1);
+        text(ui_bold, tr("正在验证账户"), cx + pad, cy + 40, 32, cw - pad * 2, 1, false);
+        text(ui, trf("网络：{network}", {{"network", network_label()}}), cx + pad, cy + 104, 22, cw - pad * 2, 3, false);
+        button(AccountCancel, tr("取消"), cx + pad, cy + ch - 110, cw - pad * 2, 78, false, 24, false);
+        note(account.had_saved_config ? tr("取消后保留原来的账户。") : tr("取消后不保存账户。"), cy + ch + 28);
         return;
     }
     header(tr("KOReader 同步"), Back, tr("设置"));
     sync::Config next;
     const bool complete = account_config(next);
-    note(!account.had_saved_config || account.changed ? tr("账户 · 未保存")
+    const std::string status_lbl = !account.had_saved_config || account.changed ? tr("账户 · 未保存")
          : account.check == AccountDraft::Check::Rejected ? tr("账户 · 验证未通过")
-         : account.check == AccountDraft::Check::Accepted ? tr("账户 · 已验证") : tr("账户 · 已保存"), 130);
-    value_row(AccountEndpoint, tr("服务地址"), "", server_name(next), 170, 96);
-    value_row(AccountUser, tr("账户"), "", account.username.empty() ? tr("未填写") : account.username, 266, 96);
-    value_row(AccountPassword, tr("密码"), "", !account.password.empty() ? tr("已填写") : !next.userkey.empty() ? tr("已保存") : tr("未填写"), 362, 96);
-    wrapped(tr("验证时需要联网。也可以在电脑上编辑 MetaPage/sync.toml。"), 36, 482, 612, 22, true, 3);
+         : account.check == AccountDraft::Check::Accepted ? tr("账户 · 已验证") : tr("账户 · 已保存");
+    text(ui, status_lbl, 24, 102, 20, 636, 3, false);
+    outline(24, 136, 636, 276, 2, 1);
+    canvas.fill_rect(42, 227, 600, 2, 9);
+    canvas.fill_rect(42, 319, 600, 2, 9);
+    auto sync_row = [&](int id, const char* label, const std::string& val, int ry) {
+        const int mid = ry + 46;
+        text(ui, label, 42, top_for_middle(ui, 24, mid), 24, 200, 1, false);
+        const std::string shown = val + " ›";
+        const int vw = std::min(text_width(ui_bold, shown, 22), 380);
+        text(ui_bold, shown, 642 - vw, top_for_middle(ui_bold, 22, mid), 22, vw + 2, 1, false);
+        hits.push_back({24, ry, 636, 92, id});
+    };
+    sync_row(AccountEndpoint, tr("服务地址"), server_name(next), 136);
+    sync_row(AccountUser, tr("账户"), account.username.empty() ? std::string(tr("未填写")) : account.username, 228);
+    sync_row(AccountPassword, tr("密码"), !account.password.empty() ? tr("已填写") : !next.userkey.empty() ? tr("已保存") : tr("未填写"), 320);
+
+    wrapped(tr("验证时需要联网。也可以在电脑上编辑 MetaPage/sync.toml。"), 24, 430, 636, 20, true, 3);
     const auto verify = account.had_saved_config && !account.changed ? tr("重新验证") : tr("验证并保存账户");
-    if (complete) button(AccountVerify, verify, 24, 580, 636, 96, account.changed || !account.had_saved_config);
-    else disabled_button(verify, 24, 580, 636, 96);
-    if (account.had_saved_config) button(AccountRemove, tr("移除同步账户"), 24, 700, 636, 96);
-    if (has_book() && account.had_saved_config && !account.changed && !txt_name(book_path))
-        value_row(Sync, trf("检查《{title}》的同步", {{"title", document.metadata().title}}), "", "", 828, 96);
-    else if (has_book() && txt_name(book_path)) note(tr("TXT 只保存本机进度，不支持 KOReader 接续。"), 860);
-    wrapped(account_notice, 36, 1040, 612, 24);
+    if (complete) button(AccountVerify, verify, 24, 504, 636, 78, true, 24, true);
+    else {
+        outline(24, 504, 636, 78, 2, 9);
+        center_font(ui, verify, 24, top_for_middle(ui, 24, 543), 636, 24, 6, false);
+    }
+    if (account.had_saved_config) button(AccountRemove, tr("移除同步账户"), 24, 602, 636, 76, false, 24, false);
+    if (has_book() && account.had_saved_config && !account.changed && !txt_name(book_path)) {
+        outline(24, 704, 636, 92, 2, 1);
+        const std::string chk = trf("检查《{title}》的同步", {{"title", document.metadata().title}});
+        text(ui_bold, chk, 42, top_for_middle(ui_bold, 23, 750), 23, 560, 1, false);
+        text(ui, "›", 632, top_for_middle(ui, 28, 750), 28, 24, 1, false);
+        hits.push_back({24, 704, 636, 92, Sync});
+    } else if (has_book() && txt_name(book_path)) note(tr("TXT 只保存本机进度，不支持 KOReader 接续。"), 720);
+    if (!account_notice.empty()) wrapped(account_notice, 24, 830, 636, 22, true, 3);
 }
 
 void ReaderApp::Impl::verify_account() {
@@ -97,26 +122,28 @@ void ReaderApp::Impl::draw_sync_comparison() {
 void ReaderApp::Impl::sync_information_card(const std::string& label, const std::string& value,
                                             const std::string& detail, int x, int width,
                                             graphics::Font& value_font, int value_size) {
-    constexpr int top = 816, height = 136, padding = 20;
-    outline(x, top, width, height);
-    text(label, x + padding, top_for_middle(ui, 24, top + 26), 24, width - 2 * padding, 3);
-    text(value_font, value, x + padding, top_for_middle(value_font, value_size, top + 68, true),
+    constexpr int top = 216, height = 148, padding = 20;
+    outline(x, top, width, height, 2, 1);
+    text(ui, label, x + padding, top_for_middle(ui, 21, top + 28), 21, width - 2 * padding, 3, false);
+    text(value_font, value, x + padding, top_for_middle(value_font, value_size, top + 74, true),
          value_size, width - 2 * padding, 1, true);
-    text(detail, x + padding, top_for_middle(ui, 22, top + 111), 22, width - 2 * padding, 3);
+    text(ui, detail, x + padding, top_for_middle(ui, 20, top + 120), 20, width - 2 * padding, 3, false);
 }
 
 void ReaderApp::Impl::sync_hint(const std::string& hint, std::uint8_t gray) {
-    constexpr int width = 612, size = 24, middle = 1092;
-    const int center_top = top_for_middle(ui, size, middle);
-    if (text_width(hint, size) <= width) text(hint, 36, center_top, size, width, gray);
-    else title_lines(hint, 36, center_top - 16, width, size, false, 2, gray);
+    constexpr int width = 636, size = 21;
+    wrapped(hint, 24, 512, width, size, true, gray);
 }
 
 void ReaderApp::Impl::sync_actions(SyncAction left, SyncAction right) {
+    constexpr int ay = 1094, ah = 84;
     const auto draw = [&](SyncAction action, int x) {
         if (action.id)
-            button(action.id, action.label, x, typography_actions_top, panel_card_width, typography_action_height, action.primary);
-        else disabled_button(action.label, x, typography_actions_top, panel_card_width, typography_action_height);
+            button(action.id, action.label, x, ay, panel_card_width, ah, action.primary, 23, action.primary);
+        else {
+            outline(x, ay, panel_card_width, ah, 2, 9);
+            center_font(ui, action.label, x, top_for_middle(ui, 23, ay + ah / 2), panel_card_width, 23, 6, false);
+        }
     };
     draw(left, panel_card_left);
     draw(right, panel_card_right);
@@ -137,12 +164,27 @@ void ReaderApp::Impl::draw_sync() {
         return;
     }
 
-    constexpr int tabs_top = 612, strip_top = tabs_top - panel_strip;
-    constexpr int choices_top = 728, network_top = 964;
-    constexpr int row_width = panel_card_right + panel_card_width - panel_card_left;
-    if (!panel_background(strip_top)) return;
-    hits.push_back({0, 104, 684, strip_top - 104, Back});
-    tabs(tabs_top, Sync);
+    hits.clear();
+    canvas.clear();
+    draw_reading_tabs(Sync);
+
+    // Segmented subtab bar [24, 98, 636, 54]
+    constexpr int seg_y = 98, seg_h = 54, half = 318, seg_mid = seg_y + seg_h / 2;
+    if (progress) {
+        canvas.fill_rect(24, seg_y, half, seg_h, 1);
+        center_font(ui_bold, tr("阅读进度"), 24, top_for_middle(ui_bold, 22, seg_mid), half, 22, 15, false);
+        center_font(ui, tr("校准时间"), 24 + half, top_for_middle(ui, 22, seg_mid), half, 22, 1, false);
+    } else {
+        canvas.fill_rect(24 + half, seg_y, half, seg_h, 1);
+        center_font(ui, tr("阅读进度"), 24, top_for_middle(ui, 22, seg_mid), half, 22, 1, false);
+        center_font(ui_bold, tr("校准时间"), 24 + half, top_for_middle(ui_bold, 22, seg_mid), half, 22, 15, false);
+    }
+    outline(24, seg_y, 636, seg_h, 2, 1);
+    canvas.fill_rect(24 + half, seg_y, 2, seg_h, 1);
+    if (!busy) {
+        hits.push_back({24, seg_y, half, seg_h, SyncSubProgress});
+        hits.push_back({24 + half, seg_y, half, seg_h, SyncSubClock});
+    }
 
     const auto now = std::time(nullptr);
     const auto summary = !progress
@@ -158,12 +200,7 @@ void ReaderApp::Impl::draw_sync() {
         : sync_state == SyncState::Uploaded ? tr("阅读进度 · 已同步")
         : needs_confirmation(badge_config) ? tr("阅读进度 · 同步未完成")
         : tr("阅读进度 · 未检查");
-    text(summary, 36, top_for_middle(ui, 24, strip_top + panel_strip / 2), 24, 470, 3);
-
-    panel_choice_card(busy ? 0 : SyncSubProgress, tr("阅读进度"), panel_card_left,
-                      choices_top, progress, progress);
-    panel_choice_card(busy ? 0 : SyncSubClock, tr("校准时间"), panel_card_right,
-                      choices_top, !progress, !progress);
+    text(ui, summary, 24, 174, 20, 636, 3, false);
 
     const bool enabled = wifi_enabled();
     std::string network_problem;
@@ -172,7 +209,14 @@ void ReaderApp::Impl::draw_sync() {
     const auto name = network_label(saved_network && !targets.automatic ? targets.networks.front().ssid : "");
     const auto network_value = !enabled ? tr("Wi-Fi 已关闭") : saved_network ? name : tr("未保存网络");
     const int network_action = busy ? 0 : enabled && saved_network ? WifiModeOpen : WifiSettings;
-    panel_navigation_card(network_action, tr("网络"), network_value, panel_card_left, network_top, row_width);
+
+    // Network card [24, 392, 636, 92]
+    outline(24, 392, 636, 92, 2, network_action ? 1 : 9);
+    text(ui, tr("网络"), 42, top_for_middle(ui, 23, 438), 23, 180, network_action ? 1 : 6, false);
+    const std::string nv = network_value + (network_action ? " ›" : "");
+    const int nvw = std::min(text_width(ui_bold, nv, 22), 380);
+    text(ui_bold, nv, 642 - nvw, top_for_middle(ui_bold, 22, 438), 22, nvw + 2, network_action ? 1 : 6, false);
+    if (network_action) hits.push_back({24, 392, 636, 92, network_action});
 
     if (progress) draw_sync_progress(enabled, saved_network, network_problem);
     else draw_sync_clock(now, enabled, saved_network, network_problem, name);

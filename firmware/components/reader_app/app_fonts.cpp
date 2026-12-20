@@ -273,30 +273,44 @@ void ReaderApp::Impl::draw_download_fonts() {
     view = View::DownloadFonts;
     hits.clear();
     canvas.clear();
-    header("Download Fonts", Back, tr("设置"));
+    header("Download Fonts", Back, tr("设置"), 520);
+    if (!font_download_running) {
+        const int rw = text_width(ui, "Refresh", 22);
+        text(ui, "Refresh", 660 - rw, top_for_middle(ui, 22, 39), 22, rw + 2, 1, false);
+        hits.push_back({540, 0, 144, 80, DownloadFontsRefresh});
+    }
 
-    // Intro box explaining "Set as Fallback" right at the top.
-    constexpr int intro_top = 112;
-    constexpr int intro_h = 152;
-    canvas.fill_rect(24, intro_top, 636, intro_h, 15);
-    canvas.line(24, intro_top, 659, intro_top, 1, 2);
-    canvas.line(24, intro_top + intro_h - 1, 659, intro_top + intro_h - 1, 1, 2);
-    canvas.line(24, intro_top, 24, intro_top + intro_h - 1, 1, 2);
-    canvas.line(659, intro_top, 659, intro_top + intro_h - 1, 1, 2);
-    text("About \"Set as Fallback\"", 40, intro_top + 10, 24, 604, 1, true);
-    text("Auto-renders missing Chinese / Japanese / Korean chars", 40, intro_top + 46, 20, 604, 3);
-    text("while keeping your main font. Enable up to 6 at once.", 40, intro_top + 74, 20, 604, 3);
-    const std::string active_info = "Active fallbacks: " + std::to_string(settings.fallback_fonts.size()) + " / 6";
-    text(active_info, 40, intro_top + 112, 21, 604, 1, true);
+    // Compact Storage & Active Fallbacks card [24, 96, 636, 116]
+    constexpr int intro_top = 96;
+    constexpr int intro_h = 116;
+    outline(24, intro_top, 636, intro_h, 2, 1);
+    std::uint64_t card_total = 0, card_free = 0;
+    const bool has_space = card_available && store.card_space(card_total, card_free) && card_total > 0;
+    const std::string active_info = "Fallbacks: " + std::to_string(settings.fallback_fonts.size()) + " / 6 active";
+    text(ui_bold, active_info, 42, intro_top + 16, 22, 300, 1, false);
+    if (has_space) {
+        const std::uint64_t used = card_total > card_free ? card_total - card_free : 0;
+        const std::string sp = file_size(used) + " / " + file_size(card_total);
+        const int sw = text_width(ui, sp, 20);
+        text(ui, sp, 642 - sw, intro_top + 18, 20, sw + 2, 3, false);
+        outline(42, intro_top + 54, 600, 14, 2, 1);
+        const int fw = static_cast<int>(std::min<std::uint64_t>(596, 596ULL * used / card_total));
+        if (fw > 0) canvas.fill_rect(44, intro_top + 56, fw, 10, 1);
+        text(ui, "Auto-renders missing CJK glyphs while keeping Literata", 42, intro_top + 80, 18, 600, 3, false);
+    } else {
+        text(ui, "Auto-renders missing Chinese / Japanese / Korean glyphs", 42, intro_top + 52, 20, 600, 3, false);
+        text(ui, "while keeping your main font. Enable up to 6 at once.", 42, intro_top + 78, 20, 600, 3, false);
+    }
 
     const std::size_t total_pages = std::max<std::size_t>(1, (font_catalog.size() + kFontsPerPage - 1) / kFontsPerPage);
     font_catalog_page = std::min(font_catalog_page, total_pages - 1);
     const std::size_t start_idx = font_catalog_page * kFontsPerPage;
     const std::size_t end_idx = std::min(font_catalog.size(), start_idx + kFontsPerPage);
 
-    int y = intro_top + intro_h + 14;
-    constexpr int card_h = 182;
-    constexpr int card_gap = 12;
+    text(ui, "CJK FALLBACK FONT CATALOG", 24, intro_top + intro_h + 16, 19, 636, 3, false);
+    int y = intro_top + intro_h + 44;
+    constexpr int card_h = 184;
+    constexpr int card_gap = 14;
     for (std::size_t idx = start_idx; idx < end_idx; ++idx) {
         const auto& entry = font_catalog[idx];
         const std::string rel = "Fonts/" + entry.file;
@@ -306,42 +320,38 @@ void ReaderApp::Impl::draw_download_fonts() {
         const bool is_downloading = font_download_running && !font_catalog_fetching &&
                                     font_download_active_file == entry.file;
 
-        canvas.line(24, y, 659, y, 10, 2);
-        canvas.line(24, y + card_h - 1, 659, y + card_h - 1, 10, 2);
-        canvas.line(24, y, 24, y + card_h - 1, 10, 2);
-        canvas.line(659, y, 659, y + card_h - 1, 10, 2);
+        outline(24, y, 636, card_h, 2, 1);
 
         const std::string size_str = entry.size ? file_size(entry.size) : "";
-        const int size_w = size_str.empty() ? 0 : text_width(size_str, 22);
-        text(entry.name, 40, y + 14, 28, 604 - size_w - 12, 1, true);
-        if (!size_str.empty()) text(size_str, 644 - size_w, y + 18, 22, size_w, 3);
+        const int size_w = size_str.empty() ? 0 : text_width(ui, size_str, 20);
+        text(ui_bold, entry.name, 42, y + 16, 26, 600 - size_w - 12, 1, false);
+        if (!size_str.empty()) text(ui, size_str, 642 - size_w, y + 20, 20, size_w + 2, 3, false);
 
         const std::string sub = entry.lang + (entry.desc.empty() ? "" : " · " + entry.desc);
-        text(sub, 40, y + 54, 22, 604, 3);
+        text(ui, sub, 42, y + 54, 20, 600, 3, false);
 
-        const int btn_y = y + 100;
+        const int btn_y = y + 102;
         constexpr int btn_h = 62;
         if (is_downloading) {
             const int pct = font_download_total > 0
                 ? static_cast<int>(std::min<std::uint64_t>(100, 100ULL * font_download_bytes / font_download_total))
                 : 0;
-            // Progress bar
-            canvas.fill_rect(40, btn_y + 18, 412, 26, 13);
-            if (pct > 0) canvas.fill_rect(40, btn_y + 18, 412 * pct / 100, 26, 1);
+            outline(42, btn_y + 18, 410, 26, 2, 1);
+            if (pct > 0) canvas.fill_rect(44, btn_y + 20, 406 * pct / 100, 22, 1);
             const std::string prog = std::to_string(pct) + "%";
-            text(prog, 464, btn_y + 18, 22, 54, 1, true);
-            button(DownloadFontsCancel, "Cancel", 524, btn_y, 120, btn_h);
+            text(ui_bold, prog, 464, btn_y + 18, 22, 54, 1, false);
+            button(DownloadFontsCancel, "Cancel", 522, btn_y, 120, btn_h, false, 22, false);
         } else if (installed) {
             button(DownloadFontsFallbackBase + static_cast<int>(idx),
-                   is_fallback ? "Fallback: ON" : "Set as Fallback",
-                   40, btn_y, 444, btn_h, is_fallback);
-            if (font_download_running) disabled_button("Delete", 498, btn_y, 146, btn_h);
-            else button(DownloadFontsDeleteBase + static_cast<int>(idx), "Delete", 498, btn_y, 146, btn_h);
+                   is_fallback ? "Active Fallback" : "Set as Fallback",
+                   42, btn_y, 444, btn_h, is_fallback, 22, is_fallback);
+            if (font_download_running) disabled_button("Delete", 498, btn_y, 144, btn_h, 22);
+            else button(DownloadFontsDeleteBase + static_cast<int>(idx), "Delete", 498, btn_y, 144, btn_h, false, 22, false);
         } else {
             if (font_download_running || !card_available)
-                disabled_button("Download", 40, btn_y, 604, btn_h);
+                disabled_button("Download", 42, btn_y, 600, btn_h, 22);
             else
-                button(DownloadFontsGetBase + static_cast<int>(idx), "Download", 40, btn_y, 604, btn_h, true);
+                button(DownloadFontsGetBase + static_cast<int>(idx), "Download", 42, btn_y, 600, btn_h, true, 22, true);
         }
         y += card_h + card_gap;
     }
@@ -362,12 +372,10 @@ void ReaderApp::Impl::draw_download_fonts() {
     if (!has_wifi && !font_download_running) {
         button(WifiSettings, wifi_enabled() ? "Wi-Fi Settings >" : "Turn on Wi-Fi >", 24, bar_y, 636, bar_h);
     } else if (total_pages > 1) {
-        if (font_catalog_page > 0) button(DownloadFontsPrevPage, "< Prev", 24, bar_y, 140, bar_h);
-        else disabled_button("< Prev", 24, bar_y, 140, bar_h);
+        button(DownloadFontsPrevPage, "< Prev", 24, bar_y, 140, bar_h);
         if (font_download_running) disabled_button("Refresh", 178, bar_y, 328, bar_h);
         else button(DownloadFontsRefresh, "Refresh catalog", 178, bar_y, 328, bar_h);
-        if (font_catalog_page + 1 < total_pages) button(DownloadFontsNextPage, "Next >", 520, bar_y, 140, bar_h);
-        else disabled_button("Next >", 520, bar_y, 140, bar_h);
+        button(DownloadFontsNextPage, "Next >", 520, bar_y, 140, bar_h);
     } else {
         if (font_download_running) disabled_button("Refreshing...", 24, bar_y, 636, bar_h);
         else button(DownloadFontsRefresh, "Refresh catalog", 24, bar_y, 636, bar_h);

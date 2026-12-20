@@ -93,7 +93,7 @@ void haptic_worker(void*) {
             continue;
         }
         if (epd_board_adapter_motor_set(true) == ESP_OK) {
-            vTaskDelay(pdMS_TO_TICKS(25));
+            vTaskDelay(pdMS_TO_TICKS(38));
         }
         if (epd_board_adapter_motor_set(false) != ESP_OK) {
             (void)epd_board_adapter_motor_set(false);

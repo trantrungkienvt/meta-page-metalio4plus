@@ -116,7 +116,16 @@ struct LibraryScanWork {
     app_detail::LibraryHistory history;
     std::string resume;
     bool reuse_listing = false;
+    int stats_today_day = -1;
+    std::uint64_t stats_day_ms = 0;
+    std::uint64_t stats_week_ms = 0;
+    std::uint64_t stats_month_ms = 0;
+    bool stats_loaded = false;
 };
+
+void query_library_stats_summary(const FileStore& store, int today_day,
+                                 std::uint64_t& day_ms, std::uint64_t& week_ms, std::uint64_t& month_ms,
+                                 const std::function<bool()>& stop = {});
 
 class ContentJob {
 public:

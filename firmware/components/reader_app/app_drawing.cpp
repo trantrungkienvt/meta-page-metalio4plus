@@ -4,7 +4,7 @@ namespace pico_page {
 
 void ReaderApp::Impl::text(const std::string &value, int x, int top, int size, int max_width,
           std::uint8_t gray, bool bold) {
-    text(ui, value, x, top, size, max_width, gray, bold);
+    text(bold ? ui_bold : ui, value, x, top, size, max_width, gray, false);
 }
 
 void ReaderApp::Impl::text(graphics::Font& font, const std::string& value, int x, int top, int size,
@@ -35,16 +35,18 @@ void ReaderApp::Impl::text(graphics::Font& font, const std::string& value, int x
 }
 
 int ReaderApp::Impl::title_lines(const std::string &value, int x, int y, int width, int size, bool bold, int max_rows,
-                std::uint8_t gray, bool draw, bool centered) {
-    return title_lines(ui, value, x, y, width, size, bold, max_rows, gray, draw, centered);
+                std::uint8_t gray, bool draw, bool centered, int line_height_override) {
+    return title_lines(bold ? ui_bold : ui, value, x, y, width, size, false, max_rows, gray, draw, centered, line_height_override);
 }
 
 int ReaderApp::Impl::title_lines(graphics::Font& font, const std::string &value, int x, int y, int width, int size,
-                                bool bold, int max_rows, std::uint8_t gray, bool draw, bool centered) {
+                                bool bold, int max_rows, std::uint8_t gray, bool draw, bool centered,
+                                int line_height_override) {
     const FontSizeRestore restore(font, &font == &body);
     if (!font.set_pixel_size(size)) return 0;
     const auto metrics = font.metrics();
-    const int line_height = &font == &ui ? size + 8 : std::max(size + 8, metrics.ascender + metrics.descender);
+    const int line_height = line_height_override > 0 ? line_height_override
+        : (&font == &ui ? size + 8 : std::max(size + 8, metrics.ascender + metrics.descender));
     const auto scalars = decode_utf8(value);
     const auto closing = [](char32_t c) {
         return std::u32string_view(U"，。！？、：；）】》」』〉’”﹐﹑﹒﹔﹕﹖﹗﹚﹜﹞｡､｣,.!?;:)]}").find(c) != std::u32string_view::npos;
@@ -127,69 +129,101 @@ std::pair<std::uint64_t, std::uint64_t> ReaderApp::Impl::estimated_position(std:
 
 void ReaderApp::Impl::reading_header(bool panel) {
     canvas.fill_rect(0, 0, 684, 104, 15);
-    const auto back_label = panel ? tr("‹ 正文") : tr("‹ 书库");
-    const int chapter_left = 32 + std::max(100, text_width(back_label, 28) + 16);
-    text(back_label, 28, 32, 28, chapter_left - 32);
-    hits.push_back({0, 0, chapter_left - 4, 104, panel ? Back : Library});
+    const std::string back_word = panel ? tr("正文") : tr("书库");
+    constexpr int back_font_px = 24;
+    const int back_word_w = text_width(ui, back_word, back_font_px);
+    const int divider_x = std::max(146, 54 + back_word_w + 22);
+    // Crisp chevron '<'
+    for (int t = 0; t < 2; ++t) {
+        canvas.line(34 + t, 51, 46 + t, 39, 1, 2);
+        canvas.line(34 + t, 51, 46 + t, 63, 1, 2);
+    }
+    text(ui, back_word, 56, top_for_middle(ui, back_font_px, 51), back_font_px, divider_x - 68, 1, false);
+    canvas.fill_rect(divider_x, 22, 2, 58, 9);
+    hits.push_back({0, 0, divider_x, 104, panel ? Back : Library});
+
     const bool tools_open = view == View::Tools;
-    constexpr int meta_gap = 16;
-    constexpr int top_row_center = 33, bottom_row_center = 76;
-    const int right = tools_open ? bookmark_cell_left - meta_gap : 660;
-    const auto progress = tools_open ? std::string{} : " · " + book_percent();
-    const int progress_width = progress.empty() ? 0 : text_width(progress, 22);
+    const int content_left = divider_x + 24;
+    const int content_right = tools_open ? 592 : 660;
+    const int content_w = std::max(0, content_right - content_left);
+
     const auto title = reading_footer::display_label(document.metadata().title);
-    bool use_body_font = !tools_open;
-    if (tools_open) {
-        for (const auto scalar : decode_utf8(title)) {
-            if (ui.missing(scalar) && body.contains(scalar)) {
-                use_body_font = true;
-                break;
-            }
+    bool title_use_body = false;
+    for (const auto scalar : decode_utf8(title)) {
+        if (ui_bold.missing(scalar) && body.contains(scalar)) {
+            title_use_body = true;
+            break;
         }
     }
-    auto& title_font = use_body_font ? body : ui;
-    const int title_width = std::clamp(right - chapter_left - progress_width,
-                                       0, text_width(title_font, title, 22));
-    text(body, chapter_label(), chapter_left, top_for_middle(body, 30, top_row_center, true),
-         30, std::max(0, right - chapter_left), 1, true);
-    if (title_width > 0)
-        text(title_font, title, chapter_left, top_for_middle(title_font, 22, bottom_row_center),
-             22, title_width, 3);
-    if (!progress.empty()) {
-        const int progress_left = chapter_left + title_width;
-        text(progress, progress_left, top_for_middle(ui, 22, bottom_row_center), 22, progress_width, 3);
+    auto& title_font = title_use_body ? body : ui_bold;
+    text(title_font, title, content_left, top_for_middle(title_font, 29, 36), 29, content_w, 1, title_use_body);
+
+    const std::string sub = chapter_label() + " · " + book_percent();
+    bool sub_use_body = false;
+    for (const auto scalar : decode_utf8(sub)) {
+        if (ui.missing(scalar) && body.contains(scalar)) {
+            sub_use_body = true;
+            break;
+        }
     }
+    auto& sub_font = sub_use_body ? body : ui;
+    text(sub_font, sub, content_left, top_for_middle(sub_font, 20, 72), 20, content_w, 3, false);
+
     if (tools_open) {
         const bool present = !page_bookmarks().empty();
-        canvas.line(bookmark_cell_left, 16, bookmark_cell_left, 87, 12, 2);
-        bookmark_ribbon(bookmark_cell_left + 50, 14, 38, present);
-        center(present ? tr("删书签") : tr("加书签"), bookmark_cell_left, 62, 684 - bookmark_cell_left, 20);
-        hits.push_back({bookmark_cell_left, 0, 684 - bookmark_cell_left, 104, BookmarkToggle});
+        bookmark_ribbon(634, 32, 40, present);
+        hits.push_back({592, 0, 92, 104, BookmarkToggle});
     }
-    canvas.line(0, 103, 683, 103, 1, 3);
+    canvas.fill_rect(0, 102, 684, 2, 1);
 }
 
 void ReaderApp::Impl::tool_icon(int id, int cx, int cy) {
     if (id == Contents) {
-        for (int y : {-9, 0, 9}) canvas.line(cx - 15, cy + y, cx + 15, cy + y, 1, 3);
-    } else if (id == Typography) {
-        center("Aa", cx - 30, cy - 26, 60, 34);
-    } else if (id == Sync) {
-        for (int d : {-1, 1}) {
-            const int x = cx + d * 9;
-            canvas.line(x, cy - 18, x, cy + 18, 1, 2);
-            canvas.line(x, cy + d * 18, x - 6, cy + d * 10, 1, 2);
-            canvas.line(x, cy + d * 18, x + 6, cy + d * 10, 1, 2);
+        for (int y : {-10, 0, 10}) {
+            canvas.fill_rect(cx - 16, cy + y - 2, 4, 4, 1);
+            canvas.fill_rect(cx - 7, cy + y - 1, 23, 3, 1);
         }
-    } else if (id == Refresh) {
-        for (int y = -18; y <= 18; ++y)
+    } else if (id == Typography) {
+        center_font(ui_bold, "Aa", cx - 38, top_for_middle(ui_bold, 36, cy), 76, 36, 1, false);
+    } else if (id == Sync) {
+        // Two-arrow circular sync icon
+        for (int y = -18; y <= 18; ++y) {
             for (int x = -18; x <= 18; ++x) {
-                const int radius = x*x + y*y;
-                if (radius <= 324 && (x <= 0 || radius >= 256)) canvas.pixel(cx+x, cy+y, 1);
+                const int r2 = x * x + y * y;
+                if (r2 < 182 || r2 > 272) continue;
+                // Top arc: y <= -3, x from -14..+14; Bottom arc: y >= 3, x from -14..+14
+                if ((y <= -3 && x >= -15 && x <= 15) || (y >= 3 && x >= -15 && x <= 15))
+                    canvas.pixel(cx + x, cy + y, 1);
             }
+        }
+        // Top-left arrowhead (pointing down-left)
+        canvas.line(cx - 15, cy - 4, cx - 15, cy - 14, 1, 3);
+        canvas.line(cx - 15, cy - 4, cx - 5, cy - 5, 1, 3);
+        // Bottom-right arrowhead (pointing up-right)
+        canvas.line(cx + 15, cy + 4, cx + 15, cy + 14, 1, 3);
+        canvas.line(cx + 15, cy + 4, cx + 5, cy + 5, 1, 3);
+    } else if (id == Refresh) {
+        // Half-filled contrast circle (right half filled black, left half outline)
+        for (int y = -17; y <= 17; ++y) {
+            for (int x = -17; x <= 17; ++x) {
+                const int r2 = x * x + y * y;
+                if (r2 <= 289 && (x >= 0 || r2 >= 196)) canvas.pixel(cx + x, cy + y, 1);
+            }
+        }
     } else {
-        outline(cx - 15, cy - 18, 30, 36, 3);
-        canvas.fill_rect(cx - 9, cy - 12, 18, 24, 1);
+        // Circular single-arrow reload icon
+        for (int y = -18; y <= 18; ++y) {
+            for (int x = -18; x <= 18; ++x) {
+                const int r2 = x * x + y * y;
+                if (r2 < 182 || r2 > 272) continue;
+                // Open gap on upper-right side (x > 5 && y > -4 && y < 10)
+                if (x > 6 && y >= -2 && y <= 10) continue;
+                canvas.pixel(cx + x, cy + y, 1);
+            }
+        }
+        // Arrowhead at top-right pointing clockwise
+        canvas.line(cx + 13, cy - 5, cx + 13, cy - 15, 1, 3);
+        canvas.line(cx + 13, cy - 5, cx + 3, cy - 6, 1, 3);
     }
 }
 

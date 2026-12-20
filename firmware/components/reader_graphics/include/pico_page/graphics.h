@@ -61,6 +61,7 @@ public:
     /** Replaces the current face and retains the reader while open. Return true only after filling the requested range. */
     bool open_stream(std::size_t bytes, std::function<bool(std::size_t, char*, std::size_t)> read);
     bool open_fallback();
+    bool open_fallback_bold();
     /** Cache validated raw SFNT hmtx, loca and cmap tables for a long-lived reading font if memory permits. */
     bool cache_reading_tables(bool (*memory_available)(std::size_t), const std::function<bool()>& stop = {});
     /** Opens an optional per-glyph fallback face (e.g. CJK font on TF card) used when the primary face lacks a glyph. */

@@ -28,6 +28,7 @@
 #endif
 
 #include "fallback_font.h"
+#include "fallback_bold_font.h"
 
 namespace pico_page::graphics {
 
@@ -567,6 +568,8 @@ bool Font::open_stream(std::size_t bytes, std::function<bool(std::size_t, char*,
 const char* Font::fallback_identity() { return kFallbackIdentity; }
 
 bool Font::open_fallback() { return open_memory(kFallbackFont, kFallbackFontSize); }
+
+bool Font::open_fallback_bold() { return open_memory(kFallbackBoldFont, kFallbackBoldFontSize); }
 
 bool Font::open_cjk_fallback(const std::string& path) {
     if (path.empty()) return open_cjk_fallbacks({});

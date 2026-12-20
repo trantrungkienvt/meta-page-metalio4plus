@@ -200,11 +200,11 @@ void ReaderApp::set_battery(std::optional<int> percent, bool charging, bool allo
     impl_->battery_charging = charging;
     if (allow_refresh && !impl_->display.busy() && !impl_->content_loading && !impl_->image_viewing &&
         !impl_->sleep_wait_footer && !impl_->sleep_wait_restore_pending && !impl_->sleep_destination_captured) {
-        if (impl_->view == View::Library && impl_->folder.empty() &&
+        if (impl_->view == View::Library &&
             (prev_percent != impl_->battery_percent || prev_charging != impl_->battery_charging)) {
             impl_->draw_library_battery();
             impl_->display.present({{"ui", 0, 0, ++impl_->ui_sequence}, {}, FramePurpose::Overlay,
-                RefreshIntent::Content, RefreshRegion{154, 6, 66, 92}});
+                RefreshIntent::Content, RefreshRegion{418, 1126, 150, 90}});
         } else if (!impl_->settings.fullscreen_reading && impl_->view == View::Reading &&
                    (impl_->footer_charging != charging || prev_percent != impl_->battery_percent) &&
                    impl_->settings.footer_battery != "none" && impl_->settings.footer_battery != "clock") {
@@ -468,7 +468,8 @@ bool ReaderApp::prepare_usb_transfer(std::string* problem) {
     impl_->cancel_sync();
     impl_->save_pages();
     impl_->ui.close_cjk_fallback();
-    if (!impl_->ui.open_fallback()) return refuse(impl_->tr("准备失败，请稍后重试。"));
+    impl_->ui_bold.close_cjk_fallback();
+    if (!impl_->ui.open_fallback() || !impl_->ui_bold.open_fallback_bold()) return refuse(impl_->tr("准备失败，请稍后重试。"));
     impl_->library_font.close();
     impl_->library_uses_body = false; impl_->library_font_path.clear();
     impl_->document.close();
@@ -824,8 +825,8 @@ bool ReaderApp::close_power_files() {
     if (impl_->display.busy() || impl_->view != View::PowerOff) return false;
     impl_->document.close();
     impl_->release_author_fonts();
-    impl_->ui.close_cjk_fallback(); impl_->body.close_cjk_fallback();
-    impl_->ui.open_fallback(); impl_->body.open_fallback();
+    impl_->ui.close_cjk_fallback(); impl_->ui_bold.close_cjk_fallback(); impl_->body.close_cjk_fallback();
+    impl_->ui.open_fallback(); impl_->ui_bold.open_fallback_bold(); impl_->body.open_fallback();
     impl_->library_font.close(); impl_->library_font_path.clear();
     impl_->library_uses_body = false;
     impl_->identities.clear(); impl_->font_scan.reset(); impl_->font_identity.clear();
@@ -1035,8 +1036,10 @@ void ReaderApp::card_unavailable(CardIssue issue) {
     impl_->library_font.close();
     impl_->library_uses_body = false; impl_->library_font_path.clear();
     impl_->ui.close_cjk_fallback();
+    impl_->ui_bold.close_cjk_fallback();
     impl_->body.close_cjk_fallback();
     impl_->ui.open_fallback();
+    impl_->ui_bold.open_fallback_bold();
     impl_->body.open_fallback();
     impl_->effective_font.clear();
     if (impl_->view == View::Onboarding) {
@@ -1158,7 +1161,7 @@ void ReaderApp::poll_background(bool cancel) {
 #endif
         impl_->message = impl_->tr(kSleepFallbackNotice);
         if (impl_->view == View::Reading) impl_->footer();
-        else if (impl_->view == View::Library) impl_->footer_bar(impl_->notice(), impl_->library_page, impl_->library_pages());
+        else if (impl_->view == View::Library) impl_->draw_library_footer(impl_->notice());
         else impl_->footer_bar(impl_->notice());
         const int top = impl_->view == View::Reading ? impl_->reading_status_top() : Impl::footer_zone;
         impl_->display.present({{"ui", 0, 0, ++impl_->ui_sequence}, {}, FramePurpose::Overlay,

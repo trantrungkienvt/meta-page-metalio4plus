@@ -79,28 +79,26 @@ bool ReaderApp::Impl::finish_bookmark(bool redraw) {
 
 void ReaderApp::Impl::draw_toolbar() {
     canvas.fill_rect(0, toolbar_top, 684, 136, 15);
-    canvas.line(0, toolbar_top, 683, toolbar_top, 1, 3);
+    canvas.fill_rect(0, toolbar_top, 684, 2, 1);
     for (int i = 0; i < 5; ++i) {
         const int x = i * 137, width = std::min(137, 684 - x);
-        if (i) canvas.line(x, toolbar_top, x, 1215, 1, 2);
         tool_icon(kToolbarIds[i], x + 68, 1126);
-        const auto label = kToolbarIds[i] == Refresh && text_width(tr(kToolbarLabels[i]), 28) > width - 16
+        const auto label = kToolbarIds[i] == Refresh && text_width(ui, tr(kToolbarLabels[i]), 22) > width - 12
             ? tr("模式") : tr(kToolbarLabels[i]);
-        center(label, x, 1160, width, 28);
+        center_font(ui, label, x, 1164, width, 22, 1, false);
         hits.push_back({x, toolbar_top, width, 136, kToolbarIds[i]});
     }
 }
 
 void ReaderApp::Impl::draw_frontlight_bar() {
     constexpr int bar_top = 858;
-    constexpr int divider_y = 998;
-    constexpr int slider_x = 100, slider_w = 484, slider_h = 52;
-    constexpr int minus_x = 24, plus_x = 596, step_w = 64;
+    constexpr int slider_x = 96, slider_w = 492, slider_h = 52;
+    constexpr int minus_x = 24, plus_x = 600, step_w = 60;
     constexpr int bright_y = 872, warm_y = 934;
-    constexpr int toggle_y = 1012, toggle_h = 54, toggle_w = 306;
+    constexpr int toggle_y = 1004, toggle_h = 56, toggle_w = 310;
 
     canvas.fill_rect(0, bar_top, 684, toolbar_top - bar_top, 15);
-    canvas.line(0, bar_top, 683, bar_top, 1, 2);
+    canvas.fill_rect(0, bar_top, 684, 2, 1);
 
     const bool on = settings.frontlight_enabled;
     const bool dark = settings.dark_mode;
@@ -109,40 +107,28 @@ void ReaderApp::Impl::draw_frontlight_bar() {
 
     const auto draw_slider_row = [&](int down_id, int slider_id, int up_id,
                                      const std::string& label, int pct, int y) {
-        // Minus button (-1%)
-        button(down_id, "-", minus_x, y, step_w, slider_h, false, 30);
+        button(down_id, "−", minus_x, y, step_w, slider_h, false, 28, true);
 
-        // Interactive slider bar
         canvas.fill_rect(slider_x, y, slider_w, slider_h, 15);
         const int inner_w = slider_w - 4;
         const int fill_w = std::clamp(pct * inner_w / 100, 0, inner_w);
-        if (fill_w > 0) {
-            // Muted light-gray fill (gray = 11) so the dark percentage text remains crisp and readable.
-            canvas.fill_rect(slider_x + 2, y + 2, fill_w, slider_h - 4, 11);
-            if (fill_w < inner_w) {
-                canvas.fill_rect(slider_x + 2 + fill_w - 1, y + 2, 2, slider_h - 4, 5);
-            }
-        }
+        if (fill_w > 0) canvas.fill_rect(slider_x + 2, y + 2, fill_w, slider_h - 4, 12);
         outline(slider_x, y, slider_w, slider_h, 2, 1);
-        center(label, slider_x, top_for_middle(ui, 24, y + slider_h / 2), slider_w, 24, 0, true);
+        center_font(ui_bold, label, slider_x, top_for_middle(ui_bold, 22, y + slider_h / 2), slider_w, 22, 1, false);
         hits.push_back({slider_x, y, slider_w, slider_h, slider_id});
 
-        // Plus button (+1%)
-        button(up_id, "+", plus_x, y, step_w, slider_h, false, 30);
+        button(up_id, "+", plus_x, y, step_w, slider_h, false, 28, true);
     };
 
-    // Upper section: Bright & Warm sliders with - / + 1% step buttons
     draw_slider_row(FrontlightBrightDown, FrontlightBrightSlider, FrontlightBrightUp,
-                    "Bright  " + std::to_string(bright) + "%", bright, bright_y);
+                    "Brightness · " + std::to_string(bright) + "%", bright, bright_y);
     draw_slider_row(FrontlightWarmDown, FrontlightWarmSlider, FrontlightWarmUp,
-                    "Warm  " + std::to_string(warm) + "%", warm, warm_y);
+                    "Warmth · " + std::to_string(warm) + "%", warm, warm_y);
 
-    // Lower section: Light ON/OFF and Dark ON/OFF on the same row
-    canvas.line(0, divider_y, 683, divider_y, 1, 2);
-    const std::string power_label = on ? "Light: ON" : "Light: OFF";
-    const std::string dark_label = dark ? "Dark: ON" : "Dark: OFF";
-    button(FrontlightToggle, power_label, 24, toggle_y, toggle_w, toggle_h, on, 24);
-    button(DarkModeToggle, dark_label, 354, toggle_y, toggle_w, toggle_h, dark, 24);
+    const std::string power_label = on ? "Frontlight: ON" : "Frontlight: OFF";
+    const std::string dark_label = dark ? "Dark Mode: ON" : "Dark Mode: OFF";
+    button(FrontlightToggle, power_label, 24, toggle_y, toggle_w, toggle_h, on, 22, on);
+    button(DarkModeToggle, dark_label, 350, toggle_y, toggle_w, toggle_h, dark, 22, dark);
 }
 
 void ReaderApp::Impl::draw_tools() {
@@ -169,12 +155,14 @@ void ReaderApp::Impl::draw_tools() {
 
 void ReaderApp::Impl::draw_bookmarks(int list_top) {
     constexpr int row = bookmark_row;
-    constexpr auto per_page = bookmarks_per_screen;
+    const int list_height = footer_zone - list_top;
+    const auto per_page = std::max<std::size_t>(1, static_cast<std::size_t>(list_height / row));
     const auto &items = bookmarks.bookmarks;
     const auto problem = bookmark_problem();
     if (!problem.empty() || items.empty()) {
+        outline(24, list_top + 16, 636, 136, 2, 1);
         wrapped(problem.empty() ? tr("还没有书签。在正文工具页点右上角的「加书签」，可标记当前页。") : problem,
-                36, list_top + 40, 612, 24, true, 3);
+                44, list_top + 44, 596, 22, true, 3);
         footer_bar("");
         return;
     }
@@ -186,14 +174,16 @@ void ReaderApp::Impl::draw_bookmarks(int list_top) {
         const auto &item = items[i];
         const bool selected = std::find(present.begin(), present.end(), i) != present.end();
         const std::uint8_t ink = selected ? 15 : 1;
-        if (selected) canvas.fill_rect(0, y, 684, row - 1, 1);
+        if (selected) canvas.fill_rect(0, y, 684, row, 1);
         const auto position = selected ? std::string(tr("本页")) : item.percent >= 0 ? std::to_string(item.percent) + "%" : std::string();
-        const int width = text_width(position, 22);
-        title_lines(item.chapter.empty() ? ui : body, item.chapter.empty() ? tr("书签 ") + std::to_string(item.sequence) : item.chapter,
-                    36, y + 18, 600 - width - 24, 26, selected, 1, ink);
-        text(position, 648 - width, y + 20, 22, width, selected ? 15 : 3);
-        title_lines(item.excerpt.empty() ? ui : body, item.excerpt.empty() ? tr("（本页没有文字）") : item.excerpt, 36, y + 64, 612, 22, false, 1, selected ? 15 : 3);
-        if (!selected) canvas.line(0, y + row - 1, 683, y + row - 1, 1, 2);
+        const int width = text_width(selected ? ui_bold : ui, position, 21);
+        title_lines(item.chapter.empty() ? (selected ? ui_bold : ui) : body,
+                    item.chapter.empty() ? tr("书签 ") + std::to_string(item.sequence) : item.chapter,
+                    24, y + 16, 616 - width - 16, 24, selected, 1, ink);
+        text(selected ? ui_bold : ui, position, 660 - width, y + 18, 21, width + 2, selected ? 15 : 3, false);
+        title_lines(item.excerpt.empty() ? ui : body, item.excerpt.empty() ? tr("（本页没有文字）") : item.excerpt,
+                    24, y + 58, 636, 20, false, 1, selected ? 15 : 3);
+        if (!selected) canvas.fill_rect(24, y + row - 1, 636, 1, 9);
         hits.push_back({0, y, 684, row, BookmarkBase + static_cast<int>(i)});
         y += row;
     }
@@ -201,116 +191,120 @@ void ReaderApp::Impl::draw_bookmarks(int list_top) {
 }
 
 void ReaderApp::Impl::contents_switch(int top) {
-    constexpr int label_size = 24, padding = 24, underline_height = 3, underline_gap = 10, minimum_hit_width = 160;
-    const int bottom = top + contents_switch_height, middle = top + (contents_switch_height - underline_gap) / 2;
-    int jump_left = 684;
+    constexpr int seg_h = 54;
+    const auto toc_cnt = contents_jump_toc_count();
+    const std::string toc_lbl = toc_cnt
+        ? std::string(tr("目录")) + " (" + std::to_string(toc_cnt) + ")"
+        : std::string(tr("目录"));
+    const std::string bm_lbl = bookmarks_usable() && !bookmarks.bookmarks.empty()
+        ? std::string(tr("书签")) + " (" + std::to_string(bookmarks.bookmarks.size()) + ")"
+        : std::string(tr("书签"));
+
+    const int mid = top + seg_h / 2;
+    const int seg_w = contents_bookmarks ? 636 : 444;
+    const int w1 = contents_bookmarks ? 318 : 244;
+    const int w2 = seg_w - w1;
     if (!contents_bookmarks) {
-        const std::string label = tr("快速跳转 ›");
-        jump_left = 684 - text_width(label, label_size) - 2 * padding;
-        canvas.fill_rect(jump_left, top, 2, contents_switch_height, 1);
-        center(label, jump_left + 2, top_for_middle(ui, label_size, middle),
-               684 - jump_left - 2, label_size, 1);
-        hits.push_back({jump_left, top, 684 - jump_left, contents_switch_height, ContentsJumpOpen});
+        canvas.fill_rect(24, top, w1, seg_h, 1);
+        center_font(ui_bold, toc_lbl, 24, top_for_middle(ui_bold, 21, mid), w1, 21, 15, false);
+        center_font(ui, bm_lbl, 24 + w1, top_for_middle(ui, 21, mid), w2, 21, 1, false);
+    } else {
+        canvas.fill_rect(24 + w1, top, w2, seg_h, 1);
+        center_font(ui, toc_lbl, 24, top_for_middle(ui, 21, mid), w1, 21, 1, false);
+        center_font(ui_bold, bm_lbl, 24 + w1, top_for_middle(ui_bold, 21, mid), w2, 21, 15, false);
     }
-    const std::string names[] = {tr("目录"), bookmarks_usable() && !bookmarks.bookmarks.empty()
-        ? trf("书签 {count}", {{"count", std::to_string(bookmarks.bookmarks.size())}}) : tr("书签")};
-    const int actions[] = {ContentsToc, ContentsBookmarks};
-    int hit_left = 0, label_left = 36;
-    for (int index = 0; index < 2; ++index) {
-        const bool active = (index == 1) == contents_bookmarks;
-        const int label_width = std::min(text_width(names[index], label_size), jump_left - padding - label_left);
-        text(names[index], label_left, top_for_middle(ui, label_size, middle, active), label_size, label_width,
-             active ? 1 : 3, active);
-        if (active)
-            canvas.fill_rect(label_left, bottom - 2 - underline_gap - underline_height, label_width, underline_height, 1);
-        const int label_right = label_left + label_width + padding;
-        const int hit_right = index ? std::min(jump_left, std::max(label_right, hit_left + minimum_hit_width)) : label_right;
-        hits.push_back({hit_left, top, hit_right - hit_left, contents_switch_height, actions[index]});
-        if (!index) canvas.fill_rect(hit_right, middle - 19, 2, 38, 12);
-        hit_left = hit_right + 2;
-        label_left = hit_left + padding;
+    outline(24, top, seg_w, seg_h, 2, 1);
+    canvas.fill_rect(24 + w1, top, 2, seg_h, 1);
+    hits.push_back({24, top, w1, seg_h, ContentsToc});
+    hits.push_back({24 + w1, top, w2, seg_h, ContentsBookmarks});
+
+    if (!contents_bookmarks) {
+        constexpr int jx = 480, jw = 180;
+        outline(jx, top, jw, seg_h, 2, 1);
+        center_font(ui_bold, tr("快速跳转 ›"), jx, top_for_middle(ui_bold, 20, mid), jw, 20, 1, false);
+        hits.push_back({jx, top, jw, seg_h, ContentsJumpOpen});
     }
-    canvas.fill_rect(0, bottom - 2, 684, 2, 1);
 }
 
-void ReaderApp::Impl::draw_contents_jump(int top) {
-    hits.erase(std::remove_if(hits.begin(), hits.end(), [top](const Hit& hit) { return hit.y >= top; }), hits.end());
-    canvas.fill_rect(0, top, 684, 1216 - top, 15);
+void ReaderApp::Impl::draw_contents_jump(int) {
+    hits.clear();
+    canvas.clear();
     const auto preview = contents_jump_preview();
     const auto count = contents_jump_toc_count();
     const auto current_percent = std::to_string(preview.current_percent) + "%";
-    const std::string title = tr("快速跳转"), back_label = tr("‹ 目录");
-    const int back_width = text_width(back_label, 24);
-    const int divider = 36 + back_width + 24;
-    const int title_left = divider + 26;
-    const int bar_middle = top + 43;
-    text(back_label, 36, top_for_middle(ui, 24, bar_middle), 24, back_width);
-    canvas.fill_rect(divider, top + 27, 2, 34, 12);
+
+    header(tr("快速跳转"), ContentsJumpBack, tr("目录"), 520);
     if (count) {
         const auto status = trf("共 {count} 项", {{"count", std::to_string(count)}});
-        const int status_width = text_width(status, 24), status_left = 648 - status_width;
-        text(title, title_left, top_for_middle(ui, 28, bar_middle, true), 28, status_left - title_left - 16, 1, true);
-        text(status, status_left, top_for_middle(ui, 24, bar_middle), 24, status_width, 3);
-    } else text(title, title_left, top_for_middle(ui, 28, bar_middle, true), 28, 648 - title_left, 1, true);
-    const int header_bottom = top + contents_switch_height;
-    hits.push_back({0, top, divider, contents_switch_height, ContentsJumpBack});
-    canvas.fill_rect(0, header_bottom - 2, 684, 2, 1);
+        const int sw = text_width(ui, status, 21);
+        text(ui, status, 660 - sw, top_for_middle(ui, 21, 39), 21, sw + 2, 3, false);
+    }
 
-    constexpr int left = 24, width = 636, card_width = 312, second_card = 348;
-    constexpr int mode_top = 548, mode_height = 72, card_top = 630;
+    constexpr int left = 24, width = 636;
+    constexpr int mode_top = 98, mode_h = 58, half = 318;
     if (count) {
-        const auto mode_card = [&](int action, const char* label, int x, bool selected) {
-            panel_choice_card(action, label, x, mode_top, selected);
-            hits.back().y = header_bottom;
-            hits.back().h = card_top - header_bottom;
-        };
-        mode_card(ContentsJumpChapter, tr("按目录序号"), panel_card_left, !contents_jump_percent);
-        mode_card(ContentsJumpPercent, tr("按百分比"), panel_card_right, contents_jump_percent);
-    } else
-        text(tr("本书未提供目录，将按全书进度跳转"), 36, top_for_middle(ui, 24, mode_top + mode_height / 2), 24, 612, 3);
+        const int mid = mode_top + mode_h / 2;
+        if (!contents_jump_percent) {
+            canvas.fill_rect(left, mode_top, half, mode_h, 1);
+            center_font(ui_bold, tr("按目录序号"), left, top_for_middle(ui_bold, 22, mid), half, 22, 15, false);
+            center_font(ui, tr("按百分比"), left + half, top_for_middle(ui, 22, mid), half, 22, 1, false);
+        } else {
+            canvas.fill_rect(left + half, mode_top, half, mode_h, 1);
+            center_font(ui, tr("按目录序号"), left, top_for_middle(ui, 22, mid), half, 22, 1, false);
+            center_font(ui_bold, tr("按百分比"), left + half, top_for_middle(ui_bold, 22, mid), half, 22, 15, false);
+        }
+        outline(left, mode_top, width, mode_h, 2, 1);
+        canvas.fill_rect(left + half, mode_top, 2, mode_h, 1);
+        hits.push_back({left, mode_top, half, mode_h, ContentsJumpChapter});
+        hits.push_back({left + half, mode_top, half, mode_h, ContentsJumpPercent});
+    } else {
+        text(ui, tr("本书未提供目录，将按全书进度跳转"), left, top_for_middle(ui, 22, mode_top + mode_h / 2), 22, width, 3, false);
+    }
 
-    constexpr int input_height = 88, preview_height = 80, card_height = input_height + preview_height;
-    constexpr int step_width = 88, input_middle = card_top + input_height / 2, preview_top = card_top + input_height;
-    constexpr int step_left = left + width - 2 * step_width, inset = 20, readout_left = left + inset;
+    constexpr int card_top = 180, input_height = 102, preview_height = 100, card_height = input_height + preview_height;
+    constexpr int step_width = 82, input_middle = card_top + input_height / 2, preview_top = card_top + input_height;
+    constexpr int step_left = left + width - 2 * step_width, inset = 22, readout_left = left + inset;
     constexpr int preview_width = width - 2 * inset;
     const bool has_input = !contents_jump_input.empty();
     const std::string unit = contents_jump_percent ? "%" : "";
     const auto minimum = std::to_string(preview.minimum) + unit, maximum = std::to_string(preview.maximum) + unit;
-    const auto readout = has_input ? contents_jump_input + unit
-                                   : trf("输入 {min} – {max}", {{"min", minimum}, {"max", maximum}});
-    const int readout_size = has_input ? 34 : 28;
-    const int readout_width = std::min(text_width(readout, readout_size), step_left - readout_left - 48);
-    text(readout, readout_left, top_for_middle(ui, readout_size, input_middle, has_input),
-         readout_size, readout_width, has_input ? 1 : 3, has_input);
-    text("|", readout_left + readout_width + 4, top_for_middle(ui, 32, input_middle), 32, 24, 5);
+    const auto prompt = trf("输入 {min} – {max}", {{"min", minimum}, {"max", maximum}});
+    if (has_input) {
+        text(ui, prompt, readout_left, card_top + 14, 18, step_left - readout_left - 16, 3, false);
+        const auto val = contents_jump_input + unit;
+        const int vw = std::min(text_width(ui_bold, val, 36), step_left - readout_left - 28);
+        const int val_mid = card_top + 68;
+        text(ui_bold, val, readout_left, top_for_middle(ui_bold, 36, val_mid), 36, vw + 4, 1, false);
+        canvas.fill_rect(readout_left + vw + 6, val_mid - 15, 2, 30, 1);
+    } else {
+        text(ui, prompt, readout_left, top_for_middle(ui, 25, input_middle), 25, step_left - readout_left - 20, 3, false);
+    }
     const auto step = [&](int action, const char* label, int x, bool enabled) {
         canvas.fill_rect(x, card_top, 2, input_height, 1);
         if (enabled) hits.push_back({x, card_top, step_width, input_height, action});
-        center(label, x, top_for_middle(ui, 40, input_middle), step_width, 40, enabled ? 1 : 5);
+        center_font(ui_bold, label, x, top_for_middle(ui_bold, 34, input_middle), step_width, 34, enabled ? 1 : 6, false);
     };
     step(ContentsJumpMinus, "−", step_left, preview.can_step_down);
     step(ContentsJumpPlus, "+", step_left + step_width, preview.can_step_up);
     canvas.fill_rect(left, preview_top, width, 2, 1);
-    outline(left, card_top, width, card_height, preview.out_of_range ? 3 : 2);
+    outline(left, card_top, width, card_height, preview.out_of_range ? 3 : 2, 1);
 
-    constexpr int preview_middle = preview_top + 24, detail_middle = preview_top + 58;
+    constexpr int preview_middle = preview_top + 32, detail_middle = preview_top + 70;
     std::string detail;
     if (preview.out_of_range) {
-        constexpr int badge = 28;
+        constexpr int badge = 26;
         canvas.fill_rect(readout_left, preview_middle - badge / 2, badge, badge, 1);
-        center("!", readout_left, top_for_middle(ui, 20, preview_middle, true), badge, 20, 15, true);
+        center_font(ui_bold, "!", readout_left, top_for_middle(ui_bold, 19, preview_middle), badge, 19, 15, false);
         const auto error = trf("超出范围，请输入 {min} – {max}", {{"min", minimum}, {"max", maximum}});
-        text(error, readout_left + badge + 12, top_for_middle(ui, 28, preview_middle, true),
-             28, preview_width - badge - 12, 1, true);
+        text(ui_bold, error, readout_left + badge + 12, top_for_middle(ui_bold, 22, preview_middle), 22, preview_width - badge - 12, 1, false);
         detail = tr("点按「退格」修改，或点按「清空」重新输入");
     } else if (!has_input) {
         const auto current_label = tr("当前 · ");
-        const int label_width = text_width(current_label, 28);
-        text(current_label, readout_left, top_for_middle(ui, 28, preview_middle), 28, label_width, 3);
+        const int label_width = text_width(ui, current_label, 22);
+        text(ui, current_label, readout_left, top_for_middle(ui, 22, preview_middle), 22, label_width, 3, false);
         auto& font = !count && txt_name(book_path) ? ui : body;
         const int label_left = readout_left + label_width;
-        text(font, chapter_label(), label_left, top_for_middle(font, 28, preview_middle), 28,
-             preview_width - label_width);
+        text(font, chapter_label(), label_left, top_for_middle(font, 22, preview_middle), 22, preview_width - label_width, 1, false);
         detail = preview.current_toc
             ? trf("第 {number} 项 · {percent}", {{"number", std::to_string(*preview.current_toc + 1)}, {"percent", current_percent}})
             : trf("已读 {percent}", {{"percent", current_percent}});
@@ -322,8 +316,7 @@ void ReaderApp::Impl::draw_contents_jump(int top) {
         if (ordinal == current) distance = tr("当前所在章节");
         else if (ordinal > current) distance = trf("向后 {count} 项", {{"count", std::to_string(ordinal - current)}});
         else distance = trf("向前 {count} 项", {{"count", std::to_string(current - ordinal)}});
-        text(body, document.toc()[target].label, readout_left, top_for_middle(body, 28, preview_middle, true),
-             28, preview_width, 1, true);
+        text(body, document.toc()[target].label, readout_left, top_for_middle(body, 23, preview_middle), 23, preview_width, 1, true);
         const auto number = std::to_string(ordinal);
         detail = preview.target_percent < 0
             ? trf("第 {number} 项 · {percent}", {{"number", number}, {"percent", distance}})
@@ -331,65 +324,77 @@ void ReaderApp::Impl::draw_contents_jump(int top) {
                   {{"number", number}, {"percent", std::to_string(preview.target_percent) + "%"}, {"distance", distance}});
     } else if (preview.target_position) {
         const auto target = trf("全书约 {percent} 处", {{"percent", std::to_string(preview.target_percent) + "%"}});
-        text(target, readout_left, top_for_middle(ui, 28, preview_middle, true), 28, preview_width, 1, true);
+        text(ui_bold, target, readout_left, top_for_middle(ui_bold, 23, preview_middle), 23, preview_width, 1, false);
         detail = tr("当前 · ") + trf("已读 {percent}", {{"percent", current_percent}});
     } else detail = tr("目标位置不在正文中");
-    text(detail, readout_left, top_for_middle(ui, 24, detail_middle), 24, preview_width, 3);
+    text(ui, detail, readout_left, top_for_middle(ui, 20, detail_middle), 20, preview_width, 3, false);
 
-    constexpr int pad_top = 812, key_width = 204, key_height = 64, key_dx = 216, key_dy = 72;
-    constexpr int action_top = 1108, action_height = 96;
-    constexpr int hit_top = (card_top + card_height + pad_top) / 2;
-    constexpr int hit_bottom = (pad_top + 3 * key_dy + key_height + action_top) / 2;
+    // Unified framed keypad card [24, 408, 636, 616] (4 rows x 154 px, 3 cols x 212 px)
+    constexpr int pad_top = 408, col_w = 212, row_h = 154, pad_h = row_h * 4;
+    outline(left, pad_top, width, pad_h, 2, 1);
+    for (int r = 1; r < 4; ++r) canvas.fill_rect(left + 2, pad_top + r * row_h, width - 4, 2, 9);
+    for (int c = 1; c < 3; ++c) canvas.fill_rect(left + c * col_w, pad_top + 2, 2, pad_h - 4, 9);
     constexpr int keys[] = {ContentsJumpDigit0 + 1, ContentsJumpDigit0 + 2, ContentsJumpDigit0 + 3,
                             ContentsJumpDigit0 + 4, ContentsJumpDigit0 + 5, ContentsJumpDigit0 + 6,
                             ContentsJumpDigit0 + 7, ContentsJumpDigit0 + 8, ContentsJumpDigit0 + 9,
                             ContentsJumpClear, ContentsJumpDigit0, ContentsJumpBackspace};
     for (int index = 0; index < 12; ++index) {
         const int row = index / 3, col = index % 3;
-        const int x = left + col * key_dx, y = pad_top + row * key_dy, action = keys[index];
+        const int x = left + col * col_w, y = pad_top + row * row_h, action = keys[index];
         const bool digit = action >= ContentsJumpDigit0 && action <= ContentsJumpDigit9;
         const auto label = digit ? std::to_string(action - ContentsJumpDigit0)
                                  : action == ContentsJumpClear ? tr("清空") : tr("退格");
         if (!digit && !has_input) {
-            disabled_button(label, x, y, key_width, key_height);
+            center_font(ui, label, x, top_for_middle(ui, 22, y + row_h / 2), col_w, 22, 6, false);
             continue;
         }
-        outline(x, y, key_width, key_height);
-        button_label(label, x, y, key_width, key_height, digit ? 34 : 28, 1);
-        const int hit_y = row ? y - (key_dy - key_height) / 2 : hit_top;
-        const int bottom = row < 3 ? y + key_height + (key_dy - key_height) / 2 : hit_bottom;
-        const int half_gap = (key_dx - key_width) / 2;
-        hits.push_back({x - half_gap, hit_y, key_dx, bottom - hit_y, action});
+        if (digit) center_font(ui_bold, label, x, top_for_middle(ui_bold, 38, y + row_h / 2), col_w, 38, 1, false);
+        else center_font(ui, label, x, top_for_middle(ui, 22, y + row_h / 2), col_w, 22, 1, false);
+        hits.push_back({x, y, col_w, row_h, action});
     }
+
+    // Symmetrical 50/50 bottom action bar directly aligned below keypad [24, 1054, 636, 86]
+    constexpr int action_top = 1054, action_height = 86;
     int jump_left = left, jump_width = width;
     if (count) {
-        jump_left = second_card;
-        jump_width = card_width;
-        if (preview.target_toc)
-            button(ContentsJumpLocate, tr("在目录中查看"), left, action_top, card_width, action_height);
-        else disabled_button(tr("在目录中查看"), left, action_top, card_width, action_height);
+        constexpr int loc_w = 310, gap = 16;
+        jump_left = left + loc_w + gap;
+        jump_width = width - loc_w - gap;
+        if (preview.target_toc) {
+            button(ContentsJumpLocate, tr("在目录中查看"), left, action_top, loc_w, action_height, false, 22, true);
+        } else {
+            canvas.fill_rect(left, action_top, loc_w, action_height, 14);
+            outline(left, action_top, loc_w, action_height, 2, 9);
+            center_font(ui, tr("在目录中查看"), left, top_for_middle(ui, 22, action_top + action_height / 2), loc_w, 22, 5, false);
+        }
     }
     const auto jump = preview.same_position ? tr("已在当前位置")
                         : contents_jump_percent ? tr("跳到此位置") : tr("跳到此章");
-    if (preview.can_jump)
-        button(ContentsJumpGo, jump, jump_left, action_top, jump_width, action_height, true);
-    else disabled_button(jump, jump_left, action_top, jump_width, action_height);
+    if (preview.can_jump) {
+        button(ContentsJumpGo, jump, jump_left, action_top, jump_width, action_height, true, 23, true);
+    } else {
+        canvas.fill_rect(jump_left, action_top, jump_width, action_height, 14);
+        outline(jump_left, action_top, jump_width, action_height, 2, 9);
+        center_font(ui, jump, jump_left, top_for_middle(ui, 23, action_top + action_height / 2), jump_width, 23, 5, false);
+    }
 }
 
 void ReaderApp::Impl::draw_contents() {
     view = View::Contents;
-    if (!panel_background(contents_top - panel_strip)) return;
-    tabs(contents_top, Contents);
-    if (contents_jump_open) { draw_contents_jump(contents_top + 100); return; }
-    contents_switch(contents_top + 100);
-    const int list_top = contents_top + 100 + contents_switch_height, list_height = footer_zone - list_top;
+    if (contents_jump_open) { draw_contents_jump(0); return; }
+    hits.clear();
+    canvas.clear();
+    draw_reading_tabs(Contents);
+    contents_switch(96);
+    const int list_top = 166, list_height = footer_zone - list_top;
     if (contents_bookmarks) { draw_bookmarks(list_top); return; }
     const auto &toc = document.toc();
     toc_visible.clear();
     toc_starts = {0};
     if (!contents_jump_toc_count()) {
+        outline(24, list_top + 16, 636, 136, 2, 1);
         title_lines(tr("本书未提供目录。可点按右上角「快速跳转」按全书进度定位，或收起面板继续阅读。"),
-                    36, list_top + 40, 612, 24, false, 2, 3);
+                    44, list_top + 44, 596, 22, false, 3, 3);
         toc_page = 0;
         toc_locate_current = false;
         return;
@@ -399,16 +404,16 @@ void ReaderApp::Impl::draw_contents() {
     const auto target_label = !contents_jump_located ? std::string{} : contents_jump_located_percent < 0 ? tr("目标")
         : trf("目标 · {percent}", {{"percent", std::to_string(contents_jump_located_percent) + "%"}});
     auto title_width = [&](std::size_t index) {
-        int width = 456;
+        int width = 490;
         if (index != current && contents_jump_located == index)
-            width = std::min(width, 596 - text_width(target_label, 22));
-        return width - std::min<int>(toc[index].depth, 3) * 40 - (toc_parent(index) ? 88 : 0);
+            width = std::min(width, 616 - text_width(target_label, 21));
+        return width - std::min<int>(toc[index].depth, 3) * 32 - (toc_parent(index) ? 84 : 0);
     };
     auto title_height = [&](std::size_t index) {
-        return title_lines(body, toc[index].label, 0, 0, title_width(index), toc[index].depth ? 24 : 28,
+        return title_lines(body, toc[index].label, 0, 0, title_width(index), toc[index].depth ? 22 : 25,
                            false, 2, 1, false);
     };
-    const int minimum_row = list_height / 6;
+    constexpr int minimum_row = 86;
     auto row_height = [&](std::size_t index) {
         return std::max(minimum_row, title_height(index) + 28);
     };
@@ -439,25 +444,26 @@ void ReaderApp::Impl::draw_contents() {
         const auto &item = toc[i];
         const int position_in_screen = static_cast<int>(row - begin);
         const int h = row_height(i) + stretch / rows + (position_in_screen < stretch % rows ? 1 : 0);
-        const int indent = std::min<int>(item.depth, 3) * 40;
+        const int indent = std::min<int>(item.depth, 3) * 32;
         const bool selected = i == current, parent = toc_parent(i), located = !selected && contents_jump_located == i;
         const std::uint8_t ink = selected ? 15 : 1;
-        if (selected) canvas.fill_rect(0, y, 684, h - 1, 1);
-        if (located) canvas.fill_rect(0, y, 8, h - 1, 1);
-        title_lines(body, item.label, 36 + indent, y + (h - title_height(i)) / 2, title_width(i),
-                    item.depth ? 24 : 28, selected, 2, ink);
+        if (selected) canvas.fill_rect(0, y, 684, h, 1);
+        if (located) canvas.fill_rect(0, y, 8, h, 1);
+        title_lines(body, item.label, 24 + indent, y + (h - title_height(i)) / 2, title_width(i),
+                    item.depth ? 22 : 25, selected, 2, ink);
         const int percent = toc_percent(i);
-        const auto position = selected ? tr("当前 · ") + book_percent() : located ? target_label :
+        const auto position = selected ? book_percent() : located ? target_label :
                               percent < 0 ? std::string() : std::to_string(percent) + "%";
-        const int right = parent ? 560 : 648, width = text_width(position, 22);
-        const auto position_metrics = ui.metrics();
-        text(position, right - width, y + (h - position_metrics.ascender - position_metrics.descender) / 2,
-             22, width, selected ? 15 : located ? 1 : 3);
+        const int right = parent ? 564 : 660;
+        const int width = text_width(selected ? ui_bold : ui, position, 21);
+        text(selected ? ui_bold : ui, position, right - width,
+             top_for_middle(selected ? ui_bold : ui, 21, y + h / 2),
+             21, width + 2, selected ? 15 : located ? 1 : 3, false);
         if (parent) {
             std::size_t count = 0;
             for (auto j = i + 1; j < toc.size() && toc[j].depth > item.depth; ++j) ++count;
-            canvas.line(572, y, 572, y + h - 2, selected ? 15 : 12, 2);
-            const int cx = 590, cy = y + h / 2;
+            canvas.fill_rect(574, y + 12, 2, h - 24, selected ? 15 : 9);
+            const int cx = 594, cy = y + h / 2;
             if (toc_collapsed.count(i)) {
                 canvas.line(cx - 3, cy - 6, cx + 3, cy, ink, 3);
                 canvas.line(cx + 3, cy, cx - 3, cy + 6, ink, 3);
@@ -465,11 +471,11 @@ void ReaderApp::Impl::draw_contents() {
                 canvas.line(cx - 6, cy - 3, cx, cy + 3, ink, 3);
                 canvas.line(cx, cy + 3, cx + 6, cy - 3, ink, 3);
             }
-            center(std::to_string(count), 604, y + h / 2 - 20, 52, 26, ink);
-            hits.push_back({572, y, 112, h, TocToggleBase + static_cast<int>(i)});
+            center_font(selected ? ui_bold : ui, std::to_string(count), 608, top_for_middle(ui, 22, cy), 52, 22, ink, false);
+            hits.push_back({574, y, 110, h, TocToggleBase + static_cast<int>(i)});
         }
-        if (!selected && !(paged && y + h == footer_zone)) canvas.line(0, y + h - 1, 683, y + h - 1, 1, 2);
-        hits.push_back({0, y, parent ? 572 : 684, h, TocBase + static_cast<int>(i)});
+        if (!selected && !(paged && y + h >= footer_zone - 2)) canvas.fill_rect(24, y + h - 1, 636, 1, 9);
+        hits.push_back({0, y, parent ? 574 : 684, h, TocBase + static_cast<int>(i)});
         y += h;
     }
     footer_bar("", toc_page, toc_starts.size());

@@ -7,17 +7,16 @@ void ReaderApp::Impl::draw_import() {
     view = View::Import;
     hits.clear();
     canvas.clear();
-    header(settings.language == i18n::Language::English
-               ? "Wi-Fi & Transfer & File Explorer"
-               : (std::string(tr("网络与传输")) + " · File Explorer"),
-           Back, import_from_settings ? tr("设置") : tr("书库"));
-    text(tr("USB 文件传输"), 36, 140, 24, 612, 3);
-    const int usb = wrapped(tr("电脑可直接管理 TF 卡。传输期间暂停阅读和同步，退出时会重启。"), 36, 180, 612, 30);
-    button(UsbStart, tr("开启 USB 传输"), 24, 204 + usb, 636, 96, false, 30);
-    int y = 340 + usb;
-    canvas.line(36, y, 647, y, 12, 2);
-    text("Wi-Fi", 36, y + 36, 24, 612, 3);
-    y += 76;
+    draw_top_tabs(2);
+    text(ui, tr("USB 文件传输"), 24, 102, 20, 636, 3, false);
+    const int usb = wrapped(tr("电脑可直接管理 TF 卡。传输期间暂停阅读和同步，退出时会重启。"), 44, 152, 596, 22);
+    const int usb_btn_y = 168 + usb;
+    const int usb_box_h = (usb_btn_y + 72 + 20) - 134;
+    outline(24, 134, 636, usb_box_h, 2, 1);
+    button(UsbStart, tr("开启 USB 传输"), 44, usb_btn_y, 596, 72, true, 24, true);
+    int y = 134 + usb_box_h + 24;
+    text(ui, "WI-FI", 24, y, 20, 636, 3, false);
+    y += 32;
     std::vector<provision::SavedWifi> networks;
     std::string detail;
     const bool readable = provision::load_networks(root, networks, detail);
@@ -41,7 +40,7 @@ void ReaderApp::Impl::draw_import() {
     if (card_available) {
         canvas.line(36, y, 647, y, 12, 2);
         text("SD Card", 36, y + 16, 24, 612, 3);
-        entry_row(FileExplorerOpen, "File Explorer", "Browse folders, open books & delete files", "", y + 48, 102);
+        entry_row(FileExplorerOpen, "File Explorer", "Copy, move, rename, new folder & delete", "", y + 48, 102);
         y += 156;
     }
     if (!notice().empty()) {
@@ -62,14 +61,14 @@ void ReaderApp::Impl::draw_portal() {
     if (portal.url.empty()) {
         note(portal_closing ? tr("正在结束…") : portal_station ? tr("正在连接已保存的 Wi-Fi…") : tr("正在开启设备热点…"), 200);
     } else if (!portal.network.empty()) {
-        text(tr("用手机扫码打开传书页"), 36, 140, 30, 612, 1, true);
-        const int description_height = wrapped(trf("手机或电脑需连着「{network}」。", {{"network", portal.network}}), 36, 188, 612, 24, true, 3);
-        const int offset = std::max(0, 188 + description_height + 16 - 256);
-        graphics::draw_qr(canvas, portal.url, 152, 256 + offset, 380);
-        center(tr("或在浏览器输入"), 0, 660 + offset, 684, 24, 3);
-        center(address, 0, 700 + offset, 684, 34);
-        canvas.line(0, portal_summary_line = 780 + offset, 683, 780 + offset, 1, 3);
-        upload_summary(808 + offset, 30);
+        outline(24, 98, 636, 610, 2, 1);
+        center_font(ui, tr("用手机扫码打开传书页"), 44, 120, 596, 22, 3, false);
+        graphics::draw_qr(canvas, portal.url, 172, 168, 340);
+        center_font(ui_bold, address, 44, 536, 596, 32, 1, false);
+        center_font(ui, trf("手机或电脑需连着「{network}」。", {{"network", portal.network}}), 44, 592, 596, 20, 3, false);
+        portal_summary_line = 728;
+        outline(24, 732, 636, 168, 2, 1);
+        upload_summary(752, 26);
     } else {
         text(tr("1  用手机连接设备热点"), 36, 128, 26, 612, 1, true);
         graphics::draw_qr(canvas, provision::wifi_qr({portal.access_ssid, portal.access_password}), 36, 176, 264);
@@ -145,6 +144,101 @@ bool remove_recursive(const std::string& path, int depth = 0) {
     }
     return rmdir(path.c_str()) == 0;
 }
+bool make_dir(const std::string& path) {
+#ifdef _WIN32
+    return mkdir(path.c_str()) == 0;
+#else
+    return mkdir(path.c_str(), 0775) == 0;
+#endif
+}
+
+bool path_exists(const std::string& path) {
+    struct stat st{};
+    return stat(path.c_str(), &st) == 0;
+}
+
+bool valid_entry_name(const std::string& name) {
+    if (name.empty() || name[0] == '.' || name.size() > 120) return false;
+    for (char c : name) {
+        if (static_cast<unsigned char>(c) < 32 ||
+            c == '/' || c == '\\' || c == ':' || c == '*' ||
+            c == '?' || c == '"' || c == '<' || c == '>' || c == '|') return false;
+    }
+    return name.back() != ' ' && name.back() != '.';
+}
+
+bool is_same_or_descendant(const std::string& src_rel, const std::string& dst_dir) {
+    if (src_rel.empty() || dst_dir.empty()) return false;
+    if (dst_dir == src_rel) return true;
+    return dst_dir.size() > src_rel.size() &&
+           dst_dir.compare(0, src_rel.size(), src_rel) == 0 &&
+           dst_dir[src_rel.size()] == '/';
+}
+
+bool copy_file_bytes(const std::string& src, const std::string& dst) {
+    FILE* in = std::fopen(src.c_str(), "rb");
+    if (!in) return false;
+    FILE* out = std::fopen(dst.c_str(), "wb");
+    if (!out) { std::fclose(in); return false; }
+    std::vector<char> buf(4096);
+    bool ok = true;
+    while (ok) {
+        const std::size_t n = std::fread(buf.data(), 1, buf.size(), in);
+        if (n > 0 && std::fwrite(buf.data(), 1, n, out) != n) ok = false;
+        if (n < buf.size()) {
+            if (std::ferror(in)) ok = false;
+            break;
+        }
+    }
+    if (std::fclose(out) != 0) ok = false;
+    std::fclose(in);
+    if (!ok) std::remove(dst.c_str());
+    return ok;
+}
+
+bool copy_recursive(const std::string& src, const std::string& dst, int depth = 0) {
+    if (depth > 8 || src.empty() || dst.empty() || path_exists(dst)) return false;
+    struct stat st{};
+    if (stat(src.c_str(), &st) != 0) return false;
+    if (S_ISREG(st.st_mode)) return copy_file_bytes(src, dst);
+    if (!S_ISDIR(st.st_mode)) return false;
+    if (!make_dir(dst)) return false;
+    DIR* dir = opendir(src.c_str());
+    if (!dir) { rmdir(dst.c_str()); return false; }
+    std::vector<std::string> names;
+    while (const auto* entry = readdir(dir)) {
+        const std::string name = entry->d_name;
+        if (name == "." || name == "..") continue;
+        names.push_back(name);
+    }
+    closedir(dir);
+    for (const auto& name : names) {
+        if (!copy_recursive(src + "/" + name, dst + "/" + name, depth + 1)) {
+            remove_recursive(dst);
+            return false;
+        }
+    }
+    return true;
+}
+
+std::string unique_copy_name(const std::string& dir_full, const std::string& name, bool is_dir) {
+    if (!path_exists(dir_full + "/" + name)) return name;
+    std::string stem = name, ext;
+    if (!is_dir) {
+        const auto dot = name.find_last_of('.');
+        if (dot != std::string::npos && dot > 0) {
+            stem = name.substr(0, dot);
+            ext = name.substr(dot);
+        }
+    }
+    std::string cand = stem + " (copy)" + ext;
+    if (!path_exists(dir_full + "/" + cand)) return cand;
+    for (int i = 2; i < 100; ++i) {
+        cand = stem + " (" + std::to_string(i) + ")" + ext;
+        if (!path_exists(dir_full + "/" + cand)) return cand;
+    }
+    return {};
+}
 } // namespace
 
 void ReaderApp::Impl::scan_explorer() {
@@ -182,60 +276,227 @@ void ReaderApp::Impl::draw_explorer() {
     view = View::FileExplorer;
     hits.clear();
     canvas.clear();
-    const std::string title = explorer_dir.empty() ? "/" : ("/" + explorer_dir);
-    header(title, Back, explorer_dir.empty() ? "Transfer" : "Up", 660, &body);
+    header("File Explorer", Back, tr("导入"), 520);
+    // Refresh button in header right
+    const std::string ref_lbl = "Refresh";
+    const int ref_w = text_width(ui, ref_lbl, 22);
+    text(ui, ref_lbl, 660 - ref_w, top_for_middle(ui, 22, 39), 22, ref_w + 2, 1, false);
+    hits.push_back({540, 0, 144, 80, FileExplorerRefresh});
 
-    constexpr std::size_t per_page = 8;
+    // Path bar [24, 96..152]: Path on left, [+ Folder] and [↑ Up] chips on right
+    const bool has_up = !explorer_dir.empty();
+    constexpr int nf_w = 114, up_w = 104, chip_h = 46, chip_y = 98;
+    const int up_x = 660 - up_w;
+    const int nf_x = has_up ? (up_x - 10 - nf_w) : (660 - nf_w);
+    const int path_w = nf_x - 24 - 12;
+    const std::string path_str = "/" + explorer_dir;
+    text(ui_bold, path_str, 24, top_for_middle(ui_bold, 22, chip_y + chip_h / 2), 22, std::max(120, path_w), 1, false);
+    button(FileExplorerNewFolder, "+ Folder", nf_x, chip_y, nf_w, chip_h, false, 19, false);
+    if (has_up) {
+        button(FileExplorerUp, "↑ Up", up_x, chip_y, up_w, chip_h, false, 19, false);
+    }
+    canvas.fill_rect(24, 154, 636, 2, 1);
+
+    int list_top = 160;
+    std::size_t per_page = 8;
+    if (explorer_clipboard) {
+        // Sleek bordered Clipboard banner [24, 164, 636, 66]
+        constexpr int cy = 164, ch = 66, cmid = cy + ch / 2;
+        outline(24, cy, 636, ch, 2, 1);
+        canvas.fill_rect(24, cy, 8, ch, 1);
+        constexpr int cancel_w = 88, paste_w = 136;
+        const int cancel_x = 648 - cancel_w;
+        const int paste_x = cancel_x - 8 - paste_w;
+        const std::string tag = explorer_clipboard->is_move ? "Move: " : "Copy: ";
+        text(ui_bold, tag + explorer_clipboard->item.name, 42, top_for_middle(ui_bold, 20, cmid),
+             20, paste_x - 52, 1, false);
+        button(FileExplorerPaste, explorer_clipboard->is_move ? "Move here" : "Paste here",
+               paste_x, cy + 10, paste_w, 46, true, 19, true);
+        button(FileExplorerClipboardCancel, "Cancel", cancel_x, cy + 10, cancel_w, 46, false, 19, false);
+        list_top = 240;
+        per_page = 7;
+    }
+
     const std::size_t pages = std::max<std::size_t>(1, (explorer_items.size() + per_page - 1) / per_page);
+    if (explorer_page >= pages) explorer_page = pages - 1;
     const std::size_t begin = explorer_page * per_page;
     const std::size_t end = std::min(begin + per_page, explorer_items.size());
 
     if (explorer_items.empty()) {
-        text("This folder is empty.", 36, 180, 28, 612, 3);
+        text(ui, "This folder is empty.", 24, list_top + 36, 26, 636, 3, false);
     } else {
-        constexpr int row_h = 112;
+        const auto draw_folder_icon = [&](int ox, int oy) {
+            // Back folder panel (shaded gray)
+            canvas.fill_rect(ox + 2, oy + 10, 32, 33, 11);
+            outline(ox + 2, oy + 10, 32, 33, 2, 1);
+
+            // White document sheet peeking out with dog-eared top-right corner
+            constexpr int dx = 10, dy = 2, dw = 30, dh = 28, fold = 8;
+            canvas.fill_rect(ox + dx, oy + dy, dw, dh, 15);
+            canvas.line(ox + dx, oy + dy, ox + dx + dw - fold, oy + dy, 1, 2);
+            canvas.line(ox + dx, oy + dy, ox + dx, oy + dy + dh, 1, 2);
+            canvas.line(ox + dx + dw, oy + dy + fold, ox + dx + dw, oy + dy + dh, 1, 2);
+            // Folded corner
+            canvas.line(ox + dx + dw - fold, oy + dy, ox + dx + dw, oy + dy + fold, 1, 2);
+            canvas.line(ox + dx + dw - fold, oy + dy, ox + dx + dw - fold, oy + dy + fold, 1, 2);
+            canvas.line(ox + dx + dw - fold, oy + dy + fold, ox + dx + dw, oy + dy + fold, 1, 2);
+            // Document text lines
+            canvas.fill_rect(ox + dx + 5, oy + dy + 8, 13, 2, 1);
+            canvas.fill_rect(ox + dx + 5, oy + dy + 14, 19, 2, 1);
+            canvas.fill_rect(ox + dx + 5, oy + dy + 20, 19, 2, 1);
+
+            // Front folder flap (stepped tab + slight slant like reference icon)
+            for (int r = 0; r <= 22; ++r) {
+                const int fy = oy + 21 + r;
+                const int lx = ox + 6 - (r * 3) / 22;
+                const int rx = (r < 5) ? (ox + 18 + r) : (ox + 46 - ((r - 5) * 3) / 17);
+                if (rx > lx) canvas.fill_rect(lx, fy, rx - lx, 1, 12);
+            }
+            // Crisp front flap outline
+            canvas.line(ox + 6, oy + 21, ox + 18, oy + 21, 1, 2);
+            canvas.line(ox + 18, oy + 21, ox + 23, oy + 26, 1, 2);
+            canvas.line(ox + 23, oy + 26, ox + 46, oy + 26, 1, 2);
+            canvas.line(ox + 46, oy + 26, ox + 43, oy + 43, 1, 2);
+            canvas.line(ox + 3, oy + 43, ox + 43, oy + 43, 1, 2);
+            canvas.line(ox + 6, oy + 21, ox + 3, oy + 43, 1, 2);
+        };
+
+        const auto draw_file_icon = [&](int ox, int oy) {
+            constexpr int dx = 8, dy = 3, dw = 32, dh = 40, fold = 9;
+            canvas.fill_rect(ox + dx, oy + dy, dw, dh, 15);
+            canvas.line(ox + dx, oy + dy, ox + dx + dw - fold, oy + dy, 1, 2);
+            canvas.line(ox + dx, oy + dy, ox + dx, oy + dy + dh, 1, 2);
+            canvas.line(ox + dx, oy + dy + dh, ox + dx + dw, oy + dy + dh, 1, 2);
+            canvas.line(ox + dx + dw, oy + dy + fold, ox + dx + dw, oy + dy + dh, 1, 2);
+            canvas.line(ox + dx + dw - fold, oy + dy, ox + dx + dw, oy + dy + fold, 1, 2);
+            canvas.line(ox + dx + dw - fold, oy + dy, ox + dx + dw - fold, oy + dy + fold, 1, 2);
+            canvas.line(ox + dx + dw - fold, oy + dy + fold, ox + dx + dw, oy + dy + fold, 1, 2);
+            canvas.fill_rect(ox + dx + 6, oy + dy + 13, 14, 2, 1);
+            canvas.fill_rect(ox + dx + 6, oy + dy + 20, 20, 2, 1);
+            canvas.fill_rect(ox + dx + 6, oy + dy + 27, 20, 2, 1);
+            canvas.fill_rect(ox + dx + 6, oy + dy + 34, 12, 2, 1);
+        };
+
+        constexpr int row_h = 116;
         for (std::size_t i = begin; i < end; ++i) {
             const auto& item = explorer_items[i];
-            const int y = 112 + static_cast<int>(i - begin) * row_h;
+            const int y = list_top + static_cast<int>(i - begin) * row_h;
+            const int mid = y + row_h / 2;
+            constexpr int act_x = 588, act_w = 72;
+            constexpr int text_x = 88;
+            const int name_w = act_x - text_x - 16;
+            if (item.is_dir) draw_folder_icon(24, mid - 23);
+            else draw_file_icon(24, mid - 23);
+            text(ui_bold, item.name, text_x, top_for_middle(ui_bold, 25, mid - 16), 25, name_w, 1, false);
             const std::string badge = explorer_badge(item.name, item.is_dir);
-            if (item.is_dir) {
-                canvas.fill_rect(28, y + 32, 62, 36, 1);
-                const int bw = text_width(badge, 18);
-                text(badge, 28 + (62 - bw) / 2, top_for_middle(ui, 18, y + 50), 18, 62, 15, true);
-            } else {
-                outline(28, y + 32, 62, 36, 2, 2);
-                const int bw = text_width(badge, 17);
-                text(badge, 28 + (62 - bw) / 2, top_for_middle(ui, 17, y + 50), 17, 62, 2, true);
+            const std::string sub = item.is_dir ? "Folder"
+                : (badge + " · " + format_explorer_size(item.size));
+            text(ui, sub, text_x, top_for_middle(ui, 20, mid + 18), 20, name_w, 3, false);
+            hits.push_back({24, y, act_x - 28, row_h, FileExplorerRowBase + static_cast<int>(i)});
+
+            // Crisp vector three-dots menu button (opens Rename / Copy / Move / Delete)
+            outline(act_x, mid - 26, act_w, 52, 2, 1);
+            for (int d = -1; d <= 1; ++d) {
+                canvas.fill_rect(act_x + act_w / 2 + d * 14 - 3, mid - 3, 6, 6, 1);
             }
-            const int name_x = 104;
-            const int del_x = 576;
-            const int name_w = del_x - name_x - 16;
-            text(body, item.name, name_x, top_for_middle(body, 25, y + 38), 25, name_w, 1);
-            const std::string sub = item.is_dir ? "Folder  ›"
-                : (format_explorer_size(item.size) + (explorer_is_book(item.name) ? "  ·  Tap to read" : ""));
-            text(sub, name_x, top_for_middle(ui, 20, y + 76), 20, name_w, 3);
-            hits.push_back({24, y, del_x - 28, row_h, FileExplorerRowBase + static_cast<int>(i)});
+            hits.push_back({act_x, y + 12, act_w + 8, row_h - 24, FileExplorerDelBase + static_cast<int>(i)});
 
-            // Right-side Delete button
-            outline(del_x, y + 28, 80, 52, 2, 3);
-            center("Del", del_x, top_for_middle(ui, 20, y + 54), 80, 20, 2);
-            hits.push_back({del_x, y + 12, 84, 84, FileExplorerDelBase + static_cast<int>(i)});
-
-            canvas.line(28, y + row_h - 1, 656, y + row_h - 1, 12, 1);
+            if (i + 1 < end) canvas.fill_rect(24, y + row_h - 2, 636, 2, 9);
         }
     }
 
     if (explorer_delete_target) {
         hits.clear();
-        canvas.fill_rect(0, 880, 684, 336, 15);
-        canvas.line(0, 880, 683, 880, 1, 3);
-        text(explorer_delete_target->is_dir ? "Delete folder & all files inside?" : "Delete file?", 36, 912, 30, 612, 1, true);
-        text(body, explorer_delete_target->name, 36, 964, 24, 612, 2);
-        button(FileExplorerDeleteCancel, "Cancel", 24, 1080, 306, 96);
-        button(FileExplorerDeleteConfirm, "Delete", 354, 1080, 306, 96, true);
+        constexpr int dy = 832, dh = 348;
+        hits.push_back({0, 0, 684, dy, FileExplorerDeleteCancel});
+        canvas.fill_rect(24, dy, 636, dh, 15);
+        outline(24, dy, 636, dh, 3, 1);
+        text(ui, "CONFIRM DELETE", 52, dy + 28, 18, 580, 3, false);
+        text(ui_bold, explorer_delete_target->is_dir ? "Delete folder & all files inside?" : "Delete this file?",
+             52, dy + 56, 28, 580, 1, false);
+        text(ui, explorer_delete_target->name, 52, dy + 104, 22, 580, 3, false);
+        canvas.fill_rect(52, dy + 150, 580, 2, 1);
+        button(FileExplorerDeleteCancel, "Cancel", 52, dy + 236, 282, 76, false, 23, false);
+        button(FileExplorerDeleteConfirm, "Delete", 350, dy + 236, 282, 76, true, 23, true);
+    } else if (explorer_action_target) {
+        hits.clear();
+        constexpr int ay = 696, ah = 484;
+        hits.push_back({0, 0, 684, ay, FileExplorerActionClose});
+        canvas.fill_rect(24, ay, 636, ah, 15);
+        outline(24, ay, 636, ah, 3, 1);
+        const auto& t = *explorer_action_target;
+        const std::string meta = t.is_dir ? "FOLDER" : (explorer_badge(t.name, false) + " · " + format_explorer_size(t.size));
+        text(ui, meta, 52, ay + 28, 18, 580, 3, false);
+        text(ui_bold, t.name, 52, ay + 54, 28, 580, 1, false);
+        canvas.fill_rect(52, ay + 102, 580, 2, 1);
+
+        // 2x2 action grid: Rename | Copy / Move | Delete
+        constexpr int bw = 282, bh = 78, gap = 16;
+        button(FileExplorerRename, "Rename", 52, ay + 126, bw, bh, false, 23, true);
+        button(FileExplorerCopy, "Copy", 52 + bw + gap, ay + 126, bw, bh, false, 23, true);
+        button(FileExplorerMove, "Move", 52, ay + 126 + bh + gap, bw, bh, false, 23, true);
+        button(FileExplorerDeleteOpen, "Delete", 52 + bw + gap, ay + 126 + bh + gap, bw, bh, true, 23, true);
+
+        canvas.fill_rect(52, ay + 322, 580, 1, 9);
+        button(FileExplorerActionClose, "Cancel", 52, ay + 344, 580, 74, false, 22, false);
     } else {
         footer_bar(notice(), explorer_page, pages);
     }
+}
+
+void ReaderApp::Impl::explorer_commit_rename(const std::string& new_stem) {
+    if (!explorer_action_target) { draw_explorer(); overlay(); return; }
+    const auto item = *explorer_action_target;
+    const std::string new_name = new_stem + explorer_rename_ext;
+    explorer_action_target.reset();
+    if (!valid_entry_name(new_name)) {
+        message = "Invalid file name.";
+        draw_explorer(); overlay(); return;
+    }
+    if (new_name == item.name) {
+        draw_explorer(); overlay(); return;
+    }
+    const std::string parent = explorer_dir.empty() ? root : (root + "/" + explorer_dir);
+    const std::string src = root + "/" + item.rel_path;
+    const std::string dst = parent + "/" + new_name;
+    if (path_exists(dst)) {
+        message = "Name already exists: " + new_name;
+        draw_explorer(); overlay(); return;
+    }
+    if (std::rename(src.c_str(), dst.c_str()) == 0) {
+        if (explorer_clipboard && explorer_clipboard->item.rel_path == item.rel_path) {
+            explorer_clipboard.reset();
+        }
+        message = "Renamed to " + new_name;
+        library_listing_dirty = true;
+        scan_explorer();
+    } else {
+        message = "Cannot rename item.";
+    }
+    draw_explorer();
+    overlay();
+}
+
+void ReaderApp::Impl::explorer_commit_new_folder(const std::string& folder_name) {
+    if (!valid_entry_name(folder_name)) {
+        message = "Invalid folder name.";
+        draw_explorer(); overlay(); return;
+    }
+    const std::string parent = explorer_dir.empty() ? root : (root + "/" + explorer_dir);
+    const std::string dst = parent + "/" + folder_name;
+    if (path_exists(dst)) {
+        message = "Folder already exists.";
+        draw_explorer(); overlay(); return;
+    }
+    if (make_dir(dst)) {
+        message = "Created folder: " + folder_name;
+        library_listing_dirty = true;
+        scan_explorer();
+    } else {
+        message = "Cannot create folder.";
+    }
+    draw_explorer();
+    overlay();
 }
 
 void ReaderApp::Impl::explorer_control(int id) {
@@ -243,6 +504,8 @@ void ReaderApp::Impl::explorer_control(int id) {
         explorer_dir.clear();
         explorer_page = 0;
         explorer_delete_target.reset();
+        explorer_action_target.reset();
+        explorer_clipboard.reset();
         message.clear();
         scan_explorer();
         draw_explorer();
@@ -254,7 +517,112 @@ void ReaderApp::Impl::explorer_control(int id) {
         return;
     }
     if (id == FileExplorerRefresh) {
+        explorer_action_target.reset();
+        explorer_delete_target.reset();
         scan_explorer();
+        draw_explorer();
+        overlay();
+        return;
+    }
+    if (id == FileExplorerNewFolder) {
+        explorer_action_target.reset();
+        explorer_delete_target.reset();
+        open_entry(TextEntry::Field::NewFolder, "");
+        return;
+    }
+    if (id == FileExplorerActionClose) {
+        explorer_action_target.reset();
+        draw_explorer();
+        overlay();
+        return;
+    }
+    if (id == FileExplorerRename && explorer_action_target) {
+        const auto& item = *explorer_action_target;
+        std::string stem = item.name;
+        explorer_rename_ext.clear();
+        if (!item.is_dir) {
+            const auto dot = item.name.find_last_of('.');
+            if (dot != std::string::npos && dot > 0) {
+                stem = item.name.substr(0, dot);
+                explorer_rename_ext = item.name.substr(dot);
+            }
+        }
+        open_entry(TextEntry::Field::FileRename, stem);
+        return;
+    }
+    if ((id == FileExplorerCopy || id == FileExplorerMove) && explorer_action_target) {
+        explorer_clipboard = ExplorerClipboard{*explorer_action_target, id == FileExplorerMove};
+        explorer_action_target.reset();
+        message = explorer_clipboard->is_move
+            ? "Navigate to target folder and tap Move here."
+            : "Navigate to target folder and tap Paste here.";
+        draw_explorer();
+        overlay();
+        return;
+    }
+    if (id == FileExplorerClipboardCancel) {
+        explorer_clipboard.reset();
+        message.clear();
+        draw_explorer();
+        overlay();
+        return;
+    }
+    if (id == FileExplorerPaste && explorer_clipboard) {
+        const auto clip = *explorer_clipboard;
+        const std::string src_full = root + "/" + clip.item.rel_path;
+        const std::string dst_dir_full = explorer_dir.empty() ? root : (root + "/" + explorer_dir);
+        if (!path_exists(src_full)) {
+            explorer_clipboard.reset();
+            message = "Source no longer exists.";
+            scan_explorer(); draw_explorer(); overlay(); return;
+        }
+        if (clip.item.is_dir && is_same_or_descendant(clip.item.rel_path, explorer_dir)) {
+            message = "Cannot place a folder inside itself.";
+            draw_explorer(); overlay(); return;
+        }
+        if (clip.is_move) {
+            const std::string dst_rel = explorer_dir.empty() ? clip.item.name : (explorer_dir + "/" + clip.item.name);
+            const std::string dst_full = dst_dir_full + "/" + clip.item.name;
+            if (dst_rel == clip.item.rel_path) {
+                explorer_clipboard.reset();
+                message = "Item is already in this folder.";
+                draw_explorer(); overlay(); return;
+            }
+            if (path_exists(dst_full)) {
+                message = "Target already exists: " + clip.item.name;
+                draw_explorer(); overlay(); return;
+            }
+            if (std::rename(src_full.c_str(), dst_full.c_str()) == 0) {
+                explorer_clipboard.reset();
+                message = "Moved: " + clip.item.name;
+                library_listing_dirty = true;
+                scan_explorer();
+            } else {
+                message = "Cannot move item.";
+            }
+        } else {
+            const std::string target_name = unique_copy_name(dst_dir_full, clip.item.name, clip.item.is_dir);
+            if (target_name.empty()) {
+                message = "Too many copies in this folder.";
+                draw_explorer(); overlay(); return;
+            }
+            const std::string dst_full = dst_dir_full + "/" + target_name;
+            if (copy_recursive(src_full, dst_full)) {
+                explorer_clipboard.reset();
+                message = "Copied: " + target_name;
+                library_listing_dirty = true;
+                scan_explorer();
+            } else {
+                message = "Copy failed (check free space).";
+            }
+        }
+        draw_explorer();
+        overlay();
+        return;
+    }
+    if (id == FileExplorerDeleteOpen && explorer_action_target) {
+        explorer_delete_target = *explorer_action_target;
+        explorer_action_target.reset();
         draw_explorer();
         overlay();
         return;
@@ -276,6 +644,9 @@ void ReaderApp::Impl::explorer_control(int id) {
                     remove_recursive(root + "/" + book_data_dir(explorer_delete_target->rel_path));
                     remove_recursive(full + ".metapage");
                 }
+                if (explorer_clipboard && explorer_clipboard->item.rel_path == explorer_delete_target->rel_path) {
+                    explorer_clipboard.reset();
+                }
                 message = "Deleted: " + explorer_delete_target->name;
                 library_listing_dirty = true;
             } else {
@@ -291,7 +662,7 @@ void ReaderApp::Impl::explorer_control(int id) {
     if (id >= FileExplorerDelBase) {
         const auto idx = static_cast<std::size_t>(id - FileExplorerDelBase);
         if (idx < explorer_items.size()) {
-            explorer_delete_target = explorer_items[idx];
+            explorer_action_target = explorer_items[idx];
             draw_explorer();
             overlay();
         }
@@ -305,6 +676,7 @@ void ReaderApp::Impl::explorer_control(int id) {
             explorer_dir = item.rel_path;
             explorer_page = 0;
             explorer_delete_target.reset();
+            explorer_action_target.reset();
             message.clear();
             scan_explorer();
             draw_explorer();

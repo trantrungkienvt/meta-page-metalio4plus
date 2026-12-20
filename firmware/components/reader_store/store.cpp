@@ -918,7 +918,8 @@ StoreStatus FileStore::read_asset_head(const std::string& path, std::uint64_t& s
     return result;
 }
 
-std::string book_data_dir(const std::string& book_path) {
+namespace {
+std::string book_data_dir_legacy_hash(const std::string& book_path) {
     std::uint64_t hash = 14695981039346656037ULL;
     for (unsigned char c : book_path) {
         hash ^= c;
@@ -927,6 +928,38 @@ std::string book_data_dir(const std::string& book_path) {
     char hex[17];
     std::snprintf(hex, sizeof(hex), "%016llx", static_cast<unsigned long long>(hash));
     return std::string("MetaPage/books/") + hex;
+}
+}
+
+std::string book_data_dir(const std::string& book_path) {
+    const auto slash = book_path.rfind('/');
+    std::string name = slash == std::string::npos ? book_path : book_path.substr(slash + 1);
+    const auto dot = name.rfind('.');
+    if (dot != std::string::npos && dot > 0) {
+        std::string ext = name.substr(dot);
+        for (auto& ch : ext) if (ch >= 'A' && ch <= 'Z') ch += 'a' - 'A';
+        if (ext == ".epub" || ext == ".txt") name.resize(dot);
+    }
+    std::string clean;
+    clean.reserve(name.size());
+    for (unsigned char ch : name) {
+        if (ch < 0x20 || ch == '<' || ch == '>' || ch == ':' || ch == '"' ||
+            ch == '/' || ch == '\\' || ch == '|' || ch == '?' || ch == '*') {
+            clean.push_back('_');
+        } else {
+            clean.push_back(static_cast<char>(ch));
+        }
+    }
+    while (!clean.empty() && (clean.back() == ' ' || clean.back() == '.')) clean.pop_back();
+    while (!clean.empty() && clean.front() == ' ') clean.erase(clean.begin());
+    if (clean.size() > 96) {
+        std::size_t cut = 96;
+        while (cut > 0 && (static_cast<unsigned char>(clean[cut]) & 0xC0) == 0x80) --cut;
+        clean.resize(cut);
+        while (!clean.empty() && (clean.back() == ' ' || clean.back() == '.')) clean.pop_back();
+    }
+    if (clean.empty() || clean == "." || clean == "..") return book_data_dir_legacy_hash(book_path);
+    return std::string("MetaPage/books/") + clean;
 }
 
 namespace {
@@ -975,6 +1008,8 @@ ProgressResult FileStore::load_progress(const std::string& book_path, const std:
     };
     auto primary = load_from(book_data_dir(book_path));
     if (primary.status != StoreStatus::Missing) return primary;
+    auto hashed = load_from(book_data_dir_legacy_hash(book_path));
+    if (hashed.status != StoreStatus::Missing) return hashed;
     auto legacy = load_from(book_path + ".metapage");
     if (legacy.status != StoreStatus::Missing) return legacy;
     return primary;
@@ -1071,6 +1106,12 @@ BookmarkList FileStore::load_bookmarks(const std::string& book_path, const std::
     };
     result = load_from(book_data_dir(book_path));
     if (result.status == StoreStatus::Missing && !result.source && !result.backup_source) {
+        auto hashed = load_from(book_data_dir_legacy_hash(book_path));
+        if (hashed.status == StoreStatus::Ok) {
+            hashed.source.reset();
+            hashed.backup_source.reset();
+            return hashed;
+        }
         auto legacy = load_from(book_path + ".metapage");
         if (legacy.status == StoreStatus::Ok) {
             legacy.source.reset();

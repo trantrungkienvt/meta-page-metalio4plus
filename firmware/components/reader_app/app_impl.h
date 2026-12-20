@@ -193,7 +193,9 @@ enum Control {
     EntryClear, EntryMask, EntryDefault,
     WifiClock, WifiClockCancel, SyncClockEnable, SyncSubProgress, SyncSubClock,
     WifiSavedBase = 50100, WifiModeBase = 50200, WifiNearbyBase = 50300,
-    SleepCustom = 51000, SleepRotation, SleepChoose, SleepRefresh, SleepOverlay, SleepPreview, LockScreenBase = 52000,
+    SleepCustom = 51000, SleepRotation, SleepChoose, SleepRefresh, SleepOverlay, SleepPreview,
+    SleepCollage, SleepCollageRecent, SleepCollageRandom, SleepCollageTitle, SleepCollagePreview,
+    LockScreenBase = 52000,
     UpdateOpen = 53000, UpdateCheck, UpdateNotes, UpdateStart, UpdateConfirm, UpdateCancel,
     UpdateRetry, UpdateLater, UpdateRestart, UpdateDismiss,
     FontEntryBase = 54000, FontAccept = 54300, FontCancel,
@@ -215,11 +217,15 @@ enum Control {
     ContentsJumpDigit0, ContentsJumpDigit1, ContentsJumpDigit2, ContentsJumpDigit3, ContentsJumpDigit4,
     ContentsJumpDigit5, ContentsJumpDigit6, ContentsJumpDigit7, ContentsJumpDigit8, ContentsJumpDigit9,
     FileExplorerOpen = 59000, FileExplorerUp, FileExplorerRefresh, FileExplorerDeleteCancel, FileExplorerDeleteConfirm,
+    FileExplorerActionClose, FileExplorerRename, FileExplorerCopy, FileExplorerMove, FileExplorerDeleteOpen,
+    FileExplorerPaste, FileExplorerClipboardCancel, FileExplorerNewFolder,
     FileExplorerRowBase = 59100, FileExplorerDelBase = 59500,
     DownloadFontsOpen = 60000, DownloadFontsRefresh, DownloadFontsCancel,
     DownloadFontsPrevPage, DownloadFontsNextPage,
     DownloadFontsGetBase = 60100, DownloadFontsFallbackBase = 60200, DownloadFontsDeleteBase = 60300,
-    VcomDown = 60400, VcomUp, VcomSlider, VcomReset
+    VcomDown = 60400, VcomUp, VcomSlider, VcomReset,
+    LibraryJump = 60450, LibraryJumpClose, LibraryJumpPageBase = 60500,
+    StatusBarDropdownClose = 62000, StatusBarDropdownOptionBase = 62010
 };
 static_assert(ContentsBookmarks < EntryBase);
 struct PageEffectChoice {
@@ -339,6 +345,7 @@ struct ReaderApp::Impl final : DisplayBackend {
     }
     graphics::Canvas canvas;
     graphics::Font ui, body;
+    graphics::Font ui_bold{256U * 1024, 2048};
     graphics::Font library_font{128U * 1024, 1024};
     std::string library_font_path;
     bool library_uses_body = false, library_font_reload = true;
@@ -488,20 +495,37 @@ struct ReaderApp::Impl final : DisplayBackend {
     bool power_progress_saved = false, power_reading = false;
     void draw_power_menu() {
         view = View::PowerMenu;
-        hits.clear(); canvas.clear(); header(tr("电源"), 0);
+        hits.clear(); canvas.clear();
+        constexpr int cx = 24, cw = 636, pad = 28;
         if (!power_save_failed) {
-            text(tr("关机或重启"), 36, 184, 32, 612, 1, true);
-            wrapped(tr("菜单出现后松开电源键。选择后保存本地阅读位置，不等待云端同步。"), 36, 276, 612, 24);
-            button(PowerShutdown, tr("关机"), 24, 480, 636, 96);
-            button(PowerRestart, tr("重启"), 24, 612, 636, 96);
-            button(PowerCancel, tr("取消"), 24, 1080, 636, 96);
+            const std::string desc = tr("菜单出现后松开电源键。选择后保存本地阅读位置，不等待云端同步。");
+            const int desc_h = wrapped(desc, cx + pad, 0, cw - pad * 2, 22, false, 3);
+            const int ch = 114 + desc_h + 18 + 24 + 82 + 18 + 82 + 18 + 82 + 28;
+            const int cy = (1216 - ch) / 2;
+            outline(cx, cy, cw, ch, 3, 1);
+            const std::string lbl = settings.language == i18n::Language::English ? "POWER MENU" : tr("电源");
+            text(ui, lbl, cx + pad, cy + 28, 20, 320, 3, false);
+            const auto clk = reading_footer::clock(std::time(nullptr), 7 * 60);
+            const std::string meta = battery_percent ? (clk + " · " + std::to_string(*battery_percent) + "%") : clk;
+            const int mw = text_width(ui, meta, 20);
+            text(ui, meta, cx + cw - pad - mw, cy + 28, 20, mw + 4, 3, false);
+            text(ui_bold, tr("关机或重启"), cx + pad, cy + 62, 34, cw - pad * 2, 1, false);
+            wrapped(desc, cx + pad, cy + 114, cw - pad * 2, 22, true, 3);
+            const int rule_y = cy + 114 + desc_h + 18;
+            canvas.fill_rect(cx + pad, rule_y, cw - pad * 2, 2, 1);
+            button(PowerShutdown, tr("关机"), cx + pad, rule_y + 24, cw - pad * 2, 82, true, 26, true);
+            button(PowerRestart, tr("重启"), cx + pad, rule_y + 124, cw - pad * 2, 82, false, 26, false);
+            button(PowerCancel, tr("取消"), cx + pad, rule_y + 224, cw - pad * 2, 82, false, 26, false);
         } else {
             const bool restart = power_selected == PowerAction::Restart;
-            text(tr("本地保存未完成"), 36, 184, 32, 612, 1, true);
-            wrapped(message, 36, 276, 612, 24);
-            wrapped(tr("继续可能丢失最后一段阅读进度。"), 36, 456, 612, 24);
-            button(PowerCancel, tr("返回"), 24, 1080, 306, 96, true);
-            danger_button(PowerForce, restart ? tr("仍然重启") : tr("仍然关机"), 354, 1080, 306, 96);
+            constexpr int cy = 260, ch = 560;
+            outline(cx, cy, cw, ch, 3, 1);
+            text(ui_bold, tr("本地保存未完成"), cx + pad, cy + 36, 32, cw - pad * 2, 1, false);
+            wrapped(message, cx + pad, cy + 96, cw - pad * 2, 24);
+            wrapped(tr("继续可能丢失最后一段阅读进度。"), cx + pad, cy + 220, cw - pad * 2, 24);
+            button(PowerCancel, tr("返回"), cx + pad, cy + ch - 116, (cw - pad * 2 - 16) / 2, 84, true, 26, true);
+            danger_button(PowerForce, restart ? tr("仍然重启") : tr("仍然关机"),
+                          cx + pad + (cw - pad * 2 - 16) / 2 + 16, cy + ch - 116, (cw - pad * 2 - 16) / 2, 84);
         }
     }
     void close_power_menu() {
@@ -559,7 +583,7 @@ struct ReaderApp::Impl final : DisplayBackend {
     std::string join_error;
     bool join_unsaved = false;
     struct TextEntry {
-        enum class Field { None, WifiPassword, WifiName, Endpoint, Username, Password };
+        enum class Field { None, WifiPassword, WifiName, Endpoint, Username, Password, CollageTitle, FileRename, NewFolder };
         Field field = Field::None;
         std::string value;
         bool masked = false, shift = false;
@@ -640,6 +664,16 @@ struct ReaderApp::Impl final : DisplayBackend {
     std::optional<ContentJob::Request> pending_covers;
     std::vector<ContentJob::CoverSource> visible_requests;
     std::optional<std::string> library_resume_position;
+    std::uint64_t library_stats_day_ms = 0;
+    std::uint64_t library_stats_week_ms = 0;
+    std::uint64_t library_stats_month_ms = 0;
+    bool library_page_chooser_open = false;
+    int library_today_day() const {
+        const auto utc = statistics_now().unix_seconds;
+        constexpr auto calendar_end_utc = static_cast<std::int64_t>(statistics_day_limit) * 86400 - 7 * 3600;
+        return utc && *utc >= 0 && *utc < calendar_end_utc
+            ? static_cast<int>((*utc + 7 * 3600) / 86400) : -1;
+    }
     ContentJob::CoverSource& request_library_item(const std::string& path);
     void clear_library_labels() {
         library_resume_position.reset();
@@ -911,6 +945,15 @@ struct ReaderApp::Impl final : DisplayBackend {
     std::vector<ExplorerItem> explorer_items;
     std::size_t explorer_page = 0;
     std::optional<ExplorerItem> explorer_delete_target;
+    std::optional<ExplorerItem> explorer_action_target;
+    struct ExplorerClipboard {
+        ExplorerItem item;
+        bool is_move = false;
+    };
+    std::optional<ExplorerClipboard> explorer_clipboard;
+    std::string explorer_rename_ext;
+    void explorer_commit_rename(const std::string& new_stem);
+    void explorer_commit_new_folder(const std::string& folder_name);
     void scan_explorer();
     void draw_explorer();
     void explorer_control(int id);
@@ -1398,25 +1441,31 @@ struct ReaderApp::Impl final : DisplayBackend {
                 std::uint8_t gray = 1, bool bold = false) {
         text(value, x + std::max(0, (w - text_width(value, size)) / 2), top, size, w, gray, bold);
     }
+    void center_font(graphics::Font& font, const std::string &value, int x, int top, int w, int size,
+                     std::uint8_t gray = 1, bool bold = false) {
+        text(font, value, x + std::max(0, (w - text_width(font, value, size)) / 2), top, size, w, gray, bold);
+    }
     void value_row(int id, const std::string &title, const std::string &description,
                    const std::string &value, int y, int height = 104, bool bold_value = false, bool opens = true,
                    bool disabled = false, bool bottom_rule = true, std::uint8_t value_gray = 1) {
         const auto shown = !id || !opens || disabled ? value : value.empty() ? "›" : value + " ›";
-        const int value_width = std::min(text_width(shown, 24), 400);
-        const int title_width = 612 - value_width - 16;
+        auto& vf = bold_value ? ui_bold : ui;
+        const int value_width = std::min(text_width(vf, shown, 22), 400);
+        const int title_width = 636 - value_width - 16;
         const std::uint8_t gray = disabled ? 5 : 1;
+        const int mid = y + height / 2;
         if (description.empty()) {
-            if (text_width(title, 28) > title_width && height >= 88) {
-                const int text_height = title_lines(title, 36, y, title_width, 28, false, 2, gray, false);
-                title_lines(title, 36, y + (height - text_height) / 2, title_width, 28, false, 2, gray);
-            } else text(title, 36, top_for_middle(ui, 28, y + height / 2), 28, title_width, gray);
+            if (text_width(ui, title, 26) > title_width && height >= 88) {
+                const int text_height = title_lines(ui, title, 24, y, title_width, 26, false, 2, gray, false);
+                title_lines(ui, title, 24, y + (height - text_height) / 2, title_width, 26, false, 2, gray, true);
+            } else text(ui, title, 24, top_for_middle(ui, 26, mid), 26, title_width, gray, false);
         } else {
-            text(title, 36, y + height / 2 - 42, 28, title_width, gray);
-            text(description, 36, y + height / 2 + 4, 24, title_width, disabled ? 5 : 3);
+            text(ui_bold, title, 24, top_for_middle(ui_bold, 24, mid - 14), 24, title_width, gray, false);
+            text(ui, description, 24, top_for_middle(ui, 19, mid + 16), 19, title_width, disabled ? 5 : 3, false);
         }
-        text(shown, 648 - value_width, top_for_middle(ui, 24, y + height / 2), 24, value_width,
-             disabled ? gray : value_gray, bold_value);
-        if (bottom_rule) canvas.line(36, y + height - 1, 647, y + height - 1, 12, 2);
+        text(vf, shown, 660 - value_width, top_for_middle(vf, 22, mid), 22, value_width + 2,
+             disabled ? gray : value_gray, false);
+        if (bottom_rule) canvas.fill_rect(24, y + height - 2, 636, 2, 9);
         if (id && !disabled) hits.push_back({24, y, 636, height, id});
     }
     void outline(int x, int y, int w, int h, int weight = 2, std::uint8_t gray = 1) {
@@ -1427,21 +1476,22 @@ struct ReaderApp::Impl final : DisplayBackend {
     }
     void button_label(const std::string& title, int x, int y, int width, int height, int size,
                       std::uint8_t gray, bool bold = false) {
-        if (text_width(title, size) > width - 24) {
-            const int text_height = title_lines(title, x + 12, y, width - 24, size, bold, 2, gray, false);
+        auto& f = bold ? ui_bold : ui;
+        if (text_width(f, title, size) > width - 24) {
+            const int text_height = title_lines(f, title, x + 12, y, width - 24, size, false, 2, gray, false);
             if (text_height <= height - 12) {
-                title_lines(title, x + 12, y + (height - text_height) / 2, width - 24, size, bold, 2, gray, true, true);
+                title_lines(f, title, x + 12, y + (height - text_height) / 2, width - 24, size, false, 2, gray, true, true);
                 return;
             }
             const int line_pitch = size + 8;
             if (height >= size + line_pitch + 8) {
                 const int first_middle = y + (height - line_pitch) / 2;
-                title_lines(title, x + 12, top_for_middle(ui, size, first_middle, bold), width - 24, size, bold, 2,
+                title_lines(f, title, x + 12, top_for_middle(f, size, first_middle), width - 24, size, false, 2,
                             gray, true, true);
                 return;
             }
         }
-        center(title, x, top_for_middle(ui, size, y + height / 2), width, size, gray, bold);
+        center_font(f, title, x, top_for_middle(f, size, y + height / 2), width, size, gray, false);
     }
     void button(int id, const std::string &title, int x, int y, int w, int h = 88,
                 bool selected = false, int size = 28, bool bold = false) {
@@ -1449,27 +1499,50 @@ struct ReaderApp::Impl final : DisplayBackend {
             canvas.fill_rect(x, y, w, h, 1);
         else
             outline(x, y, w, h);
-        button_label(title, x, y, w, h, size, selected ? 15 : 1, bold);
+        button_label(title, x, y, w, h, size, selected ? 15 : 1, bold || selected);
         hits.push_back({x, y, w, h, id});
+    }
+    void draw_top_tabs(int active_tab) {
+        constexpr int tabs_h = 80, tab_w = 171, tab_mid = 39;
+        canvas.fill_rect(0, 0, 684, tabs_h, 15);
+        canvas.fill_rect(0, tabs_h - 2, 684, 2, 1);
+        const char* labels[4] = {tr("书库"), statistics_entry(false), tr("导入"), tr("设置")};
+        const int ids[4] = {Library, StatisticsOpen, Import, Settings};
+        for (int i = 0; i < 4; ++i) {
+            const int x = i * tab_w;
+            if (i == active_tab) {
+                center_font(ui_bold, labels[i], x, top_for_middle(ui_bold, 28, tab_mid), tab_w, 28, 1, false);
+                canvas.fill_rect(x + 24, tabs_h - 8, tab_w - 48, 6, 1);
+            } else {
+                const bool enabled = (i == 0 || i == 3 || card_available);
+                if (enabled) {
+                    center_font(ui, labels[i], x, top_for_middle(ui, 24, tab_mid), tab_w, 24, 1, false);
+                    hits.push_back({x, 0, tab_w, tabs_h, ids[i]});
+                }
+            }
+        }
     }
     void header(const std::string &title, int back = Back, const std::string &parent = {}, int right_edge = 660,
                 graphics::Font* title_font = nullptr, graphics::Font* parent_font = nullptr) {
-        canvas.fill_rect(0, 0, 684, 104, 15);
-        int left = 28;
+        constexpr int hdr_h = 80, hdr_mid = 39;
+        canvas.fill_rect(0, 0, 684, hdr_h, 15);
+        int left = 24;
         if (back) {
             const auto label = "‹ " + (parent.empty() ? std::string(tr("书库")) : parent);
             auto& font = parent_font ? *parent_font : ui;
-            const int width = std::min(text_width(font, label, 28), 240);
-            text(font, label, 28, 32, 28, width);
-            left = 28 + width + 28;
-            hits.push_back({0, 0, left, 104, back});
+            const int width = std::min(text_width(font, label, 24), 220);
+            text(font, label, 24, top_for_middle(font, 24, hdr_mid), 24, width, 1, false);
+            const int div_x = 24 + width + 18;
+            canvas.fill_rect(div_x, 20, 2, 40, 9);
+            hits.push_back({0, 0, div_x, hdr_h, back});
+            left = div_x + 20;
         }
-        auto& tfont = title_font ? *title_font : ui;
+        auto& tfont = title_font ? *title_font : ui_bold;
         const int avail = std::max(40, right_edge - left);
-        int tsize = 32;
-        while (tsize > 22 && text_width(tfont, title, tsize) > avail) tsize -= 2;
-        text(tfont, title, left, top_for_middle(tfont, tsize, 52, true), tsize, avail, 1, true);
-        canvas.line(0, 103, 683, 103, 1, 3);
+        int tsize = 28;
+        while (tsize > 20 && text_width(tfont, title, tsize) > avail) tsize -= 2;
+        text(tfont, title, left, top_for_middle(tfont, tsize, hdr_mid), tsize, avail, 1, false);
+        canvas.fill_rect(0, hdr_h - 2, 684, 2, 1);
     }
     void disabled_button(const std::string &label, int x, int y, int w, int h = 88, int size = 28) {
         button_label(label, x, y, w, h, size, 5);
@@ -1489,19 +1562,53 @@ struct ReaderApp::Impl final : DisplayBackend {
     static constexpr int footer_zone = 1120;
     void footer_bar(const std::string &hint, std::size_t index = 0, std::size_t total = 1) {
         if (total > 1) {
-            footer_bar(index ? tr("‹ 上一屏") : "",
-                       hint.empty() ? std::to_string(index + 1) + " / " + std::to_string(total) : hint,
-                       index + 1 < total ? tr("下一屏 ›") : "", !hint.empty());
+            constexpr int fy = 1130, fh = 86, mid_y = 1173;
+            canvas.fill_rect(0, fy, 684, fh, 15);
+            canvas.fill_rect(24, fy, 636, 2, 1);
+            text(ui, tr("‹ 上一屏"), 24, top_for_middle(ui, 24, mid_y), 24, 180, 1, false);
+            hits.push_back({0, fy, 200, fh, Prev});
+            const std::string nxt = tr("下一屏 ›");
+            const int nw = std::min(text_width(ui, nxt, 24), 180);
+            text(ui, nxt, 660 - nw, top_for_middle(ui, 24, mid_y), 24, nw + 2, 1, false);
+            hits.push_back({484, fy, 200, fh, Next});
+            if (!hint.empty()) {
+                center_font(ui, hint, 200, top_for_middle(ui, 22, mid_y), 284, 22, 1, false);
+            } else {
+                const std::string cur_s = std::to_string(index + 1);
+                const std::string tot_s = " / " + std::to_string(total);
+                const int cw = text_width(ui_bold, cur_s, 28);
+                const int tw = text_width(ui, tot_s, 24);
+                const int num_x = 342 - (cw + tw) / 2;
+                ui_bold.set_pixel_size(28);
+                const int bold_top = top_for_middle(ui_bold, 28, mid_y - 10);
+                const int baseline = bold_top + ui_bold.metrics().ascender;
+                ui.set_pixel_size(24);
+                const int reg_top = baseline - ui.metrics().ascender;
+                text(ui_bold, cur_s, num_x, bold_top, 28, cw + 2, 1, false);
+                text(ui, tot_s, num_x + cw, reg_top, 24, tw + 2, 1, false);
+                constexpr int bar_w = 112, bar_h = 7, gap = 5;
+                const std::size_t ticks = std::min<std::size_t>(total, 8);
+                const std::size_t active_tick = total <= 8 ? index : std::min<std::size_t>(ticks - 1, (index * ticks) / total);
+                const int total_gaps = static_cast<int>(ticks - 1) * gap;
+                const int tick_w = std::max(4, (bar_w - total_gaps) / static_cast<int>(ticks));
+                const int actual_w = tick_w * static_cast<int>(ticks) + total_gaps;
+                int tx = 342 - actual_w / 2;
+                for (std::size_t t = 0; t < ticks; ++t) {
+                    if (t == active_tick) canvas.fill_rect(tx, fy + 67, tick_w, bar_h, 1);
+                    else outline(tx, fy + 67, tick_w, bar_h, 1, 1);
+                    tx += tick_w + gap;
+                }
+            }
             return;
         }
         constexpr int width = 684, height = 96, size = 24;
         canvas.fill_rect(0, footer_zone, width, height, 15);
         if (hint.empty()) return;
-        canvas.line(0, footer_zone, width - 1, footer_zone, 1, 2);
-        if (text_width(hint, size) <= 612) text(hint, 36, footer_zone + 34, size, 612);
+        canvas.fill_rect(24, footer_zone, 636, 2, 1);
+        if (text_width(ui, hint, size) <= 636) text(ui, hint, 24, top_for_middle(ui, size, footer_zone + height / 2), size, 636, 1, false);
         else {
-            const int text_height = title_lines(hint, 36, 0, 612, size, false, 2, 1, false);
-            title_lines(hint, 36, footer_zone + (height - text_height) / 2, 612, size);
+            const int text_height = title_lines(ui, hint, 24, 0, 636, size, false, 2, 1, false);
+            title_lines(ui, hint, 24, footer_zone + (height - text_height) / 2, 636, size, false, 2, 1, true);
         }
     }
     void footer_bar(const std::string &previous, const std::string &middle, const std::string &next, bool center_hint = false) {
@@ -1526,9 +1633,10 @@ struct ReaderApp::Impl final : DisplayBackend {
         else center(middle, side_width, text_top, next_left - side_width, size, 3);
     }
     int title_lines(const std::string &value, int x, int y, int width, int size, bool bold = false, int max_rows = 2,
-                    std::uint8_t gray = 1, bool draw = true, bool centered = false);
+                    std::uint8_t gray = 1, bool draw = true, bool centered = false, int line_height_override = 0);
     int title_lines(graphics::Font& font, const std::string &value, int x, int y, int width, int size,
-                    bool bold = false, int max_rows = 2, std::uint8_t gray = 1, bool draw = true, bool centered = false);
+                    bool bold = false, int max_rows = 2, std::uint8_t gray = 1, bool draw = true, bool centered = false,
+                    int line_height_override = 0);
     bool typography_changed() const {
         const auto &applied = edit_snapshot.config.settings;
         return reset_overrides || draft.original_epub != applied.original_epub || draft.txt_reflow != applied.txt_reflow ||
@@ -1699,6 +1807,24 @@ struct ReaderApp::Impl final : DisplayBackend {
         return typography_style_top() - 16 - 100;
     }
     int typography_strip_top() const { return typography_tabs_top() - panel_strip; }
+    void draw_reading_tabs(int active) {
+        constexpr int tab_h = 80, back_w = 84, tab_w = 150;
+        const int ids[] = {Contents, Typography, Sync, Refresh};
+        const char* names[] = {tr("目录"), tr("排版"), tr("同步"), tr("模式")};
+        canvas.fill_rect(0, 0, 684, tab_h, 15);
+        center_font(ui, "‹", 0, top_for_middle(ui, 34, 38), back_w, 34, 1, false);
+        canvas.fill_rect(back_w, 22, 2, 36, 9);
+        hits.push_back({0, 0, back_w, tab_h, Back});
+        for (int i = 0; i < 4; ++i) {
+            const int x = back_w + i * tab_w;
+            const bool is_active = ids[i] == active;
+            auto& f = is_active ? ui_bold : ui;
+            center_font(f, names[i], x, top_for_middle(f, 23, 38), tab_w, 23, is_active ? 1 : 3, false);
+            if (is_active) canvas.fill_rect(x + 22, tab_h - 8, tab_w - 44, 6, 1);
+            hits.push_back({x, 0, tab_w, tab_h, ids[i]});
+        }
+        canvas.fill_rect(0, tab_h - 2, 684, 2, 1);
+    }
     void tabs(int top, int active) {
         const int ids[] = {Contents, Typography, Sync, Refresh};
         const char *names[] = {tr("目录"), tr("排版"), tr("同步"), tr("刷新模式")};
@@ -1834,7 +1960,7 @@ struct ReaderApp::Impl final : DisplayBackend {
         const bool first_boot = store.needs_onboarding();
         last_clock_sync_at = store.last_clock_sync();
         refresh_badge_config();
-        if (!ui.open_fallback()) return false;
+        if (!ui.open_fallback() || !ui_bold.open_fallback_bold()) return false;
         const auto configuration = store.load_settings();
         settings = configuration.settings;
         apply_frontlight();
@@ -1878,7 +2004,10 @@ struct ReaderApp::Impl final : DisplayBackend {
     bool poll_library_scan(bool input_pending);
     static constexpr int library_list_row_height = 110;
     bool library_resume() const { return (folder.empty() || folder_root) && (has_book() || !last_book.empty()); }
-    std::size_t library_page_size() const { return library_grid || library_resume() ? 6 : 8; }
+    std::size_t library_page_size() const {
+        if (library_resume()) return library_grid ? 6 : 4;
+        return library_grid ? 9 : 8;
+    }
     std::size_t library_begin() const { return library_page * library_page_size(); }
     std::size_t library_pages() const {
         const auto size = library_page_size();
@@ -1965,9 +2094,11 @@ struct ReaderApp::Impl final : DisplayBackend {
                       int x, int y, int width, int height) {
         const int stride = (source_width + 1) / 2;
         for (int row = 0; row < height; ++row) {
-            const int top = row * source_height / height, bottom = std::max(top + 1, (row + 1) * source_height / height);
+            const int top = std::min(source_height - 1, row * source_height / height);
+            const int bottom = std::min(source_height, std::max(top + 1, (row + 1) * source_height / height));
             for (int column = 0; column < width; ++column) {
-                const int left = column * source_width / width, right = std::max(left + 1, (column + 1) * source_width / width);
+                const int left = std::min(source_width - 1, column * source_width / width);
+                const int right = std::min(source_width, std::max(left + 1, (column + 1) * source_width / width));
                 int sum = 0;
                 for (int v = top; v < bottom; ++v)
                     for (int u = left; u < right; ++u) {
@@ -2108,6 +2239,8 @@ struct ReaderApp::Impl final : DisplayBackend {
     void footer();
     void draw_battery_icon(int center_x, int center_y);
     void draw_library_battery();
+    void draw_library_footer(const std::string& hint = {});
+    void draw_library_page_chooser();
     std::size_t readable_offset(std::size_t start) const {
         return pico_page::readable_offset(chapter, start, settings.original_epub);
     }
@@ -2541,6 +2674,7 @@ struct ReaderApp::Impl final : DisplayBackend {
         return values.refresh_preset == "clear" ? tr("清晰") : values.refresh_preset == "fast" ? tr("快速") : tr("均衡");
     }
     std::string sleep_name(const ReaderSettings &values) const {
+        if (values.sleep_screen == "collage") return settings.language == i18n::Language::English ? "Bookshelf collage" : "书架拼贴";
         return values.sleep_screen == "custom" ? tr("自定义图片") : values.sleep_screen == "reading" ? tr("保留正文") : values.sleep_screen == "simple" ? tr("简洁屏保") : tr("书籍封面");
     }
     static int refresh_interval(const ReaderSettings &values) {
@@ -2647,72 +2781,161 @@ struct ReaderApp::Impl final : DisplayBackend {
     void draw_refresh() {
         if (refresh_from_settings) { draw_reading_settings(); return; }
         view = View::Refresh;
-        if (!panel_background(502 - panel_strip)) return;
-        tabs(502, Refresh);
+        hits.clear();
+        canvas.clear();
+        draw_reading_tabs(Refresh);
         const auto &values = edit_snapshot.config.settings;
-        choice(RefreshClear, tr("清晰"), tr("每页执行全刷，减少残影"), 616, values.refresh_preset == "clear");
-        choice(RefreshBalanced, tr("均衡"), tr("灰阶更新，定期全刷"), 752, values.refresh_preset == "balanced");
-        choice(RefreshFast, tr("快速"), tr("优先响应速度，可能更易留痕"), 884, values.refresh_preset == "fast");
-        button(FullRefresh, tr("立即全刷"), 36, 1020, 294, 96);
-        button(PageEffects, tr("翻页效果"), 354, 1020, 294, 96);
-        if (values.refresh_preset == "clear") note(tr("自动全刷间隔：每页"), 1150);
-        else {
-            text(tr("自动全刷间隔"), 36, 1150, 24, 360);
-            const auto interval = refresh_interval_label(values) + " ›";
-            const int interval_width = text_width(interval, 24);
-            text(interval, 660 - interval_width, 1150, 24, interval_width);
-            hits.push_back({24, 1128, 636, 88, RefreshInterval});
+        const bool en = settings.language == i18n::Language::English;
+
+        text(ui, en ? "E-INK REFRESH MODE" : tr("刷新"), 24, 102, 19, 636, 3, false);
+        const std::array<const char*, 3> mode_labels{{tr("清晰"), tr("均衡"), tr("快速")}};
+        const std::array<const char*, 3> presets{{"clear", "balanced", "fast"}};
+        const std::array<const char*, 3> descs{{
+            tr("每页执行全刷，减少残影"),
+            tr("灰阶更新，定期全刷"),
+            tr("优先响应速度，可能更易留痕")
+        }};
+        int active_idx = 1;
+        for (int i = 0; i < 3; ++i) {
+            const int bx = 24 + i * 212;
+            const bool selected = values.refresh_preset == presets[i];
+            if (selected) {
+                active_idx = i;
+                canvas.fill_rect(bx, 134, 212, 62, 1);
+                center_font(ui_bold, mode_labels[i], bx, top_for_middle(ui_bold, 22, 165), 212, 22, 15, false);
+            } else {
+                center_font(ui, mode_labels[i], bx, top_for_middle(ui, 22, 165), 212, 22, 1, false);
+            }
+            hits.push_back({bx, 134, 212, 62, RefreshClear + i});
         }
+        outline(24, 134, 636, 62, 2, 1);
+        canvas.fill_rect(236, 134, 2, 62, 1);
+        canvas.fill_rect(448, 134, 2, 62, 1);
+
+        // Active mode description card [24, 212, 636, 84]
+        outline(24, 212, 636, 84, 2, 1);
+        text(ui_bold, mode_labels[active_idx], 42, 226, 22, 596, 1, false);
+        text(ui, descs[active_idx], 42, 258, 20, 596, 3, false);
+
+        // Refresh Options card [24, 344, 636, 176]
+        text(ui, en ? "REFRESH OPTIONS" : "刷新选项", 24, 316, 19, 636, 3, false);
+        outline(24, 344, 636, 176, 2, 1);
+        canvas.fill_rect(42, 431, 600, 2, 9);
+        {
+            const int mid = 344 + 44;
+            text(ui_bold, tr("自动全刷间隔"), 42, top_for_middle(ui_bold, 23, mid), 23, 340, 1, false);
+            const std::string val = values.refresh_preset == "clear"
+                ? std::string(en ? "Every page" : "每页")
+                : refresh_interval_label(values) + " ›";
+            const int vw = text_width(ui, val, 21);
+            text(ui, val, 642 - vw, top_for_middle(ui, 21, mid), 21, vw + 2, values.refresh_preset == "clear" ? 3 : 1, false);
+            if (values.refresh_preset != "clear") hits.push_back({24, 344, 636, 88, RefreshInterval});
+        }
+        {
+            const int mid = 432 + 44;
+            text(ui_bold, tr("翻页效果"), 42, top_for_middle(ui_bold, 23, mid), 23, 340, 1, false);
+            std::string eff_lbl = tr(page_effect_choices[0].title);
+            for (const auto& option : page_effect_choices)
+                if (option.effect == page_effect) { eff_lbl = tr(option.title); break; }
+            const std::string eff = eff_lbl + " ›";
+            const int ew = text_width(ui, eff, 21);
+            text(ui, eff, 642 - ew, top_for_middle(ui, 21, mid), 21, ew + 2, 1, false);
+            hits.push_back({24, 432, 636, 88, PageEffects});
+        }
+
+        button(FullRefresh, tr("立即全刷"), 24, 1094, 636, 84, true, 24, true);
     }
     void draw_page_effects() {
         view = View::PageEffects;
         hits.clear(); canvas.clear(); header(tr("翻页效果"), Back, refresh_from_settings ? tr("阅读") : tr("刷新"));
-        text(tr("实验功能 · 本次启动有效"), 36, 144, 26, 612, 3);
-        for (int index = 0; index < static_cast<int>(std::size(page_effect_choices)); ++index) {
+        text(ui, tr("实验功能 · 本次启动有效"), 24, 102, 19, 636, 3, false);
+        const int count = static_cast<int>(std::size(page_effect_choices));
+        constexpr int card_y = 132, row_h = 112;
+        outline(24, card_y, 636, count * row_h, 2, 1);
+        for (int index = 0; index < count; ++index) {
             const auto& option = page_effect_choices[index];
-            choice(EffectOff + index, tr(option.title), tr(option.description),
-                   220 + index * 136, page_effect == option.effect);
+            const bool selected = page_effect == option.effect;
+            const int ry = card_y + index * row_h;
+            if (selected) canvas.fill_rect(26, ry + 2, 632, row_h - 4, 1);
+            const std::uint8_t title_ink = selected ? 15 : 1;
+            const std::uint8_t sub_ink = selected ? 15 : 3;
+            text(ui_bold, tr(option.title), 42, ry + 18, 24, 540, title_ink, false);
+            title_lines(ui, tr(option.description), 42, ry + 54, 540, 19, false, 2, sub_ink);
+            if (selected) {
+                const int ckx = 626, cky = ry + row_h / 2;
+                canvas.line(ckx - 8, cky, ckx - 2, cky + 6, 15, 3);
+                canvas.line(ckx - 2, cky + 6, ckx + 10, cky - 7, 15, 3);
+            }
+            if (index + 1 < count && !selected && page_effect != page_effect_choices[index + 1].effect) {
+                canvas.fill_rect(42, ry + row_h - 1, 600, 1, 9);
+            }
+            hits.push_back({24, ry, 636, row_h, EffectOff + index});
         }
-        wrapped(tr("仅用于正文非全刷更新。清晰模式每页全刷，不播放效果。"), 36, 936, 612, 25, 3);
-        wrapped(tr("效果、残影和灰阶均待真机验证。按全刷键可清理当前画面。"), 36, 1040, 612, 25, 3);
+        int ny = card_y + count * row_h + 28;
+        ny += wrapped(tr("仅用于正文非全刷更新。清晰模式每页全刷，不播放效果。"), 24, ny, 636, 20, true, 3) + 14;
+        wrapped(tr("效果、残影和灰阶均待真机验证。按全刷键可清理当前画面。"), 24, ny, 636, 20, true, 3);
     }
     void draw_refresh_confirm() {
         draw_refresh();
         if (view == View::Error) return;
         view = View::RefreshConfirm;
         hits.clear();
-        if (has_book() && !refresh_from_settings) header(document.metadata().title, 0, "", 660, &body);
-        else header(tr("阅读"), 0);
-        canvas.fill_rect(0, 752, 684, 464, 15);
-        canvas.line(0, 752, 683, 752, 1, 3);
-        text(tr("改用快速刷新？"), 36, 788, 32, 612, 1, true);
-        wrapped(tr("快速模式可能减少灰阶或更易留下残影。可随时按 K2 全刷当前画面。"), 36, 858, 612, 26);
-        note(tr("确认前保留当前刷新模式。"), 996);
-        button(Back, trf("保持{mode}", {{"mode", refresh_name(edit_snapshot.config.settings)}}), 24, 1080, 306, 96);
-        button(RefreshAccept, tr("改用快速"), 354, 1080, 306, 96, true);
+        const bool en = settings.language == i18n::Language::English;
+        const std::string body_text = en
+            ? "Fast mode prioritizes speed and may reduce gray levels or leave more ghosting. Press the refresh key anytime for a full refresh."
+            : tr("快速模式可能减少灰阶或更易留下残影。可随时按 K2 全刷当前画面。");
+        const std::string note_text = tr("确认前保留当前刷新模式。");
+        constexpr int cx = 24, cw = 636, pad = 28;
+        const int inner_w = cw - pad * 2;
+        const int body_h = wrapped(body_text, cx + pad, 0, inner_w, 22, false, 1);
+        const int note_h = wrapped(note_text, cx + pad, 0, inner_w, 19, false, 3);
+        const int ch = 26 + 26 + 44 + 14 + body_h + 14 + note_h + 24 + 74 + 28;
+        const int cy = 1216 - ch - 36;
+        hits.push_back({0, 0, 684, cy, Back});
+        canvas.fill_rect(cx, cy, cw, ch, 15);
+        outline(cx, cy, cw, ch, 3, 1);
+        text(ui, en ? "FAST REFRESH" : tr("刷新"), cx + pad, cy + 26, 18, inner_w, 3, false);
+        text(ui_bold, tr("改用快速刷新？"), cx + pad, cy + 52, 30, inner_w, 1, false);
+        canvas.fill_rect(cx + pad, cy + 96, inner_w, 2, 1);
+        const int by = cy + 112;
+        wrapped(body_text, cx + pad, by, inner_w, 22, true, 1);
+        const int ny = by + body_h + 14;
+        wrapped(note_text, cx + pad, ny, inner_w, 19, true, 3);
+        const int btn_y = ny + note_h + 24;
+        const int btn_w = (inner_w - 14) / 2;
+        button(Back, trf("保持{mode}", {{"mode", refresh_name(edit_snapshot.config.settings)}}),
+               cx + pad, btn_y, btn_w, 74, false, 22, false);
+        button(RefreshAccept, tr("改用快速"), cx + pad + btn_w + 14, btn_y, btn_w, 74, true, 22, true);
     }
     void draw_interval() {
         view = View::RefreshInterval;
         hits.clear(); canvas.clear(); header(tr("自动全刷间隔"), Back, refresh_from_settings ? tr("阅读") : tr("刷新"));
-        text(trf("{mode}模式", {{"mode", refresh_name(draft)}}), 36, 170, 32, 612, 1, true);
-        wrapped(tr("间隔越短，清理残影越频繁。此设置不影响 K2 手动全刷。"), 36, 246, 612, 26);
-        constexpr int stepper_top = 440, stepper_height = 96, value_size = 34;
-        button(IntervalLess, "−", 36, stepper_top, 120, stepper_height);
-        center(refresh_interval_label(draft), 168, top_for_middle(ui, value_size, stepper_top + stepper_height / 2), 348, value_size);
-        button(IntervalMore, "+", 528, stepper_top, 120, stepper_height);
-        note(tr("可设为 0 至 30 页，0 表示不自动全刷。"), 582);
-        button(Back, tr("取消"), 24, 1080, 306, 96);
-        button(IntervalSave, tr("保存间隔"), 354, 1080, 306, 96, true);
+        text(ui, trf("{mode}模式", {{"mode", refresh_name(draft)}}), 24, 102, 19, 636, 3, false);
+        outline(24, 132, 636, 210, 2, 1);
+        wrapped(tr("间隔越短，清理残影越频繁。此设置不影响 K2 手动全刷。"), 42, 152, 600, 21, true, 3);
+        constexpr int sx = 42, sy = 250, sw = 600, sh = 64, btn = 86;
+        outline(sx, sy, sw, sh, 2, 1);
+        canvas.fill_rect(sx + btn, sy, 2, sh, 1);
+        canvas.fill_rect(sx + sw - btn, sy, 2, sh, 1);
+        const int mid = sy + sh / 2;
+        center_font(ui_bold, "−", sx, top_for_middle(ui_bold, 32, mid), btn, 32, 1, false);
+        center_font(ui_bold, refresh_interval_label(draft), sx + btn, top_for_middle(ui_bold, 25, mid), sw - 2 * btn, 25, 1, false);
+        center_font(ui_bold, "+", sx + sw - btn, top_for_middle(ui_bold, 32, mid), btn, 32, 1, false);
+        hits.push_back({sx, sy, btn, sh, IntervalLess});
+        hits.push_back({sx + sw - btn, sy, btn, sh, IntervalMore});
+        wrapped(tr("可设为 0 至 30 页，0 表示不自动全刷。"), 24, 362, 636, 20, true, 3);
+        button(Back, tr("取消"), 24, 1094, 308, 82, false, 24, false);
+        button(IntervalSave, tr("保存间隔"), 352, 1094, 308, 82, true, 24, true);
     }
     static constexpr int settings_pitch = 104;
-    void settings_row(int id, const std::string &title, const std::string &value, int y, std::uint8_t rule = 12,
+    void settings_row(int id, const std::string &title, const std::string &value, int y, std::uint8_t rule = 9,
                       int height = 132) {
-        const int lift = (132 - height) / 2;
-        text(title, 36, y + 20 - lift, 28, 554, 1, true);
-        text(value, 36, y + 70 - lift, 24, 554, 3);
-        canvas.line(36, y + height - 1, 647, y + height - 1, rule, 2);
+        const int mid = y + height / 2;
+        text(ui_bold, title, 24, top_for_middle(ui_bold, 26, mid - 15), 26, 590, 1, false);
+        text(ui, value, 24, top_for_middle(ui, 20, mid + 17), 20, 590, 3, false);
+        canvas.fill_rect(24, y + height - 2, 636, 2, rule);
         if (!id) return;
-        text("›", 636, y + 42 - lift, 28, 24);
+        text(ui, "›", 642, top_for_middle(ui, 28, mid), 28, 24, 1, false);
         hits.push_back({24, y, 636, height, id});
     }
     bool wifi_enabled() const {
@@ -2869,6 +3092,9 @@ struct ReaderApp::Impl final : DisplayBackend {
         case TextEntry::Field::WifiName: return 32;
         case TextEntry::Field::WifiPassword: return 64;
         case TextEntry::Field::Endpoint: return 1024;
+        case TextEntry::Field::CollageTitle: return 40;
+        case TextEntry::Field::FileRename:
+        case TextEntry::Field::NewFolder: return 80;
         default: return 256;
         }
     }
@@ -2876,7 +3102,9 @@ struct ReaderApp::Impl final : DisplayBackend {
         if (entry.field == TextEntry::Field::WifiPassword)
             return entry.value.empty() ? !join_secured
                                        : entry.value.size() >= 8 && provision::valid_wifi({"-", entry.value});
-        if (entry.field == TextEntry::Field::WifiName) return !entry.value.empty();
+        if (entry.field == TextEntry::Field::WifiName ||
+            entry.field == TextEntry::Field::FileRename ||
+            entry.field == TextEntry::Field::NewFolder) return !entry.value.empty();
         return true;
     }
     std::vector<Key> keyboard() const;
@@ -3177,12 +3405,21 @@ struct ReaderApp::Impl final : DisplayBackend {
     void draw_language_settings();
     void draw_controls_settings();
     bool save_controls_settings(const ReaderSettings& values);
+    int status_bar_dropdown = 0;
     void draw_status_bar_settings();
     bool save_status_bar_settings(const ReaderSettings& values);
     void draw_reading_header_bar();
     void draw_progress_bar(int x, int y, int width, int height, double fraction);
     void execute_reading_action(const std::string& action, PageTurnOrigin origin) {
-        if (action == "library") {
+        if (action == "frontlight") {
+            if (frontlight_supported) {
+                settings.frontlight_enabled = !settings.frontlight_enabled;
+                if (settings.frontlight_enabled && settings.frontlight_brightness == 0)
+                    settings.frontlight_brightness = 30;
+                apply_frontlight();
+                save_frontlight();
+            }
+        } else if (action == "library") {
             control(Library);
         } else if (action == "tools") {
             draw_tools();
@@ -3199,22 +3436,35 @@ struct ReaderApp::Impl final : DisplayBackend {
     void draw_about() {
         view = View::About;
         hits.clear(); canvas.clear(); header(tr("关于"), Back, tr("设置"));
-        text("Meta Page", 36, 144, 44, 612, 1, true);
-        text("Reading firmware for Metalio 4 Plus", 36, 206, 22, 612, 3);
-        canvas.line(24, 256, 660, 256, 1, 2);
-        value_row(0, tr("版本"), "", firmware_version(), 256, 70);
-        value_row(0, tr("硬件"), "", hardware_name(), 326, 70);
-        value_row(0, tr("作者"), "", "kientran", 396, 70);
-        value_row(0, tr("项目主页"), "", kProjectHome, 466, 70);
-        graphics::draw_qr(canvas, std::string("https://") + kProjectHome, 36, 572, 224);
-        text(tr("扫码打开项目主页"), 284, 594, 28, 364, 1, true);
-        wrapped(tr("查看介绍和字体下载。"), 284, 642, 364, 22, true, 3);
-        text(tr("第三方组件"), 36, 840, 22, 612, 3);
-        canvas.line(24, 876, 660, 876, 1, 2);
-        value_row(0, tr("epdiy 显示驱动"), "", "LGPL-3.0-or-later", 876, 64);
-        value_row(0, tr("内置正文字体"), "", "OFL 1.1", 940, 64);
-        text(tr("GPL-3.0+ · 含 ESP-IDF 链接许可"), 36, 1036, 22, 612, 3);
-        footer_bar(notice());
+        outline(24, 98, 636, 404, 2, 1);
+        text(ui_bold, "Meta Page", 44, 118, 38, 596, 1, false);
+        text(ui, "Reading firmware for Metalio E-Ink 4 Plus", 44, 170, 21, 596, 3, false);
+        canvas.fill_rect(44, 212, 596, 2, 1);
+        auto about_row = [&](const char* lbl, const std::string& val, int ry, bool rule) {
+            const int mid = ry + 35;
+            const int vw = std::min(text_width(ui_bold, val, 21), 390);
+            const int lw = std::max(160, 596 - vw - 16);
+            text(ui, lbl, 44, top_for_middle(ui, 21, mid), 21, lw, 3, false);
+            text(ui_bold, val, 640 - vw, top_for_middle(ui_bold, 21, mid), 21, vw + 2, 1, false);
+            if (rule) canvas.fill_rect(44, ry + 68, 596, 2, 9);
+        };
+        about_row(tr("版本"), firmware_version(), 218, true);
+        about_row(tr("硬件"), hardware_name(), 284, true);
+        about_row(tr("作者"), "kientran", 350, true);
+        text(ui, tr("项目主页"), 44, 426, 19, 596, 3, false);
+        text(ui_bold, kProjectHome, 44, 454, 21, 596, 1, false);
+
+        outline(24, 524, 636, 260, 2, 1);
+        graphics::draw_qr(canvas, std::string("https://") + kProjectHome, 44, 542, 224);
+        text(ui_bold, tr("扫码打开项目主页"), 292, 586, 26, 348, 1, false);
+        wrapped(tr("查看介绍和字体下载。"), 292, 632, 348, 21, true, 3);
+
+        text(ui, tr("第三方组件"), 24, 810, 19, 636, 3, false);
+        outline(24, 840, 636, 144, 2, 1);
+        about_row(tr("epdiy 显示驱动"), "LGPL-3.0-or-later", 842, true);
+        about_row(tr("内置正文字体"), "OFL 1.1", 912, false);
+        text(ui, tr("GPL-3.0+ · 含 ESP-IDF 链接许可"), 24, 1004, 20, 636, 3, false);
+        if (!notice().empty()) footer_bar(notice());
     }
     void help_regions(int x, int y, int width, int height) {
         const int col1 = width * 228 / 684, col2 = width * 456 / 684;
@@ -3415,9 +3665,22 @@ struct ReaderApp::Impl final : DisplayBackend {
         view = View::InputSettings;
         hits.clear(); canvas.clear(); header(tr("书库"), Back, tr("设置"));
         const auto values = store.load_settings().settings;
-        value_row(LibraryView, tr("书库默认视图"), tr("点按切换"), values.library_view == "grid" ? tr("卡片") : tr("列表"), 104, 104, false, false);
-        value_row(LibraryFolders, tr("书库文件夹"), tr("最近阅读排序时生效"), values.library_folders == "first" ? tr("置顶") : tr("跟随最近"), 208, 104, false, false);
-        footer_bar(notice());
+        text(ui, settings.language == i18n::Language::English ? "LIBRARY PREFERENCES" : "书库偏好", 24, 98, 19, 636, 3, false);
+        outline(24, 130, 636, 200, 2, 1);
+        canvas.fill_rect(42, 229, 600, 2, 9);
+        auto lib_row = [&](int id, const char* title, const char* sub, const char* val, int ry) {
+            const int mid = ry + 50;
+            text(ui_bold, title, 42, top_for_middle(ui_bold, 24, mid - 14), 24, 420, 1, false);
+            text(ui, sub, 42, top_for_middle(ui, 19, mid + 16), 19, 420, 3, false);
+            const int pw = std::max(108, text_width(ui_bold, val, 20) + 32);
+            const int px = 642 - pw;
+            outline(px, mid - 24, pw, 48, 2, 1);
+            center_font(ui_bold, val, px, top_for_middle(ui_bold, 20, mid), pw, 20, 1, false);
+            hits.push_back({24, ry, 636, 100, id});
+        };
+        lib_row(LibraryView, tr("书库默认视图"), tr("点按切换"), values.library_view == "grid" ? tr("卡片") : tr("列表"), 130);
+        lib_row(LibraryFolders, tr("书库文件夹"), tr("最近阅读排序时生效"), values.library_folders == "first" ? tr("置顶") : tr("跟随最近"), 230);
+        if (!notice().empty()) footer_bar(notice());
     }
     void open_account() {
         sync::Config saved;
@@ -3540,20 +3803,23 @@ struct ReaderApp::Impl final : DisplayBackend {
         }
         graphics::render_page(canvas, body, title_page);
     }
+    std::uint32_t collage_random_seed = 0;
+    void draw_collage_sleep(const std::string &mode, const std::string &title);
     void draw_sleep(const std::string &sync_state);
     void entry_row(int id, const std::string &title, const std::string &subtitle, const std::string &value,
                    int y, int height) {
         const auto shown = value.empty() ? std::string("›") : value + " ›";
-        const int value_width = std::min(text_width(shown, 24), 300);
-        const int title_width = 612 - value_width - 16;
+        const int value_width = std::min(text_width(ui, shown, 22), 280);
+        const int title_width = 636 - value_width - 16;
+        const int mid = y + height / 2;
         if (subtitle.empty())
-            text(title, 36, top_for_middle(ui, 28, y + height / 2), 28, title_width);
+            text(ui_bold, title, 24, top_for_middle(ui_bold, 26, mid), 26, title_width, 1, false);
         else {
-            text(title, 36, y + height / 2 - 46, 28, title_width);
-            text(subtitle, 36, y + height / 2 + 6, 24, title_width, 3);
+            text(ui_bold, title, 24, top_for_middle(ui_bold, 26, mid - 15), 26, title_width, 1, false);
+            text(ui, subtitle, 24, top_for_middle(ui, 20, mid + 17), 20, title_width, 3, false);
         }
-        text(shown, 648 - value_width, top_for_middle(ui, 24, y + height / 2), 24, value_width, 3);
-        canvas.line(36, y + height - 1, 647, y + height - 1, 12, 2);
+        text(ui, shown, 660 - value_width, top_for_middle(ui, 22, mid), 22, value_width, 1, false);
+        canvas.fill_rect(24, y + height - 2, 636, 2, 9);
         hits.push_back({24, y, 636, height, id});
     }
     void draw_import();
@@ -3577,20 +3843,30 @@ struct ReaderApp::Impl final : DisplayBackend {
         hits.clear();
         canvas.clear();
         if (usb_confirm) {
-            confirm_page(tr("USB 文件传输中"), tr("退出 USB 传输？"), "", "",
-                         tr("请先在电脑上安全弹出设备。确认后设备会重启，并回到书库。"));
-            button(UsbCancel, tr("取消"), 24, 1080, 306, 96);
-            button(UsbExitConfirm, tr("退出并重启"), 354, 1080, 306, 96, true);
+            header(tr("USB 文件传输中"), 0);
+            constexpr int cx = 24, cy = 280, cw = 636, ch = 460, pad = 28;
+            outline(cx, cy, cw, ch, 3, 1);
+            text(ui_bold, tr("退出 USB 传输？"), cx + pad, cy + 36, 32, cw - pad * 2, 1, false);
+            canvas.fill_rect(cx + pad, cy + 92, cw - pad * 2, 2, 1);
+            wrapped(tr("请先在电脑上安全弹出设备。确认后设备会重启，并回到书库。"), cx + pad, cy + 120, cw - pad * 2, 24);
+            button(UsbCancel, tr("取消"), cx + pad, cy + ch - 114, 282, 82, false, 24, false);
+            button(UsbExitConfirm, tr("退出并重启"), cx + pad + 298, cy + ch - 114, 282, 82, true, 24, true);
         } else {
             header(tr("USB 文件传输"), 0);
-            text(usb_active ? tr("USB 文件传输已开启") : tr("USB 文件传输未开启"), 36, 160, 40, 612, 1, true);
+            constexpr int cx = 24, cy = 220, cw = 636, ch = 580, pad = 28;
+            outline(cx, cy, cw, ch, 2, 1);
+            center_font(ui, "USB MASS STORAGE", cx + pad, cy + 36, cw - pad * 2, 20, 3, false);
+            center_font(ui_bold, usb_active ? tr("USB 文件传输已开启") : tr("USB 文件传输未开启"),
+                        cx + pad, cy + 74, cw - pad * 2, 32, 1, false);
+            canvas.fill_rect(cx + pad, cy + 132, cw - pad * 2, 2, 1);
             const int height = wrapped(usb_active ? tr("用数据线连接电脑后，TF 卡会显示为可移动磁盘。传输期间设备暂停阅读和同步。完成后先在电脑上安全弹出，再退出并重启。")
-                                                  : tr("传输期间设备暂停阅读和同步。完成后先在电脑上安全弹出，再退出并重启。"), 36, 244, 612, 28);
-            int notice_y = 272 + height;
-            if (!message.empty()) notice_y += wrapped(message, 36, notice_y, 612, 26) + 12;
+                                                  : tr("传输期间设备暂停阅读和同步。完成后先在电脑上安全弹出，再退出并重启。"),
+                                       cx + pad, cy + 158, cw - pad * 2, 24);
+            int notice_y = cy + 180 + height;
+            if (!message.empty()) notice_y += wrapped(message, cx + pad, notice_y, cw - pad * 2, 22) + 10;
             if (statistics_lost_on_handoff)
-                wrapped(tr("部分阅读时长未保存"), 36, notice_y, 612, 26);
-            button(UsbExit, tr("退出并重启"), 24, 1080, 636, 96);
+                wrapped(tr("部分阅读时长未保存"), cx + pad, notice_y, cw - pad * 2, 22);
+            button(UsbExit, tr("退出并重启"), cx + pad, cy + ch - 114, cw - pad * 2, 82, true, 26, true);
         }
     }
     static bool same_account(const sync::Config &a, const sync::Config &b) {

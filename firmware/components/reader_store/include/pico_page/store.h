@@ -126,9 +126,11 @@ struct ReaderSettings {
     bool wifi_enabled = true;  // Global only; applies to station and access-point sessions.
     int auto_sleep_minutes = 10;  // Global only; 0 disables idle sleep (0..60, step 5).
     int auto_power_off_minutes = 30;  // Global only; 0 disables staged power-off (0..360, step 30).
-    std::string sleep_screen = "cover";  // Global only: cover, reading, simple or custom.
+    std::string sleep_screen = "cover";  // Global only: cover, reading, simple, custom or collage.
     std::string sleep_image;  // Global only; empty selects alphabetical rotation.
     bool sleep_overlay = false;  // Global only; composite transparent PNGs over the pre-sleep frame.
+    std::string collage_mode = "recent";  // Global only: recent or random.
+    std::string collage_title = "Metalio";  // Global only; top-left sticker title (empty hides).
     bool frontlight_enabled = true;  // Global only; dual-channel frontlight switch (30% balanced on first flash).
     int frontlight_brightness = 30;  // Global only; 0..100.
     int frontlight_warmth = 50;  // Global only; 0 (cool) .. 100 (warm).

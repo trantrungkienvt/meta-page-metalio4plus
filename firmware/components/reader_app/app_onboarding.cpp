@@ -20,6 +20,7 @@ void ReaderApp::Impl::start_onboarding(bool from_help) {
     settings.language = i18n::Language::English;
     onboarding_step = OnboardingStep::Welcome;
     ui.open_fallback();
+    ui_bold.open_fallback_bold();
     draw_onboarding();
 }
 
@@ -89,13 +90,13 @@ void ReaderApp::Impl::draw_onboarding() {
         }
         text("Welcome to", 36, 224, 26, 612, 3);
         text("Meta Page", 36, 276, 72, 612, 1, true);
-        text("Metalio E-Ink4-Plus · v" + firmware_version(), 36, 368, 24, 612, 3);
-        title_lines("Take a minute to learn page turns, side keys, and the reading toolbar.", 36, 430, 612, 30, false, 2);
+        text("Metalio E-Ink 4 Plus · v" + firmware_version(), 36, 368, 24, 612, 3);
+        title_lines("Take a minute to learn page turns, hardware keys, and the reading toolbar.", 36, 430, 612, 30, false, 2);
         canvas.fill_rect(36, 560, 612, 3, 1);
         const char* items[] = {
-            "3x3 touch zones & swipe gestures",
-            "Side keys (AI, Vol+, Vol-) & bottom touch keys",
-            "Customize keys, zones & Vibrate in Controls & Touch & Vibrate",
+            "3x3 touch zones & L/R swipe gestures",
+            "Side keys (AI, Vol+/−, Power) & chin keys",
+            "AI Frontlight, Vibrate & Header/Footer",
         };
         for (int i = 0; i < 3; ++i) {
             text(std::to_string(i + 1), 36, 588 + i * 88, 26, 52, 1, true);
@@ -137,7 +138,7 @@ void ReaderApp::Impl::draw_onboarding() {
         title_lines(descriptions[i], 36 + label_width, y + (76 - text_height) / 2, 612 - label_width, 26);
         canvas.line(36, y + 75, 648, y + 75, 12);
     }
-    center("Customize keys, 3x3 touch & Vibrate in Controls & Touch & Vibrate", 36, 1016, 612, 20, 3);
+    center("Customize AI (Frontlight), Vol+/-, bottom keys & Vibrate in Settings", 24, 1016, 636, 20, 3);
     primary(OnboardingFinish, finish, 1072);
 }
 
@@ -157,15 +158,15 @@ void ReaderApp::Impl::draw_practice(const std::string& finish) {
     } else switch (onboarding_task) {
     case OnboardingTask::Next:
         title = "Next page";
-        hint = "Tap any shaded zone (anywhere except top-center), swipe left, or press Vol-.";
+        hint = "Tap any shaded zone, swipe left, press Vol-, or tap the Right Pill.";
         break;
     case OnboardingTask::Previous:
         title = "Previous page";
-        hint = "Swipe right anywhere on the screen, or press Vol+ (volume up).";
+        hint = "Swipe right anywhere, press Vol+, or tap the Left Pill.";
         break;
     case OnboardingTask::OpenTools:
         title = "Open toolbar";
-        hint = "Tap the top-center zone. Contents, layout, frontlight, and sync are inside.";
+        hint = "Tap top-center for Contents, Layout, Frontlight, Sync & Mode.";
         break;
     default:
         title = "Practice complete";
@@ -182,7 +183,7 @@ void ReaderApp::Impl::draw_practice(const std::string& finish) {
             // Previous page uses Swipe right or Vol+ (no tap zone on the 3x3 grid).
             outline(gx, gy + 72, gw, 168, 2, 1);
             center("Swipe right", gx, gy + 114, gw, 28, 1, true);
-            center("or press Vol+ (volume up)", gx, gy + 162, gw, 22, 3);
+            center("or press Vol+ / Left Pill", gx, gy + 162, gw, 22, 3);
         } else {
             outline(gx, gy, gw, gh, 2, 1);
             const bool tools_hl = onboarding_task == OnboardingTask::OpenTools;

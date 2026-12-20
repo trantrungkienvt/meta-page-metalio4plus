@@ -569,6 +569,11 @@ void ContentJob::run() {
         else
             work.listing = app_detail::scan_library_directory(store, request.root, work.settings,
                 request.relative_path, work.resume, stop);
+        if (!stop() && work.stats_today_day >= 0) {
+            query_library_stats_summary(store, work.stats_today_day,
+                work.stats_day_ms, work.stats_week_ms, work.stats_month_ms, stop);
+            work.stats_loaded = !stop();
+        }
         return;
     }
     if (request.kind == Kind::ReadingStatistics) {
@@ -1280,6 +1285,50 @@ bool read_library_metadata(const FileStore& store, const std::string& root, cons
     author = sanitize(std::move(parsed_author));
     store.save_cache(name, header + title + "\n" + author + "\n");
     return true;
+}
+
+void query_library_stats_summary(const FileStore& store, int today_day,
+                                 std::uint64_t& day_ms, std::uint64_t& week_ms, std::uint64_t& month_ms,
+                                 const std::function<bool()>& stop) {
+    day_ms = week_ms = month_ms = 0;
+    if (today_day < 0) return;
+    const auto leap = [](int y) { return y % 4 == 0 && (y % 100 != 0 || y % 400 == 0); };
+    const auto month_len = [&](int y, int m) {
+        constexpr int lengths[] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+        return lengths[m - 1] + (m == 2 && leap(y));
+    };
+    const auto year_start = [](int y) {
+        const auto leaps = [](int v) { return v / 4 - v / 100 + v / 400; };
+        return (y - 1970) * 365 + leaps(y - 1) - leaps(1969);
+    };
+    int low = 1970, high = 10000;
+    while (high - low > 1) {
+        const int mid = (low + high) / 2;
+        if (year_start(mid) <= today_day) low = mid;
+        else high = mid;
+    }
+    int month = 1, offset = today_day - year_start(low);
+    while (month < 12 && offset >= month_len(low, month)) {
+        offset -= month_len(low, month);
+        ++month;
+    }
+    int month_start = year_start(low);
+    for (int m = 1; m < month; ++m) month_start += month_len(low, m);
+    const int week_start = std::max(0, today_day - 6);
+    const int first = std::max(0, std::min(week_start, month_start));
+    StatisticsReport report;
+    StatisticsQuery query;
+    query.from_day = first;
+    query.to_day = today_day;
+    if (store.query_statistics(query, report, stop) != StoreStatus::Ok) return;
+    const auto day_val = [&](int d) -> std::uint64_t {
+        if (d < first) return 0;
+        const auto idx = static_cast<std::size_t>(d - first);
+        return idx < report.day_ms.size() ? report.day_ms[idx] : 0;
+    };
+    day_ms = day_val(today_day);
+    for (int d = week_start; d <= today_day; ++d) week_ms += day_val(d);
+    for (int d = month_start; d <= today_day; ++d) month_ms += day_val(d);
 }
 
 void read_library_labels(const FileStore& store, const std::string& root, const std::string& path,

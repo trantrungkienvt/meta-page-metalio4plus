@@ -30,23 +30,52 @@ void ReaderApp::Impl::draw_wifi() {
     case WifiPage::Home: {
         header("Wi-Fi", Back, wifi_from_sync ? tr("同步") : wifi_from_transfer ? tr("传输") : tr("设置"));
         const bool enabled = wifi_enabled(), online = wifi_online();
-        text(wifi_summary(), 36, 132, 34, 612, 1, true);
-        text(!enabled ? tr("同步和经已保存网络传书不会联网")
-             : !pinned_wifi_ssid.empty() ? trf("指定「{network}」，不改用其他网络", {{"network", pinned_wifi_ssid}})
-             : online ? tr("自动 · 信号最强") : tr("自动连接信号最强的已保存网络"), 36, 186, 22, 612, 3);
-        value_row(WifiToggle, "Wi-Fi", "", enabled ? tr("开") : tr("关"), 236, 104, true, false);
+        const bool en = settings.language == i18n::Language::English;
+        // Wi-Fi Radio Card [24, 98, 636, 98]
+        outline(24, 98, 636, 98, 2, 1);
+        text(ui_bold, en ? "Wi-Fi Radio" : "Wi-Fi", 42, top_for_middle(ui_bold, 26, 130), 26, 460, 1, false);
+        text(ui, wifi_summary(), 42, top_for_middle(ui, 20, 166), 20, 480, 3, false);
+        constexpr int px = 548, py = 123, pw = 94, ph = 48;
         if (enabled) {
-            value_row(WifiModeOpen, tr("连接方式"), "", pinned_wifi_ssid.empty() ? tr("自动") : tr("指定"), 340);
-            value_row(WifiManage, tr("已保存网络"), "", trf("{count} 个", {{"count", saved_count}}), 444);
-            value_row(WifiAdd, tr("添加网络"), "", "", 548);
+            canvas.fill_rect(px, py, pw, ph, 1);
+            center_font(ui_bold, en ? "ON" : tr("开"), px, top_for_middle(ui_bold, 20, py + ph / 2), pw, 20, 15, false);
+        } else {
+            outline(px, py, pw, ph, 2, 1);
+            center_font(ui_bold, en ? "OFF" : tr("关"), px, top_for_middle(ui_bold, 20, py + ph / 2), pw, 20, 1, false);
+        }
+        hits.push_back({24, 98, 636, 98, WifiToggle});
+
+        if (enabled) {
+            text(ui, en ? "NETWORKS" : "网络", 24, 218, 19, 636, 3, false);
+            outline(24, 248, 636, 264, 2, 1);
+            canvas.fill_rect(42, 335, 600, 2, 9);
+            canvas.fill_rect(42, 423, 600, 2, 9);
+            auto wifi_row = [&](int id, const char* label, const std::string& val, int ry) {
+                const int mid = ry + 44;
+                text(ui, label, 42, top_for_middle(ui, 24, mid), 24, 340, 1, false);
+                const std::string shown = val.empty() ? std::string("›") : (val + " ›");
+                const int vw = std::min(text_width(ui_bold, shown, 22), 240);
+                text(ui_bold, shown, 642 - vw, top_for_middle(ui_bold, 22, mid), 22, vw + 2, 1, false);
+                hits.push_back({24, ry, 636, 88, id});
+            };
+            wifi_row(WifiModeOpen, tr("连接方式"), pinned_wifi_ssid.empty() ? tr("自动") : tr("指定"), 248);
+            wifi_row(WifiManage, tr("已保存网络"), trf("{count} 个", {{"count", saved_count}}), 336);
+            wifi_row(WifiAdd, tr("添加网络"), "", 424);
+
             if (online || wifi_status.phase == WifiPhase::Connecting ||
                 (wifi_worker && wifi_kind == WifiOperation::Kind::Connect))
-                button(WifiDisconnect, tr("断开"), 24, 700, 636, 96);
-            else if (wifi_saved.empty()) disabled_button(tr("立即连接"), 24, 700, 636, 96);
-            else button(WifiConnect, tr("立即连接"), 24, 700, 636, 96);
+                button(WifiDisconnect, tr("断开"), 24, 534, 636, 76, false, 24, false);
+            else if (wifi_saved.empty()) {
+                outline(24, 534, 636, 76, 2, 9);
+                center_font(ui, tr("立即连接"), 24, top_for_middle(ui, 24, 572), 636, 24, 6, false);
+            } else
+                button(WifiConnect, tr("立即连接"), 24, 534, 636, 76, true, 24, true);
             if (!online)
-                wrapped(tr("同步和传书会自动联网，用完断开。立即连接后保持在线，直到断开或休眠。"), 36, 824, 612, 24, true, 3);
+                wrapped(tr("同步和传书会自动联网，用完断开。立即连接后保持在线，直到断开或休眠。"), 24, 628, 636, 20, true, 3);
+        } else {
+            wrapped(tr("同步和经已保存网络传书不会联网"), 24, 218, 636, 22, true, 3);
         }
+
         const bool calibrating = clock_running();
         const auto now = std::time(nullptr);
         const bool clock_valid = clock_time::valid(now);
@@ -65,9 +94,15 @@ void ReaderApp::Impl::draw_wifi() {
             const auto last_time = clock_panel::local_date(last) + " " + reading_footer::clock(last, clock_time::utc8_offset_seconds / 60);
             clock_detail = trf("UTC+7 · 上次 {time}", {{"time", last_time}});
         }
-        canvas.line(36, 916, 647, 916, 12, 2);
-        value_row(clock_action, tr("时间"), clock_detail, clock_value, 916, 104, false, false);
-        wrapped(notice_text, 36, 1060, 612, 24);
+        text(ui, en ? "CLOCK SYNC" : tr("时间"), 24, 742, 19, 636, 3, false);
+        outline(24, 772, 636, 100, 2, 1);
+        text(ui_bold, tr("时间"), 42, top_for_middle(ui_bold, 24, 804), 24, 260, 1, false);
+        text(ui, clock_detail, 42, top_for_middle(ui, 19, 840), 19, 360, 3, false);
+        const int cvw = std::min(text_width(ui_bold, clock_value, 22), 240);
+        text(ui_bold, clock_value, 642 - cvw, top_for_middle(ui_bold, 22, 822), 22, cvw + 2, 1, false);
+        if (clock_action) hits.push_back({24, 772, 636, 100, clock_action});
+
+        if (!notice_text.empty()) wrapped(notice_text, 24, 904, 636, 22, true, 3);
         break;
     }
     case WifiPage::Mode:
@@ -214,29 +249,76 @@ void ReaderApp::Impl::draw_entry() {
         title = tr("服务地址"); prompt = tr("KOReader 同步服务地址"); hint = tr("自建服务填写完整地址，含端口。");
         break;
     case TextEntry::Field::Username: title = tr("账户"); prompt = tr("KOReader 同步账户"); hint = tr("区分大小写。"); break;
+    case TextEntry::Field::CollageTitle: {
+        const bool en = settings.language == i18n::Language::English;
+        title = en ? "Collage title" : "拼贴标题";
+        prompt = en ? "Top-left sticker title" : "左上角贴纸标题";
+        hint = en ? "Leave blank to hide the title on the lock screen." : "留空则隐藏锁屏左上角标题。";
+        break;
+    }
+    case TextEntry::Field::FileRename: {
+        const bool en = settings.language == i18n::Language::English;
+        title = en ? "Rename" : "重命名";
+        prompt = explorer_rename_ext.empty()
+            ? (en ? "New name" : "新名称")
+            : ((en ? "New name (keeps " : "新名称（保留 ") + explorer_rename_ext + (en ? ")" : "）"));
+        hint = en ? "Avoid / \\ : * ? \" < > | and leading dots." : "不能包含 / \\ : * ? \" < > | 或以点开头。";
+        break;
+    }
+    case TextEntry::Field::NewFolder: {
+        const bool en = settings.language == i18n::Language::English;
+        title = en ? "New folder" : "新建文件夹";
+        prompt = (en ? "Create in /" : "创建于 /") + explorer_dir;
+        hint = en ? "Avoid / \\ : * ? \" < > | and leading dots." : "不能包含 / \\ : * ? \" < > | 或以点开头。";
+        break;
+    }
     default: title = tr("密码"); prompt = tr("KOReader 同步密码"); hint = tr("设备只保存密码的 MD5，与 KOReader 相同。");
     }
     if (entry.value.size() >= entry_limit() && entry_ready()) hint = tr("已到长度上限。");
-    header(title, Back, wifi ? tr("网络") : tr("同步"));
-    text(prompt, 36, 132, 24, 612, 3);
-    outline(24, 176, 636, 88);
-    ui.set_pixel_size(34);
+    const char* back_lbl = entry.field == TextEntry::Field::CollageTitle ? tr("休眠")
+        : (entry.field == TextEntry::Field::FileRename || entry.field == TextEntry::Field::NewFolder) ? "Files"
+        : wifi ? tr("网络") : tr("同步");
+    header(title, Back, back_lbl);
+
+    // Top row: field label on left + sleek compact action chips on right [y = 112..158]
+    constexpr int chip_y = 112, chip_h = 46, chip_mid = chip_y + chip_h / 2;
+    const bool has_second = entry_secret() || entry_url();
+    constexpr int clear_w = 96, clear_x = 660 - clear_w;
+    const int sec_w = entry_url() ? 104 : 96;
+    const int sec_x = clear_x - 10 - sec_w;
+    const int prompt_w = (has_second ? sec_x : clear_x) - 24 - 16;
+    text(ui, prompt, 24, top_for_middle(ui, 21, chip_mid), 21, std::max(120, prompt_w), 3, false);
+
+    if (!entry.value.empty()) {
+        button(EntryClear, tr("清空"), clear_x, chip_y, clear_w, chip_h, false, 20, false);
+    } else {
+        outline(clear_x, chip_y, clear_w, chip_h, 2, 9);
+        center_font(ui, tr("清空"), clear_x, top_for_middle(ui, 20, chip_mid), clear_w, 20, 6, false);
+    }
+    if (entry_secret()) {
+        button(EntryMask, entry.masked ? tr("显示") : tr("隐藏"), sec_x, chip_y, sec_w, chip_h, !entry.masked, 20, !entry.masked);
+    } else if (entry_url()) {
+        button(EntryDefault, tr("恢复默认"), sec_x, chip_y, sec_w, chip_h, false, 20, false);
+    }
+
+    // Balanced, vertically centered input box [24, 174, 636, 84]
+    constexpr int box_x = 24, box_y = 174, box_w = 636, box_h = 84, box_mid = box_y + box_h / 2;
+    outline(box_x, box_y, box_w, box_h, 2, 1);
+    ui.set_pixel_size(30);
     const auto scalars = decode_utf8(entry.value);
     const std::u32string shown = entry.masked ? std::u32string(scalars.size(), U'•') : scalars;
     std::size_t begin = shown.size();
-    for (int used = ui.advance(U'|'); begin > 0 && used + ui.advance(shown[begin - 1]) <= 596; --begin)
+    for (int used = 8; begin > 0 && used + ui.advance(shown[begin - 1]) <= box_w - 44; --begin)
         used += ui.advance(shown[begin - 1]);
-    int x = 44;
-    const int baseline = 200 + ui.metrics().ascender;
+    int x = box_x + 20;
+    const int baseline = top_for_middle(ui, 30, box_mid) + ui.metrics().ascender;
     for (std::size_t i = begin; i < shown.size(); ++i) {
         ui.draw(canvas, shown[i], x, baseline, 1, false);
         x += ui.advance(shown[i]);
     }
-    ui.draw(canvas, U'|', x, baseline, 5, false);
-    button(EntryClear, tr("清空"), 540, 284, 120, 88);
-    if (entry_secret()) button(EntryMask, entry.masked ? tr("显示") : tr("隐藏"), 408, 284, 120, 88);
-    else if (entry_url()) button(EntryDefault, tr("恢复默认"), 380, 284, 148, 88);
-    title_lines(hint, 36, 396, 612, 24, false, 3, 3);
+    canvas.fill_rect(x + 2, box_mid - 17, 2, 34, 1);
+
+    title_lines(hint, 24, 278, 636, 21, false, 3, 3);
     canvas.fill_rect(0, keyboard_top, 684, 3, 1);
     const auto keys = keyboard();
     for (const auto& key : keys) {
@@ -318,6 +400,19 @@ void ReaderApp::Impl::entry_done() {
         account.changed = account.changed || value != account.username;
         account.username = value;
         break;
+    case TextEntry::Field::CollageTitle:
+        draft.collage_title = value;
+        entry = {};
+        draw_power(); overlay();
+        return;
+    case TextEntry::Field::FileRename:
+        entry = {};
+        explorer_commit_rename(value);
+        return;
+    case TextEntry::Field::NewFolder:
+        entry = {};
+        explorer_commit_new_folder(value);
+        return;
     default:
         account.changed = account.changed || !value.empty();
         account.password = value;

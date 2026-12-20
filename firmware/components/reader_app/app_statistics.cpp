@@ -101,7 +101,8 @@ std::string ReaderApp::Impl::statistics_duration(std::uint64_t duration_ms) cons
 }
 
 void ReaderApp::Impl::open_statistics(bool book) {
-    if ((book && view != View::BookDetails) || (!book && view != View::Library)) return;
+    if (book && view != View::BookDetails) return;
+    if (!book && view != View::Library && view != View::Import && view != View::Settings && view != View::Statistics) return;
     statistics_browse = {};
     statistics_from_details = book;
     statistics_book_parent = StatisticsPage::Books;
@@ -239,60 +240,77 @@ bool ReaderApp::Impl::draw_statistics_status_footer() {
 void ReaderApp::Impl::draw_statistics_overview() {
     const auto& report = statistics_data();
     const bool has_today = statistics_today >= 0;
+    const bool en = settings.language == i18n::Language::English;
     int first = 0, month_start = 0;
     if (has_today) {
         const auto date = calendar_date(statistics_today);
         month_start = first_day_of_month(date.year, date.month);
         first = std::max(0, std::min(statistics_today - 6, month_start));
     }
-    text(tr("今日阅读"), 36, 132, 24, 612, 3);
+    std::uint64_t week_ms = 0, month_ms = 0;
+    if (has_today) {
+        for (int i = std::max(0, statistics_today - 6); i <= statistics_today; ++i) week_ms += day_duration(report, first, i);
+        for (int i = month_start; i <= statistics_today; ++i) month_ms += day_duration(report, first, i);
+    }
+
+    // Hero card: Today / Week / Month [24, 98, 636, 124]
+    outline(24, 98, 636, 124, 2, 1);
+    text(ui, en ? "TODAY READING" : tr("今日阅读"), 44, 116, 20, 340, 3, false);
     const auto today_duration = has_today ? statistics_duration(day_duration(report, first, statistics_today)) : "—";
-    text(today_duration, 36, 168, text_width(today_duration, 44) <= 612 ? 44 : 32, 612, 1, true);
-    text(tr("近 7 天 · 分钟"), 36, 256, 24, 612, 3);
+    text(ui_bold, today_duration, 44, 146, text_width(ui_bold, today_duration, 42) <= 340 ? 42 : 30, 340, 1, false);
+    const std::string wk = (en ? "Week: " : "本周 ") + (has_today ? statistics_duration(week_ms) : "—");
+    const std::string mo = (en ? "Month: " : "本月 ") + (has_today ? statistics_duration(month_ms) : "—");
+    const int wk_w = std::min(text_width(ui, wk, 22), 240);
+    const int mo_w = std::min(text_width(ui, mo, 22), 240);
+    text(ui, wk, 640 - wk_w, 126, 22, wk_w + 2, 1, false);
+    text(ui, mo, 640 - mo_w, 162, 22, mo_w + 2, 1, false);
+
+    // Last 7 days bar chart card [24, 272, 636, 260]
+    text(ui, en ? "LAST 7 DAYS · MINUTES" : tr("近 7 天 · 分钟"), 24, 240, 20, 636, 3, false);
+    outline(24, 272, 636, 260, 2, 1);
     if (!has_today) {
-        text(tr("时间未校准，暂无法按日汇总"), 36, 304, 24, 612, 3);
-        canvas.line(36, 358, 648, 358, 12, 2);
+        center_font(ui, tr("时间未校准，暂无法按日汇总"), 36, top_for_middle(ui, 24, 402), 612, 24, 3, false);
     } else {
-        constexpr int axis_y = 440, column_width = 84, column_step = 88;
+        constexpr int axis_y = 480, column_width = 84, column_step = 86;
         std::uint64_t peak = 1;
         for (int i = 0; i < 7; ++i) peak = std::max(peak, day_duration(report, first, statistics_today - i));
         for (int i = 0; i < 7; ++i) {
             const int day_number = statistics_today - 6 + i;
             const auto value = day_duration(report, first, day_number);
-            const int height = value ? std::max(6, static_cast<int>(108.0 * value / peak)) : 0;
-            const int x = 36 + i * column_step;
+            const int height = value ? std::max(8, static_cast<int>(140.0 * value / peak)) : 0;
+            const int x = 42 + i * column_step;
             const bool today = day_number == statistics_today;
             if (height) canvas.fill_rect(x + 24, axis_y - height, 36, height, 1);
+            else canvas.fill_rect(x + 24, axis_y - 4, 36, 4, 10);
             const auto minutes = value / minute_ms;
-            center(value && !minutes ? "<1" : std::to_string(minutes), x, axis_y - height - 30, column_width, 20,
-                   value ? 1 : 5, today);
-            if (today) center(tr("今日"), x, 452, column_width, 20, 1, true);
+            auto& val_f = today ? ui_bold : ui;
+            center_font(val_f, value && !minutes ? "<1" : std::to_string(minutes), x, axis_y - std::max(height, 4) - 28,
+                        column_width, 19, value ? 1 : 5, false);
+            if (today) center_font(ui_bold, tr("今日"), x, 492, column_width, 19, 1, false);
             else if (day_number >= 0) {
                 const auto date = calendar_date(day_number);
-                center(std::to_string(date.month) + "/" + std::to_string(date.day), x, 452, column_width, 20, 3);
+                center_font(ui, std::to_string(date.month) + "/" + std::to_string(date.day), x, 492, column_width, 19, 3, false);
             }
         }
-        canvas.line(36, axis_y, 648, axis_y, 1, 2);
+        canvas.fill_rect(42, axis_y, 600, 2, 1);
     }
-    std::uint64_t month_ms = 0;
-    for (int i = month_start; i <= statistics_today; ++i) month_ms += day_duration(report, first, i);
-    const auto metric = [&](const char* label, const std::string& value, int x, int y) {
-        text(label, x, y, 24, 294, 3);
-        text(value, x, y + 34, 28, 294, 1, true);
+
+    // 3-column Summary card [24, 582, 636, 104]
+    text(ui, en ? "SUMMARY" : "汇总", 24, 550, 20, 636, 3, false);
+    outline(24, 582, 636, 104, 2, 1);
+    canvas.fill_rect(236, 598, 2, 72, 1);
+    canvas.fill_rect(448, 598, 2, 72, 1);
+    const auto sum_col = [&](int cx, const std::string& val, const char* lbl) {
+        center_font(ui_bold, val, cx, top_for_middle(ui_bold, 28, 616), 212, 28, 1, false);
+        center_font(ui, lbl, cx, top_for_middle(ui, 19, 656), 212, 19, 3, false);
     };
-    const int metrics_top = has_today ? 504 : 392;
-    metric(tr("本月"), has_today ? statistics_duration(month_ms) : "—", 36, metrics_top);
-    metric(tr("累计时长"), statistics_duration(report.total_ms), 354, metrics_top);
-    metric(tr("有效阅读天数"), std::to_string(report.days), 36, metrics_top + 98);
-    metric(tr("读过的书"), std::to_string(report.book_count), 354, metrics_top + 98);
-    if (!report.total_ms) text(tr("尚无有效阅读记录"), 36, metrics_top + 184, 24, 612, 3);
+    sum_col(24, statistics_duration(report.total_ms), tr("累计时长"));
+    sum_col(236, std::to_string(report.days), tr("有效阅读天数"));
+    sum_col(448, std::to_string(report.book_count), tr("读过的书"));
 
     const bool has_status_footer = draw_statistics_status_footer();
-    const bool compact_navigation = has_today && report.unknown_ms && has_status_footer;
-    const int divider_y = metrics_top + (!report.total_ms ? 236 : compact_navigation ? 184 : 208);
-    const int row_height = compact_navigation ? 96 : 104;
-    canvas.line(36, divider_y, 648, divider_y, 1, 2);
-    int y = divider_y + 16;
+    int y = 708;
+    constexpr int row_height = 94;
     if (report.unknown_ms) {
         value_row(StatisticsUnknown, tr("日期未知"), "", statistics_duration(report.unknown_ms), y, row_height);
         y += row_height;
@@ -312,8 +330,8 @@ void ReaderApp::Impl::draw_statistics_calendar() {
     const int first = annual ? first_day_of_year(statistics_year) : first_day_of_month(statistics_year, statistics_month);
     const auto year = std::to_string(statistics_year);
     const auto heading = annual ? year : trf("{year} 年 {month} 月", {{"year", year}, {"month", std::to_string(statistics_month)}});
-    const int heading_width = std::min(text_width(heading, 32), annual ? 240 : 300);
-    text(heading, 36, 128, 32, heading_width, 1, true);
+    const int heading_width = std::min(text_width(ui_bold, heading, 32) + 12, annual ? 240 : 340);
+    text(ui_bold, heading, 36, 128, 32, heading_width, 1, false);
     std::uint64_t duration_ms = 0;
     unsigned active_days = 0;
     for (const auto day_ms : report.day_ms) {
@@ -402,36 +420,17 @@ void ReaderApp::Impl::draw_statistics_calendar() {
 }
 
 void ReaderApp::Impl::draw_statistics_data_management(bool all) {
-    canvas.line(36, 864, 648, 864, 1, 2);
-    text(tr("数据管理"), 36, 892, 24, 612, 5);
-    text(all ? tr("清除本机全部统计记录，原书、进度和书签保留。")
-             : tr("清除本书统计记录，原书、进度和书签保留。"), 36, 932, 24, 612, 3);
-    danger_button(StatisticsClear, all ? tr("清除全部统计") : tr("清除本书统计"), 36, 988, 612);
+    text(ui, tr("数据管理"), 24, 862, 19, 636, 3, false);
+    outline(24, 892, 636, 196, 2, 1);
+    wrapped(all ? tr("清除本机全部统计记录，原书、进度和书签保留。")
+                : tr("清除本书统计记录，原书、进度和书签保留。"), 42, 912, 600, 21, true, 3);
+    button(StatisticsClear, all ? tr("清除全部统计") : tr("清除本书统计"), 42, 994, 600, 74, false, 23, false);
 }
 
 void ReaderApp::Impl::draw_statistics_books() {
     const auto& report = statistics_data();
     auto& book_font = library_text_font();
     if (statistics_page == StatisticsPage::Book) {
-        const int title_height = title_lines(book_font, statistics_book_title, 36, 136, 612, 32, true, 2);
-        const int path_y = 136 + title_height + 12;
-        text(book_font, statistics_book_path, 36, path_y, 24, 612, 3);
-        const int divider_y = path_y + 44;
-        canvas.line(36, divider_y, 648, divider_y, 1, 2);
-        constexpr int row_height = 76;
-        int y = divider_y;
-        const auto stat_row = [&](const char* label, const std::string& value, bool draw_rule = true) {
-            const int middle = y + row_height / 2;
-            const int value_width = std::min(text_width(value, 28), 356);
-            text(label, 36, top_for_middle(ui, 24, middle), 24, 240, 3);
-            text(value, 648 - value_width, top_for_middle(ui, 28, middle, true), 28, value_width, 1, true);
-            if (draw_rule) canvas.line(36, y + row_height - 1, 647, y + row_height - 1, 12, 2);
-            y += row_height;
-        };
-        stat_row(tr("累计时长"), statistics_duration(report.total_ms));
-        stat_row(tr("有效阅读天数"), trf("{days} 天", {{"days", std::to_string(report.days)}}));
-        stat_row(tr("首次记录"), date_label(report.first_day));
-        stat_row(tr("最近阅读"), date_label(report.last_day));
         const auto* record = report.books.empty() ? nullptr : &report.books.front();
         int progress = record ? record->progress_percent : -1;
         if (has_book() && statistics_book_path == book_path && session.visible_record() && page.end > page.start) {
@@ -446,9 +445,35 @@ void ReaderApp::Impl::draw_statistics_books() {
                 tr("已保存位置") : detail_position;
         }
         const bool has_unknown = report.total_ms && report.unknown_ms;
+
+        constexpr int card_x = 24, card_y = 102, card_w = 636, pad = 20, row_height = 74;
+        constexpr int inner_x = card_x + pad, inner_w = card_w - pad * 2;
+        const int title_height = title_lines(book_font, statistics_book_title, inner_x, card_y + 20, inner_w, 30, true, 2);
+        const int path_y = card_y + 20 + title_height + 10;
+        text(book_font, statistics_book_path, inner_x, path_y, 20, inner_w, 3);
+        const int divider_y = path_y + 38;
+        canvas.fill_rect(inner_x, divider_y, inner_w, 2, 1);
+
+        int y = divider_y + 4;
+        const auto stat_row = [&](const char* label, const std::string& value, bool draw_rule = true) {
+            const int middle = y + row_height / 2;
+            const int value_width = std::min(text_width(ui_bold, value, 24) + 6, 360);
+            const int label_width = std::max(180, inner_w - value_width - 16);
+            text(ui, label, inner_x, top_for_middle(ui, 22, middle), 22, label_width, 3, false);
+            text(ui_bold, value, inner_x + inner_w - value_width, top_for_middle(ui_bold, 24, middle), 24, value_width + 2, 1, false);
+            if (draw_rule) canvas.fill_rect(inner_x, y + row_height - 1, inner_w, 1, 9);
+            y += row_height;
+        };
+        stat_row(tr("累计时长"), statistics_duration(report.total_ms));
+        stat_row(tr("有效阅读天数"), trf("{days} 天", {{"days", std::to_string(report.days)}}));
+        stat_row(tr("首次记录"), date_label(report.first_day));
+        stat_row(tr("最近阅读"), date_label(report.last_day));
         stat_row(tr("当前进度"), position, has_unknown);
         if (has_unknown) stat_row(tr("日期未知"), statistics_duration(report.unknown_ms), false);
-        if (!report.total_ms) text(tr("本书暂无有效阅读记录"), 36, y + 20, 24, 612, 3);
+        const int card_h = (y - card_y) + 8;
+        outline(card_x, card_y, card_w, card_h, 2, 1);
+
+        if (!report.total_ms) text(ui, tr("本书暂无有效阅读记录"), 24, card_y + card_h + 24, 22, 636, 3, false);
         if (report.total_ms && statistics_resolved_id) draw_statistics_data_management(false);
         draw_statistics_status_footer();
         return;
@@ -497,30 +522,55 @@ void ReaderApp::Impl::draw_statistics_books() {
 }
 
 void ReaderApp::Impl::draw_statistics_settings() {
-    value_row(StatisticsToggle, tr("采集阅读时长"),
-              tr("关闭后保留已有记录"),
-              statistics_draft.enabled ? tr("开") : tr("关"), 104, 112, true, false);
-    text(tr("计时阈值"), 36, 248, 24, 612, 5);
     const bool enabled = statistics_draft.enabled;
-    const auto stepper = [&](const char* title, int y, unsigned value, int down, bool can_down, bool can_up) {
-        const int middle = y + 44;
-        text(title, 36, top_for_middle(ui, 28, middle), 28, 318, enabled ? 1 : 5);
-        if (enabled && can_down) button(down, "−", 364, y, 88, 88, false, 40);
-        else disabled_button("−", 364, y, 88, 88, 40);
-        center(std::to_string(value), 454, top_for_middle(ui, 32, middle, true), 104, 32, enabled ? 1 : 5, true);
-        if (enabled && can_up) button(down + 1, "+", 560, y, 88, 88, false, 40);
-        else disabled_button("+", 560, y, 88, 88, 40);
+
+    // Collect reading time card [24, 100, 636, 96]
+    outline(24, 100, 636, 96, 2, 1);
+    text(ui_bold, tr("采集阅读时长"), 42, top_for_middle(ui_bold, 24, 134), 24, 460, 1, false);
+    text(ui, tr("关闭后保留已有记录"), 42, top_for_middle(ui, 19, 166), 19, 460, 3, false);
+    if (enabled) {
+        canvas.fill_rect(542, 126, 98, 44, 1);
+        center_font(ui_bold, tr("开"), 542, top_for_middle(ui_bold, 21, 148), 98, 21, 15, false);
+    } else {
+        outline(542, 126, 98, 44, 2, 1);
+        center_font(ui_bold, tr("关"), 542, top_for_middle(ui_bold, 21, 148), 98, 21, 1, false);
+    }
+    hits.push_back({24, 100, 636, 96, StatisticsToggle});
+
+    // Timing limits card [24, 252, 636, 176]
+    text(ui, tr("计时阈值"), 24, 222, 19, 636, 3, false);
+    outline(24, 252, 636, 176, 2, 1);
+    canvas.fill_rect(42, 339, 600, 2, 9);
+    const auto stepper = [&](const char* title, int ry, unsigned value, int down, bool can_down, bool can_up) {
+        const int mid = ry + 44;
+        text(ui, title, 42, top_for_middle(ui, 23, mid), 23, 326, enabled ? 1 : 6, false);
+        constexpr int sx = 382, sw = 258, sh = 48, btn = 52;
+        const int sy = mid - sh / 2;
+        outline(sx, sy, sw, sh, 2, enabled ? 1 : 9);
+        canvas.fill_rect(sx + btn, sy, 2, sh, enabled ? 1 : 9);
+        canvas.fill_rect(sx + sw - btn, sy, 2, sh, enabled ? 1 : 9);
+        center_font(ui_bold, "−", sx, top_for_middle(ui_bold, 26, mid), btn, 26, (enabled && can_down) ? 1 : 6, false);
+        center_font(ui_bold, std::to_string(value) + " s", sx + btn, top_for_middle(ui_bold, 22, mid), sw - 2 * btn, 22, enabled ? 1 : 6, false);
+        center_font(ui_bold, "+", sx + sw - btn, top_for_middle(ui_bold, 26, mid), btn, 26, (enabled && can_up) ? 1 : 6, false);
+        if (enabled && can_down) hits.push_back({sx, ry, btn, 88, down});
+        if (enabled && can_up) hits.push_back({sx + sw - btn, ry, btn, 88, down + 1});
     };
-    stepper(tr("最短停留（秒）"), 292, statistics_draft.minimum_seconds, StatisticsMinDown,
+    stepper(tr("最短停留（秒）"), 252, statistics_draft.minimum_seconds, StatisticsMinDown,
             statistics_draft.minimum_seconds > 1, statistics_draft.minimum_seconds < std::min(60u, statistics_draft.maximum_seconds));
-    stepper(tr("单次上限（秒）"), 404, statistics_draft.maximum_seconds, StatisticsMaxDown,
+    stepper(tr("单次上限（秒）"), 340, statistics_draft.maximum_seconds, StatisticsMaxDown,
             statistics_draft.maximum_seconds > std::max(5u, statistics_draft.minimum_seconds), statistics_draft.maximum_seconds < 600);
-    wrapped(tr("同一页的有效停留达到最短时长后，按实际时长计入，到达上限后停止。时长为本机估算值。"),
-            36, 516, 612, 24, true, 3);
+
+    const int note_h = wrapped(tr("同一页的有效停留达到最短时长后，按实际时长计入，到达上限后停止。时长为本机估算值。"),
+                               24, 444, 636, 20, true, 3);
+    const int save_y = 444 + note_h + 22;
     const bool changed = statistics_draft.enabled != statistics_options.enabled ||
         statistics_draft.minimum_seconds != statistics_options.minimum_seconds || statistics_draft.maximum_seconds != statistics_options.maximum_seconds;
-    if (changed) button(StatisticsApply, tr("保存设置"), 36, 628, 612, 96, true);
-    else disabled_button(tr("已保存"), 36, 628, 612, 96);
+    if (changed) {
+        button(StatisticsApply, tr("保存设置"), 24, save_y, 636, 76, true, 24, true);
+    } else {
+        outline(24, save_y, 636, 76, 2, 9);
+        center_font(ui, tr("已保存"), 24, top_for_middle(ui, 23, save_y + 38), 636, 23, 6, false);
+    }
     draw_statistics_data_management(true);
 }
 
@@ -536,13 +586,12 @@ void ReaderApp::Impl::draw_statistics() {
         }
     }
     const auto* overview = tr("总览");
-    const auto* library = tr("书库");
     const auto* books = tr("书单");
     const auto* day = tr("日期详情");
     const auto* year = tr("年度热力图");
     const auto* month = tr("月历");
     switch (statistics_page) {
-    case StatisticsPage::Overview: header(statistics_entry(false), Back, library); break;
+    case StatisticsPage::Overview: draw_top_tabs(1); break;
     case StatisticsPage::Year: header(year, Back, overview); break;
     case StatisticsPage::Month: header(month, Back, year); break;
     case StatisticsPage::Day: header(day, Back, statistics_day < 0 ? overview : month); break;
@@ -649,9 +698,9 @@ void ReaderApp::Impl::statistics_control(int id) {
                 if (statistics_month > 12) { statistics_month = 1; ++statistics_year; }
             }
         } else if (statistics_page == StatisticsPage::Day || statistics_page == StatisticsPage::Books) {
-            if (id == Prev && statistics_list_page > 0) --statistics_list_page;
-            else if (id == Next && (statistics_list_page + 1) * books_per_statistics_page < statistics_data().matching_books) ++statistics_list_page;
-            else return;
+            const auto pages = std::max<unsigned>(1, static_cast<unsigned>((statistics_data().matching_books + books_per_statistics_page - 1) / books_per_statistics_page));
+            if (pages < 2) return;
+            statistics_list_page = id == Next ? (statistics_list_page + 1) % pages : (statistics_list_page + pages - 1) % pages;
         } else return;
         load_statistics_page();
         return;

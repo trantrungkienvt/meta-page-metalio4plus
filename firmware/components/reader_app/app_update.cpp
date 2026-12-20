@@ -87,22 +87,40 @@ void ReaderApp::Impl::draw_update_home(update::Offer offer, int preview_bottom) 
         return;
     }
     if (!manifest || offer == update::Offer::Current || offer == update::Offer::Skipped) {
-        update_head(development ? tr("当前版本 · 开发构建") : tr("当前版本"), running_version);
-        canvas.line(36, 300, 647, 300, 1, 2);
+        const bool en = settings.language == i18n::Language::English;
+        outline(24, 100, 636, 360, 2, 1);
+        text(ui, development ? tr("当前版本 · 开发构建") : tr("当前版本"), 44, 122, 20, 420, 3, false);
+        const int vw = text_width(ui_bold, running_version, 22) + 28;
+        canvas.fill_rect(640 - vw, 118, vw, 38, 1);
+        center_font(ui_bold, running_version, 640 - vw, top_for_middle(ui_bold, 22, 137), vw, 22, 15, false);
         const bool checked_now = update_fresh && offer == update::Offer::Current;
-        text(!manifest ? tr("尚未检查更新") : offer == update::Offer::Skipped ? tr("没有可安装的更新")
-             : checked_now ? tr("已是最新版本") : tr("上次检查未发现新版本"), 36, 328, 34, 612, 1, true);
-        int y = 398;
+        text(ui_bold, !manifest ? tr("尚未检查更新") : offer == update::Offer::Skipped ? tr("没有可安装的更新")
+             : checked_now ? tr("已是最新版本") : tr("上次检查未发现新版本"), 44, 168, 32, 596, 1, false);
+        canvas.fill_rect(44, 222, 596, 2, 1);
+        int y = 242;
         if (manifest) {
             const auto at = update_checked_at();
-            text(checked_now && !at.empty() ? trf("检查于 {time}", {{"time", at}}) : update_checked(), 36, y, 26, 612);
-            y += 80;
+            text(ui, checked_now && !at.empty() ? trf("检查于 {time}", {{"time", at}}) : update_checked(), 44, y, 22, 596, 3, false);
+            y += 42;
         }
         if (offer == update::Offer::Skipped)
-            y += wrapped(trf("{version} 上次没有启动成功，已跳过。服务器发布更高的版本后可以更新。", {{"version", manifest->version}}), 36, y, 612, 26) + 24;
-        if (manifest && manifest->version == running_version) value_row(UpdateNotes, tr("本版更新日志"), "", "", y, 96);
-        wrapped(update_notice, 36, 940, 612, 24);
-        check_button(1080, manifest ? tr("重新检查") : tr("检查更新"));
+            y += wrapped(trf("{version} 上次没有启动成功，已跳过。服务器发布更高的版本后可以更新。", {{"version", manifest->version}}), 44, y, 596, 22) + 12;
+        if (networks && enabled) button(UpdateCheck, manifest ? tr("重新检查") : tr("检查更新"), 44, 362, 596, 76, true, 24, true);
+        else button(WifiSettings, enabled ? tr("先设置 Wi-Fi ›") : tr("先打开 Wi-Fi ›"), 44, 362, 596, 76, false, 24, false);
+
+        // Device info card [24, 514, 636, 168]
+        text(ui, en ? "DEVICE INFO" : "设备信息", 24, 484, 19, 636, 3, false);
+        outline(24, 514, 636, 168, 2, 1);
+        canvas.fill_rect(42, 597, 600, 2, 9);
+        text(ui, en ? "Hardware" : "硬件", 42, top_for_middle(ui, 22, 556), 22, 200, 1, false);
+        const std::string hw = "Metalio E-Ink 4 Plus";
+        text(ui_bold, hw, 642 - text_width(ui_bold, hw, 22), top_for_middle(ui_bold, 22, 556), 22, 380, 1, false);
+        text(ui, en ? "Display" : "屏幕", 42, top_for_middle(ui, 22, 640), 22, 200, 1, false);
+        const std::string disp = "684 × 1216 · 4-bit E-Ink";
+        text(ui_bold, disp, 642 - text_width(ui_bold, disp, 22), top_for_middle(ui_bold, 22, 640), 22, 380, 1, false);
+
+        if (manifest && manifest->version == running_version) value_row(UpdateNotes, tr("本版更新日志"), "", "", 706, 92);
+        if (!update_notice.empty()) wrapped(update_notice, 24, 830, 636, 22, true, 3);
         return;
     }
     if (note_lines.empty()) layout_notes(manifest->notes, manifest->notes_truncated, notes_first_top);
@@ -423,12 +441,13 @@ bool ReaderApp::Impl::update_control(int id) {
         draw_library(); overlay();
         return true;
     case Prev:
-    case Next:
+    case Next: {
         if (update_page != UpdatePage::Notes && (update_page != UpdatePage::Result || update_rolled_back)) return true;
-        if (id == Prev && note_page) --note_page;
-        else if (id == Next && note_page + 1 < note_starts.size()) ++note_page;
-        else return true;
+        const auto pages = note_starts.size();
+        if (pages < 2) return true;
+        note_page = id == Next ? (note_page + 1) % pages : (note_page + pages - 1) % pages;
         break;
+    }
     default:
         return false;
     }
