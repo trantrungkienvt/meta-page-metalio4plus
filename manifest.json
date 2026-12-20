@@ -1,16 +1,16 @@
 {
-    "manifest":  2,
-    "board":  "metalio_e_ink4_plus",
-    "layout":  "ota7",
-    "version":  "1.9.0",
-    "published_at":  "2026-12-18",
-    "url":  "https://raw.githubusercontent.com/trantrungkienvt/meta-page-metalio4plus/gh-pages/meta-page-1.9.0-metalio_e_ink4_plus.bin",
-    "size":  3346064,
-    "sha256":  "f5f1324e92e443ce13536e96897b366d77dee47431cd3c630895d480286fae0a",
-    "data_schema":  {
-                        "progress":  2,
-                        "config":  1
-                    },
-    "notes":  "• Two-stage sleep: instant Light Sleep -\u003e Deep Sleep (~0–1% overnight, short-press Power wakes \u0026 auto-resumes book).\n• Uniform black Dark Mode, 0 ms TPS65185 HV cutoff against sunlight ghosting \u0026 Panel VCOM slider.\n• Upgraded EPUB CSS \u0026 multi-line Dropcap, inline Footnote Popup (\u003csup\u003e) \u0026 balanced reading margins.\n• Faster page turns, chapter prefetch, Vietnamese NFD accents \u0026 KOReader sync verification.\n• Redesigned Reading Tools, Download Fonts (ZH/JA/KO), File Explorer, 6-key remap \u0026 3x3 touch zones.",
-    "notes_vi":  "• Sleep 2 tầng: Light Sleep tức thì -\u003e Deep Sleep (~0–1%/đêm, bấm nhẹ nút nguồn dậy \u0026 mở thẳng đúng trang sách).\n• Dark Mode đen đều, ngắt cao áp TPS65185 ở 0 ms chống bóng mờ ngoài nắng \u0026 thanh trượt chỉnh Panel VCOM.\n• Nâng cấp CSS EPUB \u0026 Dropcap nhiều dòng, popup chú thích nổi (\u003csup\u003e) \u0026 cân đều lề đọc.\n• Lật trang mượt hơn, tải trước chương, sửa dấu tiếng Việt NFD \u0026 kiểm tra đồng bộ KOReader.\n• Reading Tools gọn gàng, Download Fonts (Trung–Nhật–Hàn), File Explorer, tùy chỉnh 6 phím \u0026 chạm 3x3."
+    "manifest": 2,
+    "board": "metalio_e_ink4_plus",
+    "layout": "ota7",
+    "version": "2.0.0",
+    "published_at": "2026-12-20",
+    "url": "https://raw.githubusercontent.com/trantrungkienvt/meta-page-metalio4plus/gh-pages/meta-page-2.0.0-metalio_e_ink4_plus.bin",
+    "size": 3654336,
+    "sha256": "4630668a1540a6a81b8e492a15b98cef381d641b634ac3ffd5e4dbe123e8525b",
+    "data_schema": {
+        "progress": 2,
+        "config": 1
+    },
+    "notes": "• Complete Literata Duo E-Ink UI redesign across all tabs, reading menus, and sub-screens.\n• Unified 1-row in-book menu (Contents · Layout · Sync · Mode), larger Live Preview & wrap-around pagination.\n• New Bookshelf Collage lock screen with 15° tilted covers, Recent/Random toggle & custom title.\n• Upgraded File Explorer with Copy/Paste, Move, Rename, New Folder & Delete.\n• AI key Frontlight toggle, +50% stronger vibration, Header & Footer dropdowns & readable MetaPage/books/ folders.",
+    "notes_vi": "• Thiết kế lại toàn bộ giao diện Literata Duo sắc nét trên mọi tab, menu đọc sách và màn hình con.\n• Menu đọc sách 1 hàng (Contents · Layout · Sync · Mode), mở rộng Live Preview & lật trang xoay vòng.\n• Màn hình khóa Bookshelf Collage ghép bìa nghiêng 15°, chọn Recent/Random & tùy chỉnh tiêu đề.\n• Nâng cấp File Explorer với Copy/Paste, Move, Rename, New Folder & Delete.\n• Phím AI bật/tắt đèn nền, rung mạnh hơn +50%, droplist Header & Footer & lưu tiến độ dễ đọc tại MetaPage/books/."
 }
