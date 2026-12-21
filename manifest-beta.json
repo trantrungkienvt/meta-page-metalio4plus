@@ -3,15 +3,15 @@
     "channel":  "beta",
     "board":  "metalio_e_ink4_plus",
     "layout":  "ota7",
-    "version":  "2.1.0-beta.7",
+    "version":  "2.1.0-beta.8",
     "published_at":  "2026-12-21",
-    "url":  "https://raw.githubusercontent.com/trantrungkienvt/meta-page-metalio4plus/gh-pages/meta-page-2.1.0-beta.7-metalio_e_ink4_plus.bin",
-    "size":  3674400,
-    "sha256":  "d5b930c0fb7e177ff75d33c04732398baf9d4770b46297804308750ec3408202",
+    "url":  "https://raw.githubusercontent.com/trantrungkienvt/meta-page-metalio4plus/gh-pages/meta-page-2.1.0-beta.8-metalio_e_ink4_plus.bin",
+    "size":  3674944,
+    "sha256":  "3206c4df8ffe8c53db54e55ace33096e72217456197e85307c70f0750aa29036",
     "data_schema":  {
                         "progress":  2,
                         "config":  1
                     },
-    "notes":  "• Ported 4-edge stepped pixel ruler (1-20 px staircase + corner alignment marks) into Screen alignment (Settings -\u003e Reading) for exact 1 px bezel calibration with live preview and synchronized touch compensation.\n• Upgraded Panel VCOM Calibration with factory/readback auto-apply (BT slot 470 / TPS65185), slider reference tick mark, and on-demand Read VCOM button.\n• Includes 16 KB multi-sector DMA USB transfer, 2 MB PSRAM inline EPUB image cache, Publisher Embedded fonts toggle, borderless live preview, Stable/Beta OTA channel toggle, and EPUB CSS fixes.",
-    "notes_vi":  "• Port thước đo pixel bậc thang 4 cạnh (1-20 px kèm vạch góc đồng tâm) vào Screen alignment (Settings -\u003e Reading) để canh viền chính xác từng 1 px, xem trực tiếp và tự bù tọa độ cảm ứng đồng bộ.\n• Nâng cấp Panel VCOM Calibration: tự nhận VCOM gốc/readback (BT slot 470 / TPS65185), vạch mốc tham chiếu trên thanh trượt và nút Read VCOM.\n• Bao gồm truyền sách USB DMA 16 KB, bộ đệm ảnh EPUB 2 MB PSRAM, công tắc Embedded fonts trong Publisher, Live Preview tràn viền, công tắc kênh OTA Stable/Beta và sửa CSS EPUB."
+    "notes":  "• Fixed EPUB :first-letter drop-cap \u0026 raised-cap CSS layout: honors negative margin-top (raised caps aligned on line 1 baseline), percentage margin-left, and tight right spacing to match Calibre rendering.\n• Ported 4-edge stepped pixel ruler (1-20 px staircase + corner alignment marks) into Screen alignment (Settings -\u003e Reading) for exact 1 px bezel calibration with live preview and synchronized touch compensation.\n• Upgraded Panel VCOM Calibration with factory/readback auto-apply, slider reference tick mark, and Read VCOM button.\n• Includes 16 KB multi-sector DMA USB transfer, 2 MB PSRAM inline EPUB image cache, Publisher Embedded fonts toggle, borderless live preview, and Stable/Beta OTA channel toggle.",
+    "notes_vi":  "• Sửa hiển thị CSS :first-letter (drop-cap \u0026 raised-cap) cho EPUB: hỗ trợ margin-top âm (raised cap ngang chân dòng 1), margin-left theo % và khoảng cách chữ sát tự nhiên khớp chuẩn Calibre.\n• Port thước đo pixel bậc thang 4 cạnh (1-20 px kèm vạch góc đồng tâm) vào Screen alignment (Settings -\u003e Reading) để canh viền chính xác từng 1 px, xem trực tiếp và tự bù tọa độ cảm ứng đồng bộ.\n• Nâng cấp Panel VCOM Calibration: tự nhận VCOM gốc/readback, vạch mốc tham chiếu trên thanh trượt và nút Read VCOM.\n• Bao gồm truyền sách USB DMA 16 KB, bộ đệm ảnh EPUB 2 MB PSRAM, công tắc Embedded fonts trong Publisher, Live Preview tràn viền và công tắc kênh OTA Stable/Beta."
 }
