@@ -557,40 +557,79 @@ void ReaderApp::Impl::draw_screen_alignment() {
     canvas.clear();
     const bool en = settings.language == i18n::Language::English;
 
-    // 1 px outer alignment frame + bold 4 px L-shaped corner brackets inset 8 px
-    // so the frame sits tightly ~3-4 px inside the physical glass opening for easy alignment.
-    constexpr int inset = 8;
-    constexpr int fx = inset, fy = inset;
-    constexpr int fw = 684 - 2 * inset, fh = 1216 - 2 * inset;
-    outline(fx, fy, fw, fh, 1, 1);
-    constexpr int arm = 36, thick = 4;
-    canvas.fill_rect(fx, fy, arm, thick, 1);
-    canvas.fill_rect(fx, fy, thick, arm, 1);
-    canvas.fill_rect(fx + fw - arm, fy, arm, thick, 1);
-    canvas.fill_rect(fx + fw - thick, fy, thick, arm, 1);
-    canvas.fill_rect(fx, fy + fh - thick, arm, thick, 1);
-    canvas.fill_rect(fx, fy + fh - arm, thick, arm, 1);
-    canvas.fill_rect(fx + fw - arm, fy + fh - thick, arm, thick, 1);
-    canvas.fill_rect(fx + fw - thick, fy + fh - arm, thick, arm, 1);
-    // Subtle center edge reference ticks on all 4 sides.
-    canvas.fill_rect(342 - 10, fy, 20, 3, 1);
-    canvas.fill_rect(342 - 10, fy + fh - 3, 20, 3, 1);
-    canvas.fill_rect(fx, 608 - 10, 3, 20, 1);
-    canvas.fill_rect(fx + fw - 3, 608 - 10, 3, 20, 1);
+    // 4-edge stepped pixel ruler (1..20 px staircase on every edge, inspired by Metalio margin calibration)
+    // so the user can directly read the exact pixel count hidden by the glass bezel on all 4 sides.
+    {
+        // Corner concentric calibration marks (2, 6, 10, 14, 18 px from each corner)
+        for (int d = 2; d <= 18; d += 4) {
+            const int len = 46 - d;
+            // Top-left
+            canvas.fill_rect(d, d, len, 1, 1);
+            canvas.fill_rect(d, d, 1, len, 1);
+            // Top-right
+            canvas.fill_rect(684 - d - len, d, len, 1, 1);
+            canvas.fill_rect(684 - 1 - d, d, 1, len, 1);
+            // Bottom-left
+            canvas.fill_rect(d, 1216 - 1 - d, len, 1, 1);
+            canvas.fill_rect(d, 1216 - d - len, 1, len, 1);
+            // Bottom-right
+            canvas.fill_rect(684 - d - len, 1216 - 1 - d, len, 1, 1);
+            canvas.fill_rect(684 - 1 - d, 1216 - d - len, 1, len, 1);
+        }
+
+        // Top & Bottom stepped rulers: 20 steps (1..20 px tall), 27 px wide each (x = 72..612)
+        constexpr int h_steps = 20, h_step_w = 27, h_start_x = 72;
+        for (int k = 1; k <= h_steps; ++k) {
+            const int sx = h_start_x + (k - 1) * h_step_w;
+            const std::string lbl = std::to_string(k);
+            // Top edge: filled black bar of height k from y=0, tick line to y=24, label below
+            canvas.fill_rect(sx + 1, 0, h_step_w - 2, k, 1);
+            canvas.fill_rect(sx, 0, 1, 24, 6);
+            center_font(ui, lbl, sx, 28, h_step_w, 15, 2, false);
+            // Bottom edge: mirrored filled black bar of height k from y=1216-k
+            canvas.fill_rect(sx + 1, 1216 - k, h_step_w - 2, k, 1);
+            canvas.fill_rect(sx, 1216 - 24, 1, 24, 6);
+            center_font(ui, lbl, sx, 1216 - 46, h_step_w, 15, 2, false);
+        }
+        canvas.fill_rect(h_start_x + h_steps * h_step_w, 0, 1, 24, 6);
+        canvas.fill_rect(h_start_x + h_steps * h_step_w, 1216 - 24, 1, 24, 6);
+
+        // Left & Right stepped rulers: 20 steps (1..20 px wide), 52 px tall each (y = 88..1128)
+        constexpr int v_steps = 20, v_step_h = 52, v_start_y = 88;
+        for (int k = 1; k <= v_steps; ++k) {
+            const int sy = v_start_y + (k - 1) * v_step_h;
+            const std::string lbl = std::to_string(k);
+            const int ly = top_for_middle(ui, 15, sy + v_step_h / 2);
+            // Left edge: filled black bar of width k from x=0, tick line to x=24, label to right
+            canvas.fill_rect(0, sy + 1, k, v_step_h - 2, 1);
+            canvas.fill_rect(0, sy, 24, 1, 6);
+            text(ui, lbl, 28, ly, 15, 26, 2, false);
+            // Right edge: mirrored filled black bar of width k from x=684-k
+            canvas.fill_rect(684 - k, sy + 1, k, v_step_h - 2, 1);
+            canvas.fill_rect(684 - 24, sy, 24, 1, 6);
+            const int lw = text_width(ui, lbl, 15);
+            text(ui, lbl, 684 - 28 - lw, ly, 15, lw + 2, 2, false);
+        }
+        canvas.fill_rect(0, v_start_y + v_steps * v_step_h, 24, 1, 6);
+        canvas.fill_rect(684 - 24, v_start_y + v_steps * v_step_h, 24, 1, 6);
+
+        // Inner boundary frame separating ruler strip from control panel
+        outline(60, 60, 684 - 120, 1216 - 120, 1, 7);
+    }
 
     // Header inside frame
-    text(ui_bold, en ? "Screen alignment" : "屏幕边缘校准", 48, 52, 32, 420, 1, false);
+    text(ui_bold, en ? "Screen alignment" : "屏幕边缘校准", 84, 90, 30, 390, 1, false);
     const std::string range_tag = "±24 px";
     const int rw = text_width(ui, range_tag, 20);
-    text(ui, range_tag, 636 - rw, top_for_middle(ui, 20, 72), 20, rw + 2, 3, false);
-    canvas.fill_rect(48, 112, 588, 2, 9);
+    text(ui, range_tag, 600 - rw, top_for_middle(ui, 20, 108), 20, rw + 2, 3, false);
+    canvas.fill_rect(84, 144, 516, 2, 9);
 
     // Instruction box
-    outline(48, 134, 588, 92, 1, 7);
-    text(ui, en ? "Use the arrows to shift the black frame until" : "使用方向键微调黑框，使四周",
-         68, 152, 20, 548, 2, false);
-    text(ui, en ? "the gaps along opposite glass edges look equal." : "黑框与玻璃边框的间距均匀一致。",
-         68, 184, 20, 548, 2, false);
+    outline(84, 168, 516, 86, 1, 7);
+    text(ui, en ? "Compare the edge ruler numbers against" : "对照四周阶梯刻度与玻璃边框，",
+         102, 184, 19, 480, 2, false);
+    text(ui, en ? "opposite glass borders and nudge until equal." : "微调至左右、上下露出的刻度一致。",
+         102, 214, 19, 480, 2, false);
 
     // Sharp geometric arrow helper (100% font-independent)
     const auto draw_arrow = [&](int cx, int cy, int dir, std::uint8_t shade) {
@@ -606,8 +645,8 @@ void ReaderApp::Impl::draw_screen_alignment() {
     const auto dpad_btn = [&](int id, int x, int y, int w, int h, int dir, const char* label, bool enabled) {
         outline(x, y, w, h, 2, enabled ? 1 : 9);
         const std::uint8_t shade = enabled ? 1 : 7;
-        draw_arrow(x + w / 2, y + 34, dir, shade);
-        center_font(ui_bold, label, x, top_for_middle(ui_bold, 22, y + 72), w, 22, shade, false);
+        draw_arrow(x + w / 2, y + 32, dir, shade);
+        center_font(ui_bold, label, x, top_for_middle(ui_bold, 21, y + 68), w, 21, shade, false);
         if (enabled) hits.push_back({x, y, w, h, id});
     };
 
@@ -615,43 +654,43 @@ void ReaderApp::Impl::draw_screen_alignment() {
     const int oy = std::clamp(align_draft_y, -24, 24);
 
     // 4-way D-pad centered at x = 342
-    dpad_btn(ScreenAlignUp,    264, 272, 156, 102, 0, en ? "Up" : "上",    oy > -24);
-    dpad_btn(ScreenAlignLeft,   84, 398, 156, 102, 2, en ? "Left" : "左",  ox > -24);
-    dpad_btn(ScreenAlignRight, 444, 398, 156, 102, 3, en ? "Right" : "右", ox < 24);
-    dpad_btn(ScreenAlignDown,  264, 524, 156, 102, 1, en ? "Down" : "下",  oy < 24);
+    dpad_btn(ScreenAlignUp,    270, 290, 144, 96, 0, en ? "Up" : "上",    oy > -24);
+    dpad_btn(ScreenAlignLeft,  106, 404, 144, 96, 2, en ? "Left" : "左",  ox > -24);
+    dpad_btn(ScreenAlignRight, 434, 404, 144, 96, 3, en ? "Right" : "右", ox < 24);
+    dpad_btn(ScreenAlignDown,  270, 518, 144, 96, 1, en ? "Down" : "下",  oy < 24);
     // Center step badge
-    outline(264, 398, 156, 102, 1, 10);
-    center_font(ui_bold, "1 px", 264, top_for_middle(ui_bold, 22, 437), 156, 22, 3, false);
-    center_font(ui, en ? "per tap" : "每步", 264, top_for_middle(ui, 18, 468), 156, 18, 4, false);
+    outline(270, 404, 144, 96, 1, 10);
+    center_font(ui_bold, "1 px", 270, top_for_middle(ui_bold, 21, 440), 144, 21, 3, false);
+    center_font(ui, en ? "per tap" : "每步", 270, top_for_middle(ui, 17, 470), 144, 17, 4, false);
 
     // Live Horizontal / Vertical readout card
-    outline(48, 676, 588, 126, 2, 1);
-    canvas.fill_rect(342, 694, 2, 90, 9);
+    outline(84, 656, 516, 118, 2, 1);
+    canvas.fill_rect(342, 672, 2, 86, 9);
     const std::string h_val = ox == 0
         ? "0 px"
         : (ox > 0 ? (en ? "Right " : "右 ") : (en ? "Left " : "左 ")) + std::to_string(std::abs(ox)) + " px";
     const std::string v_val = oy == 0
         ? "0 px"
         : (oy > 0 ? (en ? "Down " : "下 ") : (en ? "Up " : "上 ")) + std::to_string(std::abs(oy)) + " px";
-    center_font(ui, en ? "Horizontal" : "水平", 48, top_for_middle(ui, 20, 712), 294, 20, 3, false);
-    center_font(ui_bold, h_val, 48, top_for_middle(ui_bold, 28, 760), 294, 28, 1, false);
-    center_font(ui, en ? "Vertical" : "垂直", 342, top_for_middle(ui, 20, 712), 294, 20, 3, false);
-    center_font(ui_bold, v_val, 342, top_for_middle(ui_bold, 28, 760), 294, 28, 1, false);
+    center_font(ui, en ? "Horizontal" : "水平", 84, top_for_middle(ui, 19, 690), 258, 19, 3, false);
+    center_font(ui_bold, h_val, 84, top_for_middle(ui_bold, 26, 736), 258, 26, 1, false);
+    center_font(ui, en ? "Vertical" : "垂直", 342, top_for_middle(ui, 19, 690), 258, 19, 3, false);
+    center_font(ui_bold, v_val, 342, top_for_middle(ui_bold, 26, 736), 258, 26, 1, false);
 
-    center_font(ui, en ? "Tap arrows to nudge · Changes preview live" : "点击方向键微调 · 实时生效预览",
-                48, 822, 588, 19, 3, false);
+    center_font(ui, en ? "Each tap shifts 1 px · Live preview" : "每次点击移动 1 px · 实时生效预览",
+                84, 796, 516, 18, 3, false);
 
     // Reset to default button
     if (ox != 0 || oy != 0) {
-        button(ScreenAlignReset, en ? "Reset to default (0, 0)" : "恢复默认 (0, 0)", 142, 876, 400, 72, false, 22, false);
+        button(ScreenAlignReset, en ? "Reset to default (0, 0)" : "恢复默认 (0, 0)", 142, 846, 400, 68, false, 21, false);
     } else {
-        outline(142, 876, 400, 72, 1, 9);
-        center_font(ui, en ? "Reset to default (0, 0)" : "恢复默认 (0, 0)", 142, top_for_middle(ui, 22, 912), 400, 22, 6, false);
+        outline(142, 846, 400, 68, 1, 9);
+        center_font(ui, en ? "Reset to default (0, 0)" : "恢复默认 (0, 0)", 142, top_for_middle(ui, 21, 880), 400, 21, 6, false);
     }
 
     // Bottom Cancel / Save buttons
-    button(ScreenAlignCancel, en ? "Cancel" : tr("取消"), 48, 1068, 280, 84, false, 24, false);
-    button(ScreenAlignSave, en ? "Save" : tr("保存"), 356, 1068, 280, 84, true, 24, false);
+    button(ScreenAlignCancel, en ? "Cancel" : tr("取消"), 84, 1036, 246, 80, false, 23, false);
+    button(ScreenAlignSave, en ? "Save" : tr("保存"), 354, 1036, 246, 80, true, 23, false);
 }
 
 void ReaderApp::Impl::draw_settings() {
