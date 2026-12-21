@@ -1,16 +1,15 @@
 {
-    "manifest": 2,
-    "board": "metalio_e_ink4_plus",
-    "layout": "ota7",
-    "version": "2.0.0",
-    "published_at": "2026-12-20",
-    "url": "https://raw.githubusercontent.com/trantrungkienvt/meta-page-metalio4plus/gh-pages/meta-page-2.0.0-metalio_e_ink4_plus.bin",
-    "size": 3654336,
-    "sha256": "4630668a1540a6a81b8e492a15b98cef381d641b634ac3ffd5e4dbe123e8525b",
-    "data_schema": {
-        "progress": 2,
-        "config": 1
-    },
-    "notes": "• Complete Literata Duo E-Ink UI redesign across all tabs, reading menus, and sub-screens.\n• Unified 1-row in-book menu (Contents · Layout · Sync · Mode), larger Live Preview & wrap-around pagination.\n• New Bookshelf Collage lock screen with 15° tilted covers, Recent/Random toggle & custom title.\n• Upgraded File Explorer with Copy/Paste, Move, Rename, New Folder & Delete.\n• AI key Frontlight toggle, +50% stronger vibration, Header & Footer dropdowns & readable MetaPage/books/ folders.",
-    "notes_vi": "• Thiết kế lại toàn bộ giao diện Literata Duo sắc nét trên mọi tab, menu đọc sách và màn hình con.\n• Menu đọc sách 1 hàng (Contents · Layout · Sync · Mode), mở rộng Live Preview & lật trang xoay vòng.\n• Màn hình khóa Bookshelf Collage ghép bìa nghiêng 15°, chọn Recent/Random & tùy chỉnh tiêu đề.\n• Nâng cấp File Explorer với Copy/Paste, Move, Rename, New Folder & Delete.\n• Phím AI bật/tắt đèn nền, rung mạnh hơn +50%, droplist Header & Footer & lưu tiến độ dễ đọc tại MetaPage/books/."
+  "manifest": 2,
+  "board": "metalio_e_ink4_plus",
+  "layout": "ota7",
+  "version": "2.1.0-beta.1",
+  "published_at": "2026-12-21",
+  "url": "https://raw.githubusercontent.com/trantrungkienvt/meta-page-metalio4plus/gh-pages/meta-page-2.1.0-beta.1-metalio_e_ink4_plus.bin",
+  "size": 3668704,
+  "sha256": "3354ad7934a1ee25f537765a9bcccac602f9bc1ae32fcd5771a7d628d5acb085",
+  "data_schema": {
+    "progress": 2,
+    "config": 1
+  },
+  "notes": "## Meta Page 2.1.0-beta.1 — Beta Pre-release (Metalio E-Ink 4 Plus)\n\n### English\n- Added a **Stable / Beta** OTA update channel toggle right inside **Settings → Firmware Update** (reads \\manifest-beta.json\\ when on Beta).\n- Upgraded **USB File Transfer** to 16 KB multi-sector DMA transfers for 5–10× faster book copying.\n- Added a **2 MB PSRAM LRU cache** for inline EPUB images so repeated chapter art renders instantly in a single pass with text.\n- Added an **Embedded fonts (On / Off)** toggle in **Publisher layout** with true \\@font-face\\ priority while preserving Regular variants.\n- Made the **Layout** live preview borderless and full-width, and fixed EPUB \\<br/>\\ blank lines and parent heading \\margin\\ collapsing.\n\n### Tiếng Việt\n- Thêm công tắc chọn kênh cập nhật OTA **Stable / Beta** ngay trong **Settings → Firmware Update** (tự đọc \\manifest-beta.json\\ khi ở kênh Beta).\n- Nâng cấp **USB File Transfer** lên truyền khối multi-sector DMA 16 KB, tăng tốc chép sách gấp 5–10 lần.\n- Thêm bộ đệm **PSRAM LRU 2 MB** cho ảnh minh họa EPUB, giúp hình đầu/cuối chương lặp lại hiện tức thì chung 1 nhịp với chữ.\n- Thêm công tắc **Embedded fonts (On / Off)** trong **Publisher layout**, ưu tiên đúng font nhúng \\@font-face\\ của sách và giữ chuẩn biến thể Regular.\n- Bỏ khung cắt lề ở **Live Preview** (hiển thị toàn chiều ngang trang sách thật) và sửa khoảng trống \\<br/>\\ / \\margin\\ tiêu đề chương EPUB.\n\n> **Note:** This is a **Beta pre-release** — Stable users on \u0002.0.0\\ are unaffected. Flash via [Web Flasher](https://trantrungkienvt.github.io/meta-page-metalio4plus/) once to enable the on-device **Stable / Beta** switch, then future betas arrive directly over Wi-Fi OTA."
 }
