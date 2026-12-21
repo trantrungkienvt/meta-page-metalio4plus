@@ -242,6 +242,7 @@ bool start_hotspot(NetworkJob &job, PortalSession &session) {
     server.root = job.card;
     server.cancelled = job.operation.cancelled.get();
     server.network = name;
+    server.access_point = true;
     server.saved = upload_saved;
     server.context = &session;
     server.activity = upload_activity;
@@ -257,15 +258,12 @@ bool start_station_upload(NetworkJob &job, PortalSession &session) {
     }
     const auto joined = station_target.ssid;
     remember_connection(job.card, joined);
-    static constexpr char alphabet[] = "abcdefghjkmnpqrstuvwxyz23456789";
-    std::string code;
-    for (int i = 0; i < 6; ++i)
-        code += alphabet[esp_random() % (sizeof(alphabet) - 1)];
     const auto address = platform::station_address();
     platform::UploadServer server;
     server.root = job.card;
     server.cancelled = job.operation.cancelled.get();
-    server.code = code;
+    server.code.clear();
+    server.access_point = false;
     server.network = joined;
     server.saved = upload_saved;
     server.context = &session;
@@ -276,7 +274,7 @@ bool start_station_upload(NetworkJob &job, PortalSession &session) {
         return false;
     }
     xSemaphoreTake(session.lock, portMAX_DELAY);
-    session.status = {pico_page::PortalPhase::Waiting, "", "", "http://" + address + "/" + code, "", joined, 0, "", job.operation.id};
+    session.status = {pico_page::PortalPhase::Waiting, "", "", "http://" + address, "", joined, 0, "", job.operation.id};
     xSemaphoreGive(session.lock);
     return true;
 }

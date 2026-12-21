@@ -83,6 +83,7 @@ struct UploadServer {
      */
     std::string code;
     std::string network;
+    bool access_point = true;
     /** Called on the server task after each file is committed and verified; may be null. */
     void (*saved)(void* context, const std::string& name) = nullptr;
     void* context = nullptr;
