@@ -1043,6 +1043,7 @@ bool epd_board_adapter_measure_panel_vcom(int* out_mv) {
     if (!s_ioexp_ok || out_mv == NULL) {
         return false;
     }
+    *out_mv = 0;
     epd_ctrl_state_t state = {0};
     epd_ctrl_state_t mask = {0};
     bool ok = false;
@@ -1080,22 +1081,46 @@ bool epd_board_adapter_measure_panel_vcom(int* out_mv) {
         }
     }
 
-    // 3) Clear INT1 and start Kick-Back VCOM acquisition: ACQ=1 (0x80) | HIZ=1 (0x20) | AVG=11b (0x18)
+    // 3) Enable panel output (XOE high) and place VCOM in Hi-Z with 8x averaging
+    {
+        epd_ctrl_state_t oe_state = {0};
+        epd_ctrl_state_t oe_mask = {.ep_output_enable = true};
+        oe_state.ep_output_enable = true;
+        epd_board_set_ctrl(&oe_state, &oe_mask);
+    }
+    if (tps_write_register(s_ioexp_port, TPS_REG_VCOM2, 0x38) != ESP_OK) {
+        goto cleanup;
+    }
+    vTaskDelay(1);
+
+    // 4) Clear INT1, trigger Kick-Back VCOM acquisition (ACQ=1 | HIZ=1 | AVG=11b -> 0xB8),
+    //    and clock Null waveform frames (color=2 -> 0x00) to induce panel kick-back voltage.
     (void)tps_read_register(s_ioexp_port, TPS_REG_INT1);
     if (tps_write_register(s_ioexp_port, TPS_REG_VCOM2, 0xB8) != ESP_OK) {
         goto cleanup;
     }
 
-    // 4) Wait for ACQC (bit 1 = 0x02) in INT1
+    // 5) Drive Null frames while polling ACQC (bit 1 = 0x02) in INT1
     {
         bool ready = false;
-        for (int tries = 0; tries < 150; ++tries) {
+        const EpdRect full = epd_full_screen();
+        for (int tries = 0; tries < 24; ++tries) {
+            epd_push_pixels(full, 10, 2);
             uint8_t int1 = 0;
             if (tps_read_register_ex(s_ioexp_port, TPS_REG_INT1, &int1) == ESP_OK && (int1 & 0x02)) {
                 ready = true;
                 break;
             }
-            vTaskDelay(1);
+        }
+        if (!ready) {
+            for (int tries = 0; tries < 40; ++tries) {
+                uint8_t int1 = 0;
+                if (tps_read_register_ex(s_ioexp_port, TPS_REG_INT1, &int1) == ESP_OK && (int1 & 0x02)) {
+                    ready = true;
+                    break;
+                }
+                vTaskDelay(1);
+            }
         }
         if (ready) {
             uint8_t lsb = 0, msb = 0;
@@ -1103,8 +1128,8 @@ bool epd_board_adapter_measure_panel_vcom(int* out_mv) {
                 tps_read_register_ex(s_ioexp_port, TPS_REG_VCOM2, &msb) == ESP_OK) {
                 const uint16_t raw = (uint16_t)lsb | ((uint16_t)(msb & 0x01u) << 8);
                 measured_mv = (int)raw * 10;
+                *out_mv = measured_mv;
                 if (measured_mv >= EPD_VCOM_MIN_MV && measured_mv <= EPD_VCOM_MAX_MV) {
-                    *out_mv = measured_mv;
                     ok = true;
                     ESP_LOGW(TAG, "TPS65185 kick-back VCOM measured: -%d.%02d V (%d mV)",
                              measured_mv / 1000, (measured_mv % 1000) / 10, measured_mv);
@@ -1119,6 +1144,12 @@ bool epd_board_adapter_measure_panel_vcom(int* out_mv) {
     }
 
 cleanup:
+    {
+        epd_ctrl_state_t oe_state = {0};
+        epd_ctrl_state_t oe_mask = {.ep_output_enable = true, .ep_mode = true, .ep_stv = true};
+        epd_board_set_ctrl(&oe_state, &oe_mask);
+        esp_rom_delay_us(12);
+    }
     (void)tps_write_register(s_ioexp_port, TPS_REG_VCOM2, 0x00);
     (void)set_ctrl_with_tps(&state, &mask, CFG_PIN_VCOM_CTRL | CFG_PIN_PWRUP, 0);
     vTaskDelay(1);

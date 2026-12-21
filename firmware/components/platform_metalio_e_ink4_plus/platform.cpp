@@ -97,10 +97,12 @@ bool probe_panel_vcom(int bt_attempts, pico_page::platform::PanelVcomInfo& out) 
         if (uart_param_config(UART_NUM_1, &ucfg) == ESP_OK &&
             uart_set_pin(UART_NUM_1, BT_AUDIO_TX_PIN, BT_AUDIO_RX_PIN,
                          UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE) == ESP_OK) {
-            // Ping BT chip once to wake/sync AT parser before reading slot 470.
+            // Sync BT chip AT mode (matching CloudZao ApplyMode) before reading slot 470.
             uart_flush_input(UART_NUM_1);
-            uart_write_bytes(UART_NUM_1, "AT+GVER=1\r\n", 11);
-            vTaskDelay(pdMS_TO_TICKS(120));
+            uart_write_bytes(UART_NUM_1, "AT+RX=2\r\n", 9);
+            vTaskDelay(pdMS_TO_TICKS(150));
+            uart_write_bytes(UART_NUM_1, "AT+MODE=1\r\n", 11);
+            vTaskDelay(pdMS_TO_TICKS(250));
             const char cmd[] = "AT+RDATA=470\r\n";
             char buf[256];
             bool any_rx = false;
@@ -156,7 +158,7 @@ bool probe_panel_vcom(int bt_attempts, pico_page::platform::PanelVcomInfo& out) 
         if (epd_board_adapter_measure_panel_vcom(&measured_mv)) {
             out = {measured_mv, "TPS65185", true};
         } else {
-            out.source = bt_diag;
+            out.source = bt_diag + " / TPS " + std::to_string(measured_mv) + "mV";
         }
     }
     if (out.detected) {
