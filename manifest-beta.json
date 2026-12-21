@@ -3,15 +3,15 @@
     "channel":  "beta",
     "board":  "metalio_e_ink4_plus",
     "layout":  "ota7",
-    "version":  "2.1.0-beta.2",
+    "version":  "2.1.0-beta.3",
     "published_at":  "2026-12-21",
-    "url":  "https://raw.githubusercontent.com/trantrungkienvt/meta-page-metalio4plus/gh-pages/meta-page-2.1.0-beta.2-metalio_e_ink4_plus.bin",
-    "size":  3669440,
-    "sha256":  "097933f46c954581a34eae077b90908aad324ce9be65d553b2d4d62385174996",
+    "url":  "https://raw.githubusercontent.com/trantrungkienvt/meta-page-metalio4plus/gh-pages/meta-page-2.1.0-beta.3-metalio_e_ink4_plus.bin",
+    "size":  3672656,
+    "sha256":  "3007dab40b7cb52871f90532068110c82fa04689f52af011c4c6de20fc57ddad",
     "data_schema":  {
                         "progress":  2,
                         "config":  1
                     },
-    "notes":  "• Added Screen alignment (Settings -\u003e Reading) to calibrate ±24 px horizontal/vertical display offset against the glass bezel, with live preview and synchronized touch compensation.\n• Upgraded Panel VCOM Calibration to auto-apply the panel\u0027s factory/readback VCOM (BT slot 470 or TPS65185 kick-back readback), display the measured value and reference tick mark, and reset cleanly to factory VCOM.\n• Includes all 2.1.0-beta.1 improvements (16 KB DMA USB transfer, 2 MB PSRAM inline image cache, Publisher Embedded fonts toggle, borderless live preview, and EPUB CSS fixes).",
-    "notes_vi":  "• Thêm tính năng Screen alignment (Căn viền màn hình trong Settings -\u003e Reading) cho phép dịch khung hiển thị ±24 px theo 4 hướng để căn đều với viền kính, xem trực tiếp và tự bù tọa độ cảm ứng đồng bộ.\n• Nâng cấp Panel VCOM Calibration: tự động dùng đúng VCOM gốc/readback của tấm màn hình (BT slot 470 hoặc đo TPS65185), hiển thị giá trị đọc được kèm vạch mốc trên thanh trượt và nút Reset trả về đúng VCOM gốc.\n• Bao gồm toàn bộ nâng cấp từ 2.1.0-beta.1 (USB DMA 16 KB, bộ đệm ảnh EPUB 2 MB PSRAM, công tắc Embedded fonts, Live Preview tràn viền và sửa CSS EPUB)."
+    "notes":  "• Added Screen alignment (Settings -\u003e Reading) to calibrate ±24 px horizontal/vertical display offset against the glass bezel, with live preview and synchronized touch compensation.\n• Upgraded Panel VCOM Calibration: auto-applies factory/readback VCOM (BT slot 470 or TPS65185), displays measured value \u0026 slider reference tick, and adds an on-demand Read VCOM button with clear status diagnostics.\n• Includes all 2.1.0-beta.1 improvements (16 KB DMA USB transfer, 2 MB PSRAM inline image cache, Publisher Embedded fonts toggle, borderless live preview, and EPUB CSS fixes).",
+    "notes_vi":  "• Thêm tính năng Screen alignment (Căn viền màn hình trong Settings -\u003e Reading) cho phép dịch khung hiển thị ±24 px theo 4 hướng để căn đều với viền kính, xem trực tiếp và tự bù tọa độ cảm ứng đồng bộ.\n• Nâng cấp Panel VCOM Calibration: tự động dùng VCOM gốc/readback của tấm màn hình (BT slot 470 hoặc TPS65185), hiển thị vạch mốc trên thanh trượt và thêm nút Read VCOM đọc trực tiếp kèm trạng thái chẩn đoán.\n• Bao gồm toàn bộ nâng cấp từ 2.1.0-beta.1 (USB DMA 16 KB, bộ đệm ảnh EPUB 2 MB PSRAM, công tắc Embedded fonts, Live Preview tràn viền và sửa CSS EPUB)."
 }
