@@ -523,11 +523,18 @@ bool ReaderApp::Impl::draw_page_content(const graphics::Page& planned, const gra
             return graphics::render_page(canvas, body, planned, 0, {}, fonts);
         }
         if (async_content && progressive) {
-            body_images_pending = true;
+            const auto& bid = document.metadata().book_id;
+            bool any_missing = false;
             for (const auto& box : planned.images) {
-                outline(box.x, box.y + 12, box.width, box.height - 24, 2);
-                center(tr("正在准备图片…"), box.x + 8, box.y + box.height / 2 - 14, box.width - 16, 24, 3);
+                if (const auto* cached = find_inline_image_cache(bid, box.resource, box.width, box.height)) {
+                    blit(cached->pixels, box.x, box.y, box.width, box.height);
+                } else {
+                    any_missing = true;
+                    outline(box.x, box.y + 12, box.width, box.height - 24, 2);
+                    center(tr("正在准备图片…"), box.x + 8, box.y + box.height / 2 - 14, box.width - 16, 24, 3);
+                }
             }
+            body_images_pending = any_missing;
             return graphics::render_page(canvas, body, planned, 0, {}, fonts);
         }
         const auto cache_name = spec.original_epub && view == View::Typography ? std::string{} :
@@ -601,7 +608,7 @@ bool ReaderApp::Impl::render_body(std::size_t start) {
         ++bitmap_hits;
     } else {
         canvas.clear();
-        if (!draw_page_content(candidate, spec, true, &author_fonts)) {
+        if (!draw_page_content(candidate, spec, true, spec.embedded_fonts ? &author_fonts : nullptr)) {
 #ifdef ESP_PLATFORM
             ESP_LOGW("reader_app", "Body rendering failed: font=%s size_px=%d weight=%s chapter=%u part=%u start=%u; %s",
                      effective_font.c_str(), body.pixel_size(), settings.font_weight.c_str(),

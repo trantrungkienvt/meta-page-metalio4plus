@@ -191,6 +191,7 @@ struct LayoutSpec {
     int paragraph_gap = 0;
     bool justify = false;
     bool original_epub = false;
+    bool embedded_fonts = true;
     bool bleed_to_screen_top = false;
     Hyphenation hyphenation = Hyphenation::Manual;
     EnglishHyphenation english = EnglishHyphenation::None;

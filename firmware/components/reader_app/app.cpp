@@ -75,6 +75,7 @@ void ReaderApp::Impl::apply_typography() {
     }
     const auto effective = store.load_settings(book_path).settings;
     const bool layout_changed = effective.original_epub != settings.original_epub ||
+        effective.embedded_fonts != settings.embedded_fonts ||
         effective.txt_reflow != settings.txt_reflow || effective.fullscreen_reading != settings.fullscreen_reading ||
         effective.original_weight_adjustment != settings.original_weight_adjustment || effective.justify != settings.justify ||
         effective.font != settings.font ||

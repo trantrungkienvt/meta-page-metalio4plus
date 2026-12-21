@@ -1294,7 +1294,13 @@ Page layout_page(Font& font, std::u32string_view text, std::size_t start, const 
         page.error = "Line height cannot contain the complete font line"; return page;
     }
     const auto select_slot = [&](std::uint16_t families, char32_t scalar) -> std::uint8_t {
-        // Prefer the user's selected SD/body font in Publisher layout; fall back to EPUB embedded fonts only for missing glyphs.
+        if (spec.embedded_fonts && fonts) {
+            for (auto f = families; f; f >>= 4) {
+                const auto slot = static_cast<std::uint8_t>(f & 15);
+                auto& candidate = font_for_slot(font, fonts, slot);
+                if (&candidate != &font && candidate.contains(scalar)) return slot;
+            }
+        }
         if (font.contains(scalar)) return 0;
         for (; fonts && families; families >>= 4) {
             const auto slot = static_cast<std::uint8_t>(families & 15);

@@ -1072,6 +1072,8 @@ struct ChapterParser {
         bool simple_svg = true;
         unsigned svg_images = 0, svg_width = 0, svg_height = 0;
         std::string background;
+        std::size_t first_block_index = 0;
+        std::uint32_t first_block_part = 0;
         unsigned next_child(std::string_view child_name) {
             for (auto& entry : children)
                 if (entry.first == child_name) return ++entry.second;
@@ -1096,6 +1098,8 @@ struct ChapterParser {
             simple_svg = true;
             svg_images = svg_width = svg_height = 0;
             background.clear();
+            first_block_index = 0;
+            first_block_part = 0;
         }
     };
     Chapter chapter;
@@ -1332,7 +1336,8 @@ struct ChapterParser {
             if (author && has_block_first_letter) {
                 std::uint32_t fl_end = block_start;
                 const auto is_opening_punct = [](char32_t c) {
-                    return c == U'"' || c == U'\'' || c == U'\u201C' || c == U'\u2018' || c == U'\u00AB' || c == U'(';
+                    return c == U'"' || c == U'\'' || c == U'\u201C' || c == U'\u2018' || c == U'\u00AB' ||
+                           c == U'(' || c == U'\u300C' || c == U'\u300E' || c == U'\u3010';
                 };
                 if (fl_end < end && is_opening_punct(chapter.text[fl_end])) ++fl_end;
                 if (fl_end < end) {
@@ -1524,7 +1529,7 @@ struct ChapterParser {
         }
         if (!author && (!inline_css.empty() || name == "style" || (name == "link" && token(attr_view(attrs, "rel"), "stylesheet")))) warn(chapter, "CSS is rendered with basic document styles");
         if (name == "script") warn(chapter, "Scripts are not executed");
-        frame.block = name == "p" || name == "div" || name == "section" || name == "article" || name == "aside" || name == "blockquote" || name == "li" || name == "pre" || name == "tr" || name == "table" || name == "dl" || name == "dt" || name == "dd" || (name.size() == 2 && name[0] == 'h' && name[1] >= '1' && name[1] <= '6');
+        frame.block = name == "p" || name == "div" || name == "section" || name == "article" || name == "aside" || name == "header" || name == "footer" || name == "main" || name == "nav" || name == "blockquote" || name == "li" || name == "pre" || name == "tr" || name == "table" || name == "dl" || name == "dt" || name == "dd" || (name.size() == 2 && name[0] == 'h' && name[1] >= '1' && name[1] <= '6');
         if (name.size() == 2 && name[0] == 'h' && name[1] >= '1' && name[1] <= '6') frame.kind = BlockKind::Heading;
         else if (name == "li") frame.kind = BlockKind::ListItem;
         else if (name == "pre") { frame.kind = BlockKind::Preformatted; frame.pre = true; }
@@ -1541,9 +1546,27 @@ struct ChapterParser {
         if (frame.body && !frame.hidden) {
             if (author && name == "br" && !frame.block) {
                 pending_space = false;
-                append(U'\n', nullptr);
+                if (chapter.text.size() > block_start) {
+                    append(U'\n', nullptr);
+                } else if (!chapter.blocks.empty()) {
+                    // Standalone <br/> between two block elements (e.g. </span><br/><span style="display:block">
+                    // or <h1>...</h1><br/><p>): preserve its blank line as extra bottom spacing on the preceding block.
+                    auto& prev = chapter.blocks.back();
+                    css::ComputedStyle s = chapter.style(prev.style);
+                    if (!(s.box_percentages & (css::ComputedStyle::margin_percent << 2))) {
+                        const float ref_px = style && style->font_px > 0.f ? style->font_px
+                            : (block_style.font_px > 0.f ? block_style.font_px : 16.f);
+                        const float blank_line = style && style->line_height_px > 0.f ? style->line_height_px
+                            : (block_style.line_height_px > 0.f ? block_style.line_height_px : ref_px * 1.25f);
+                        s.margin_px[2] += blank_line;
+                        const std::uint16_t updated = retain_style(s);
+                        if (updated) prev.style = updated;
+                    }
+                }
             } else if (frame.block || name == "br") {
                 finish_block();
+                frame.first_block_index = chapter.blocks.size();
+                frame.first_block_part = part;
                 if (!style || frame.block) block_kind = frame.kind;
                 if (style && frame.block) {
                     set_block_style(*style);
@@ -1627,7 +1650,45 @@ struct ChapterParser {
             finish_block(); block_kind = BlockKind::Paragraph;
             warn(chapter, "Images and media use explicit placeholders");
         }
-        if (frame.body && !frame.hidden && frame.block) finish_block();
+        if (frame.body && !frame.hidden && frame.block) {
+            finish_block();
+            if (author && frame.name != "body" && part == frame.first_block_part &&
+                chapter.blocks.size() > frame.first_block_index) {
+                const auto& parent_style = author->ancestors[frames.size()].style;
+                // Propagate container block top margin/padding onto its first child block (CSS margin collapsing).
+                if (parent_style.margin_px[0] > 0.f || parent_style.padding_px[0] > 0.f) {
+                    auto& first_blk = chapter.blocks[frame.first_block_index];
+                    css::ComputedStyle s = chapter.style(first_blk.style);
+                    if (!(s.box_percentages & css::ComputedStyle::margin_percent) &&
+                        !(parent_style.box_percentages & css::ComputedStyle::margin_percent)) {
+                        const float m = std::max(s.margin_px[0], parent_style.margin_px[0]);
+                        const float p = s.padding_px[0] + parent_style.padding_px[0];
+                        if (m > s.margin_px[0] || p > s.padding_px[0]) {
+                            s.margin_px[0] = m;
+                            s.padding_px[0] = p;
+                            const std::uint16_t updated = retain_style(s);
+                            if (updated) first_blk.style = updated;
+                        }
+                    }
+                }
+                // Propagate container block bottom margin/padding onto its last child block.
+                if (parent_style.margin_px[2] > 0.f || parent_style.padding_px[2] > 0.f) {
+                    auto& last_blk = chapter.blocks.back();
+                    css::ComputedStyle s = chapter.style(last_blk.style);
+                    if (!(s.box_percentages & (css::ComputedStyle::margin_percent << 2)) &&
+                        !(parent_style.box_percentages & (css::ComputedStyle::margin_percent << 2))) {
+                        const float m = std::max(s.margin_px[2], parent_style.margin_px[2]);
+                        const float p = s.padding_px[2] + parent_style.padding_px[2];
+                        if (m > s.margin_px[2] || p > s.padding_px[2]) {
+                            s.margin_px[2] = m;
+                            s.padding_px[2] = p;
+                            const std::uint16_t updated = retain_style(s);
+                            if (updated) last_blk.style = updated;
+                        }
+                    }
+                }
+            }
+        }
         const bool closed_block_or_image = frame.block || frame.image != std::numeric_limits<std::size_t>::max();
         if (frame_pool.size() < 8) frame_pool.push_back(std::move(frame));
         if (frames.empty()) return;
@@ -3313,10 +3374,9 @@ std::unique_ptr<AuthorLayoutState> EpubDocument::Impl::prepare_author_styles(
             mz_zip_archive_file_stat stat{};
             if (!mz_zip_reader_file_stat(&zip, member->member, &stat) || stat.m_is_directory) return false;
             auto name = std::find(author->font_names.begin(), author->font_names.end(), family);
-            const auto slot = static_cast<std::size_t>(name - author->font_names.begin());
+            if (name != author->font_names.end()) return true; // Keep first (Regular) face for this family
             EmbeddedFont font{std::string(path.data(), path.size()), member->bytes, stat.m_crc32};
-            if (name != author->font_names.end()) author->fonts[slot] = std::move(font);
-            else if (author->fonts.size() < css::kEmbeddedFontCount) {
+            if (author->fonts.size() < css::kEmbeddedFontCount) {
                 author->font_names[author->fonts.size()] = family;
                 author->fonts.push_back(std::move(font));
             }

@@ -224,14 +224,13 @@ void ReaderApp::Impl::draw_typography(bool prepare_images) {
         button(Dismiss, tr("取消"), 480, 140, 160, 56, false, 22, false);
         loading_cancel = hits.back();
     } else {
-        if (!preview.error.empty() || !draw_page_content(preview, spec, false, &fonts_for(source)))
+        if (!preview.error.empty() || !draw_page_content(preview, spec, false, spec.embedded_fonts ? &fonts_for(source) : nullptr))
             text(ui, tr("预览暂不可用"), 44, 150, 24, 596, 3, false);
     }
 
-    // Clip real rendered book preview cleanly inside fixed enlarged Live Preview Card
-    constexpr int pv_x = 24, pv_y = 92, pv_w = 636;
-    const int pv_h = font_picker_open ? 174 : 312;
-    const int pv_text_top = pv_y + 34, pv_text_bottom = pv_y + pv_h - 10;
+    // Borderless full-width live book preview (shows exact true book margins 0..52 px with zero side clipping)
+    const int pv_text_top = 84;
+    const int pv_text_bottom = font_picker_open ? 268 : 400;
     for (const auto& line : preview.lines) {
         if ((line.top < pv_text_top && line.bottom > pv_text_top) ||
             (line.top < pv_text_bottom && line.bottom > pv_text_bottom)) {
@@ -240,15 +239,11 @@ void ReaderApp::Impl::draw_typography(bool prepare_images) {
     }
     canvas.fill_rect(0, 0, 684, pv_text_top, 15);
     canvas.fill_rect(0, pv_text_bottom, 684, 1216 - pv_text_bottom, 15);
-    canvas.fill_rect(0, pv_y, pv_x + 14, pv_h, 15);
-    canvas.fill_rect(pv_x + pv_w - 14, pv_y, 684 - (pv_x + pv_w - 14), pv_h, 15);
-    outline(pv_x, pv_y, pv_w, pv_h, 2, 1);
+    canvas.fill_rect(0, pv_text_bottom, 684, 2, 1);
 
     const bool changed = typography_changed();
     const bool txt = txt_name(book_path);
     const bool en = settings.language == i18n::Language::English;
-    const std::string pv_cap = (en ? "LIVE PREVIEW · " : "实时预览 · ") + font_name(draft.font) + " " + std::to_string(draft.font_size_px) + " PX";
-    text(ui, pv_cap, pv_x + 16, pv_y + 10, 17, pv_w - 32, 3, false);
 
     if (font_picker_open) {
         header(tr("选择字体"), FontCancel, tr("排版"));
@@ -342,27 +337,29 @@ void ReaderApp::Impl::draw_typography(bool prepare_images) {
 
     const bool lightest_weight = draft.font_weight == (light_available(draft) ? "light" : "regular");
     if (spec.original_epub) {
+        toggle_row(y, 68, en ? "Embedded fonts" : "书内嵌字体", "On", "Off", !draft.embedded_fonts, EmbeddedFontsToggle);
+        y += 68;
         const int adjustment = std::clamp(draft.original_weight_adjustment, -1, 3);
         const char* orig_weight_label =
             adjustment < 0 ? tr("稍细") :
             adjustment == 0 ? tr("按原书") :
             adjustment == 1 ? tr("稍粗") :
             adjustment == 2 ? (en ? "Bold" : "更粗") : (en ? "Heavy" : "特粗");
-        stepper_row(y, 88, tr("字重"), en ? "5 levels: Lighter · Book · Medium · Bold · Heavy" : "5 档：稍细 · 原书 · 稍粗 · 更粗 · 特粗",
+        stepper_row(y, 82, tr("字重"), en ? "5 levels: Lighter · Book · Medium · Bold · Heavy" : "5 档：稍细 · 原书 · 稍粗 · 更粗 · 特粗",
                     orig_weight_label, OriginalWeightLess, OriginalWeightMore, adjustment > -1, adjustment < 3);
-        y += 88;
-        stepper_row(y, 76, tr("字号"), "", std::to_string(draft.font_size_px) + " px",
+        y += 82;
+        stepper_row(y, 72, tr("字号"), "", std::to_string(draft.font_size_px) + " px",
                     FontSizeLess, FontSizeMore, draft.font_size_px > 28, draft.font_size_px < 56);
-        y += 76;
-        stepper_row(y, 76, tr("行距"), "", decimal(draft.line_height) + "×",
+        y += 72;
+        stepper_row(y, 72, tr("行距"), "", decimal(draft.line_height) + "×",
                     LineHeightLess, LineHeightMore, draft.line_height > 1.20001, draft.line_height < 1.79999);
-        y += 76;
-        stepper_row(y, 76, tr("页边距"), "", std::to_string(draft.margin_x_px) + " px",
+        y += 72;
+        stepper_row(y, 72, tr("页边距"), "", std::to_string(draft.margin_x_px) + " px",
                     MarginLess, MarginMore, draft.margin_x_px > 0, draft.margin_x_px < 52);
-        y += 76;
-        toggle_row(y, 76, en ? "Status Bar" : "页眉与页脚", "On", "Off", draft.fullscreen_reading, FullscreenToggle);
-        y += 76;
-        text(ui, en ? "Paragraph gap and indent follow the book" : "段距和首行缩进跟随原书样式", 24, y + 18, 19, 636, 3, false);
+        y += 72;
+        toggle_row(y, 72, en ? "Status Bar" : "页眉与页脚", "On", "Off", draft.fullscreen_reading, FullscreenToggle);
+        y += 72;
+        text(ui, en ? "Paragraph gap and indent follow the book" : "段距和首行缩进跟随原书样式", 24, y + 14, 19, 636, 3, false);
     } else {
         constexpr int rh = 64;
         stepper_row(y, rh, tr("字重"), "", weight_name(draft.font_weight),

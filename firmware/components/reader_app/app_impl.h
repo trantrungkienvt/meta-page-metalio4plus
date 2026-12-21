@@ -89,7 +89,7 @@ enum Control {
     Gap,
     Indent,
     Defaults,
-    FullscreenToggle,
+    FullscreenToggle, EmbeddedFontsToggle,
     AlignmentToggle,
     OriginalWeightLess,
     OriginalWeightMore,
@@ -197,7 +197,7 @@ enum Control {
     SleepCollage, SleepCollageRecent, SleepCollageRandom, SleepCollageTitle, SleepCollagePreview,
     LockScreenBase = 52000,
     UpdateOpen = 53000, UpdateCheck, UpdateNotes, UpdateStart, UpdateConfirm, UpdateCancel,
-    UpdateRetry, UpdateLater, UpdateRestart, UpdateDismiss,
+    UpdateRetry, UpdateLater, UpdateRestart, UpdateDismiss, UpdateChannelStable, UpdateChannelBeta,
     FontEntryBase = 54000, FontAccept = 54300, FontCancel,
     DictionaryOpen = 55000, DictionaryScan, DictionaryClose, DictionaryExpand, DictionaryRetry,
     DictionarySources, DictionaryNextEntry, DictionaryStart = 55008, DictionaryEnd, DictionaryManage,
@@ -428,7 +428,7 @@ struct ReaderApp::Impl final : DisplayBackend {
                a.font_px == b.font_px && a.line_height == b.line_height &&
                a.indent_chars == b.indent_chars && a.paragraph_gap == b.paragraph_gap && a.justify == b.justify &&
                a.original_weight_adjustment == b.original_weight_adjustment &&
-               a.original_epub == b.original_epub && a.txt_reflow == b.txt_reflow &&
+               a.original_epub == b.original_epub && a.embedded_fonts == b.embedded_fonts && a.txt_reflow == b.txt_reflow &&
                a.bleed_to_screen_top == b.bleed_to_screen_top;
     }
     static bool body_cache_room() {
@@ -660,6 +660,81 @@ struct ReaderApp::Impl final : DisplayBackend {
     static constexpr std::size_t kCoverSlots = 64;
 #endif
     std::vector<CoverThumbnail> covers;
+    struct CachedInlineImage {
+        std::string book_id;
+        std::string resource;
+        int width = 0, height = 0;
+        std::vector<std::uint8_t> pixels; // 4-bit packed: ((width + 1) / 2) * height
+    };
+#ifdef CONFIG_IDF_TARGET_ESP32S31
+    static constexpr std::size_t kInlineImageCacheMaxBytes = 2U * 1024 * 1024;
+#else
+    static constexpr std::size_t kInlineImageCacheMaxBytes = 1U * 1024 * 1024;
+#endif
+    std::vector<CachedInlineImage> inline_image_cache;
+    std::size_t inline_image_cache_bytes = 0;
+
+    void clear_inline_image_cache() {
+        inline_image_cache.clear();
+        inline_image_cache_bytes = 0;
+    }
+
+    const CachedInlineImage* find_inline_image_cache(const std::string& book_id, const std::string& resource,
+                                                     int width, int height) {
+        if (book_id.empty() || resource.empty() || width <= 0 || height <= 0) return nullptr;
+        for (std::size_t i = 0; i < inline_image_cache.size(); ++i) {
+            const auto& item = inline_image_cache[i];
+            if (item.width == width && item.height == height &&
+                item.resource == resource && item.book_id == book_id) {
+                if (i + 1 < inline_image_cache.size()) {
+                    CachedInlineImage hit = std::move(inline_image_cache[i]);
+                    inline_image_cache.erase(inline_image_cache.begin() + static_cast<std::ptrdiff_t>(i));
+                    inline_image_cache.push_back(std::move(hit));
+                }
+                return &inline_image_cache.back();
+            }
+        }
+        return nullptr;
+    }
+
+    void store_inline_image_cache(const std::string& book_id, const std::string& resource,
+                                  int width, int height, const graphics::Canvas& src, int bx, int by) {
+        if (book_id.empty() || resource.empty() || width <= 0 || height <= 0 ||
+            bx < 0 || by < 0 || bx + width > src.width() || by + height > src.height()) return;
+        const std::size_t stride = static_cast<std::size_t>((width + 1) / 2);
+        const std::size_t bytes = stride * static_cast<std::size_t>(height);
+        if (bytes == 0 || bytes > kInlineImageCacheMaxBytes / 2) return;
+        // Remove existing duplicate if any
+        for (std::size_t i = 0; i < inline_image_cache.size(); ++i) {
+            const auto& item = inline_image_cache[i];
+            if (item.width == width && item.height == height &&
+                item.resource == resource && item.book_id == book_id) {
+                inline_image_cache_bytes -= item.pixels.size();
+                inline_image_cache.erase(inline_image_cache.begin() + static_cast<std::ptrdiff_t>(i));
+                break;
+            }
+        }
+        while (!inline_image_cache.empty() && inline_image_cache_bytes + bytes > kInlineImageCacheMaxBytes) {
+            inline_image_cache_bytes -= inline_image_cache.front().pixels.size();
+            inline_image_cache.erase(inline_image_cache.begin());
+        }
+        CachedInlineImage entry;
+        entry.book_id = book_id;
+        entry.resource = resource;
+        entry.width = width;
+        entry.height = height;
+        entry.pixels.assign(bytes, 0xFF);
+        for (int row = 0; row < height; ++row) {
+            std::uint8_t* dst_row = entry.pixels.data() + static_cast<std::size_t>(row) * stride;
+            for (int col = 0; col < width; ++col) {
+                const std::uint8_t g = src.pixel(bx + col, by + row) & 0x0F;
+                if (col & 1) dst_row[col >> 1] = static_cast<std::uint8_t>((dst_row[col >> 1] & 0x0F) | (g << 4));
+                else dst_row[col >> 1] = static_cast<std::uint8_t>((dst_row[col >> 1] & 0xF0) | g);
+            }
+        }
+        inline_image_cache_bytes += entry.pixels.size();
+        inline_image_cache.push_back(std::move(entry));
+    }
     std::unique_ptr<ContentJob> cover_job;
     std::optional<ContentJob::Request> pending_covers;
     std::vector<ContentJob::CoverSource> visible_requests;
@@ -1639,7 +1714,7 @@ struct ReaderApp::Impl final : DisplayBackend {
                     int line_height_override = 0);
     bool typography_changed() const {
         const auto &applied = edit_snapshot.config.settings;
-        return reset_overrides || draft.original_epub != applied.original_epub || draft.txt_reflow != applied.txt_reflow ||
+        return reset_overrides || draft.original_epub != applied.original_epub || draft.embedded_fonts != applied.embedded_fonts || draft.txt_reflow != applied.txt_reflow ||
             draft.original_weight_adjustment != applied.original_weight_adjustment || draft.justify != applied.justify ||
             draft.fullscreen_reading != applied.fullscreen_reading || draft.font != applied.font || draft.font_weight != applied.font_weight || draft.font_size_px != applied.font_size_px ||
             draft.line_height != applied.line_height || draft.margin_x_px != applied.margin_x_px ||
@@ -1912,6 +1987,7 @@ struct ReaderApp::Impl final : DisplayBackend {
         spec.height = bottom - top;
         spec.font_px = cfg.font_size_px;
         spec.original_epub = cfg.original_epub && !txt_name(book_path);
+        spec.embedded_fonts = spec.original_epub && cfg.embedded_fonts;
         spec.original_weight_adjustment = spec.original_epub ? cfg.original_weight_adjustment : 0;
         spec.justify = !spec.original_epub && cfg.justify;
         spec.limit_english_justification = spec.justify;
@@ -2253,7 +2329,7 @@ struct ReaderApp::Impl final : DisplayBackend {
     graphics::Page plan_page(const Chapter &source, std::size_t start, const graphics::LayoutSpec& spec,
                              bool collect = true, const std::function<bool()>& stop = {}) {
         const StageTimer timer{"page_layout", 0};
-        return plan_content(body, source, start, spec, collect, stop, &fonts_for(source));
+        return plan_content(body, source, start, spec, collect, stop, spec.embedded_fonts ? &fonts_for(source) : nullptr);
     }
     const graphics::AuthorFonts& fonts_for(const Chapter& source) const {
         if (typography_preview && &source == &typography_preview->chapter) return typography_preview->fonts;
@@ -2298,7 +2374,7 @@ struct ReaderApp::Impl final : DisplayBackend {
                       spec.left, spec.top, spec.width, spec.height, spec.font_px, spec.line_height,
                       spec.indent_chars, spec.paragraph_gap, spec.bleed_to_screen_top, spec.txt_reflow, spine.size());
         pages_name = name;
-        const auto revision = spec.original_epub ? ":original-pagination-v7\n" :
+        const auto revision = spec.original_epub ? (spec.embedded_fonts ? ":original-pagination-v8\n" : ":original-pagination-v8-noemb\n") :
             txt_name(book_path) ? ":txt-pagination-v8\n" : ":pagination-v7\n";
         pages_header = std::string("PPPAGES3\n") + revision_for(book_path, document.metadata()) + revision + book_path + "\n" + font_file + "\n" + geometry +
             document.metadata().book_id + "\n" + font_identity + "\n";
@@ -2394,6 +2470,7 @@ struct ReaderApp::Impl final : DisplayBackend {
         usage.chapter_stream = chapter_session ? chapter_stream_bytes : 0;
         usage.page_index = page_index_size;
         for (const auto& cover : covers) usage.cover_pixels += cover.pixels.capacity();
+        usage.cover_pixels += inline_image_cache_bytes;
         if (detail_cover) usage.cover_pixels += detail_cover->pixels().capacity();
         if (custom_sleep_image) usage.cover_pixels += custom_sleep_image->pixels().capacity();
         if (sleep_cover_image) usage.cover_pixels += sleep_cover_image->pixels().capacity();
@@ -3347,6 +3424,14 @@ struct ReaderApp::Impl final : DisplayBackend {
     void toggle_fallback_font(std::size_t index);
     void delete_downloaded_font(std::size_t index);
     void update_begin(UpdateOperation::Kind kind);
+    std::string update_manifest_url() const {
+        std::string url = update::manifest_url;
+        if (settings.update_channel == "beta") {
+            const auto pos = url.rfind("/manifest.json");
+            if (pos != std::string::npos) url.replace(pos, 14, "/manifest-beta.json");
+        }
+        return url;
+    }
     void update_cancel() {
         network::release(update_hold);
         update_confirming = false;

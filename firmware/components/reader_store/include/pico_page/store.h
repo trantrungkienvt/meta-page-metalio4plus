@@ -98,6 +98,7 @@ bool valid_dictionary_id(const std::string& path);
 
 struct ReaderSettings {
     i18n::Language language = i18n::Language::English;
+    std::string update_channel = "stable";  // Global only: stable or beta.
     StatisticsOptions statistics;
     std::string font = "Fonts/Literata.ttf";
     std::string font_weight = "regular";  // light, regular, medium or bold; unsupported heavier weights are synthesized.
@@ -110,6 +111,7 @@ struct ReaderSettings {
     bool justify = false;
     bool fullscreen_reading = false;
     bool original_epub = true;
+    bool embedded_fonts = true;  // Publisher mode only: use EPUB @font-face embedded fonts when available.
     bool txt_reflow = false;
     std::string refresh_preset = "balanced";
     int balanced_full_refresh_pages = 25;

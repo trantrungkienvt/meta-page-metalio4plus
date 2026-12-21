@@ -108,19 +108,44 @@ void ReaderApp::Impl::draw_update_home(update::Offer offer, int preview_bottom) 
         if (networks && enabled) button(UpdateCheck, manifest ? tr("重新检查") : tr("检查更新"), 44, 362, 596, 76, true, 24, true);
         else button(WifiSettings, enabled ? tr("先设置 Wi-Fi ›") : tr("先打开 Wi-Fi ›"), 44, 362, 596, 76, false, 24, false);
 
-        // Device info card [24, 514, 636, 168]
-        text(ui, en ? "DEVICE INFO" : "设备信息", 24, 484, 19, 636, 3, false);
-        outline(24, 514, 636, 168, 2, 1);
+        // Device & Update Channel card [24, 514, 636, 252]
+        text(ui, en ? "UPDATE CHANNEL & DEVICE" : "更新通道与设备信息", 24, 484, 19, 636, 3, false);
+        outline(24, 514, 636, 252, 2, 1);
         canvas.fill_rect(42, 597, 600, 2, 9);
-        text(ui, en ? "Hardware" : "硬件", 42, top_for_middle(ui, 22, 556), 22, 200, 1, false);
-        const std::string hw = "Metalio E-Ink 4 Plus";
-        text(ui_bold, hw, 642 - text_width(ui_bold, hw, 22), top_for_middle(ui_bold, 22, 556), 22, 380, 1, false);
-        text(ui, en ? "Display" : "屏幕", 42, top_for_middle(ui, 22, 640), 22, 200, 1, false);
-        const std::string disp = "684 × 1216 · 4-bit E-Ink";
-        text(ui_bold, disp, 642 - text_width(ui_bold, disp, 22), top_for_middle(ui_bold, 22, 640), 22, 380, 1, false);
+        canvas.fill_rect(42, 681, 600, 2, 9);
 
-        if (manifest && manifest->version == running_version) value_row(UpdateNotes, tr("本版更新日志"), "", "", 706, 92);
-        if (!update_notice.empty()) wrapped(update_notice, 24, 830, 636, 22, true, 3);
+        // Row 1: Update channel (Stable | Beta)
+        const int ch_mid = 556;
+        text(ui, en ? "Channel" : "更新通道", 42, top_for_middle(ui, 22, ch_mid), 22, 260, 1, false);
+        constexpr int sw = 244, sh = 46, sx = 642 - sw, half = sw / 2;
+        const int sy = ch_mid - sh / 2;
+        const bool is_beta = settings.update_channel == "beta";
+        if (!is_beta) {
+            canvas.fill_rect(sx, sy, half, sh, 1);
+            center_font(ui_bold, "Stable", sx, top_for_middle(ui_bold, 20, ch_mid), half, 20, 15, false);
+            center_font(ui, "Beta", sx + half, top_for_middle(ui, 20, ch_mid), half, 20, 1, false);
+        } else {
+            canvas.fill_rect(sx + half, sy, half, sh, 1);
+            center_font(ui, "Stable", sx, top_for_middle(ui, 20, ch_mid), half, 20, 1, false);
+            center_font(ui_bold, "Beta", sx + half, top_for_middle(ui_bold, 20, ch_mid), half, 20, 15, false);
+        }
+        outline(sx, sy, sw, sh, 2, 1);
+        canvas.fill_rect(sx + half, sy, 2, sh, 1);
+        hits.push_back({sx, 514, half, 84, UpdateChannelStable});
+        hits.push_back({sx + half, 514, half, 84, UpdateChannelBeta});
+
+        // Row 2: Hardware
+        text(ui, en ? "Hardware" : "硬件", 42, top_for_middle(ui, 22, 640), 22, 200, 1, false);
+        const std::string hw = "Metalio E-Ink 4 Plus";
+        text(ui_bold, hw, 642 - text_width(ui_bold, hw, 22), top_for_middle(ui_bold, 22, 640), 22, 380, 1, false);
+
+        // Row 3: Display
+        text(ui, en ? "Display" : "屏幕", 42, top_for_middle(ui, 22, 724), 22, 200, 1, false);
+        const std::string disp = "684 × 1216 · 4-bit E-Ink";
+        text(ui_bold, disp, 642 - text_width(ui_bold, disp, 22), top_for_middle(ui_bold, 22, 724), 22, 380, 1, false);
+
+        if (manifest && manifest->version == running_version) value_row(UpdateNotes, tr("本版更新日志"), "", "", 790, 92);
+        if (!update_notice.empty()) wrapped(update_notice, 24, 900, 636, 22, true, 3);
         return;
     }
     if (note_lines.empty()) layout_notes(manifest->notes, manifest->notes_truncated, notes_first_top);
@@ -294,7 +319,7 @@ void ReaderApp::Impl::update_begin(UpdateOperation::Kind kind) {
         const bool download = kind == UpdateOperation::Kind::Download;
         update_hold = std::make_shared<std::atomic_bool>(false);
         update_request_id = ++update_sequence;
-        UpdateOperation operation{kind, update_request_id, update::manifest_url, 0, {}, {}, std::move(targets), update_hold};
+        UpdateOperation operation{kind, update_request_id, update_manifest_url(), 0, {}, {}, std::move(targets), update_hold};
         if (download) {
             const auto& manifest = *update_state.manifest;
             operation.url = manifest.url; operation.size = manifest.size;
@@ -383,6 +408,34 @@ bool ReaderApp::Impl::update_control(int id) {
     const auto offer = update_offer();
     const bool startable = update_installable(offer) && update_block().empty() && !update_waiting();
     switch (id) {
+    case UpdateChannelStable:
+    case UpdateChannelBeta: {
+        if (update_page != UpdatePage::Home || update_waiting()) return true;
+        const std::string next_ch = id == UpdateChannelBeta ? "beta" : "stable";
+        if (settings.update_channel != next_ch) {
+            settings.update_channel = next_ch;
+            if (card_available) {
+                const auto snap = store.settings_snapshot();
+                if (snap.config.diagnostics.empty()) {
+                    auto next_cfg = snap.config.settings;
+                    next_cfg.update_channel = next_ch;
+                    std::string err;
+                    store.apply_settings(snap, next_cfg, false, err);
+                }
+            }
+            update_state.manifest.reset();
+            update_fresh = false;
+            update_check = {};
+            note_lines.clear();
+            note_starts.clear();
+            const bool en = settings.language == i18n::Language::English;
+            update_notice = next_ch == "beta"
+                ? (en ? "Switched to Beta channel. Tap Check for updates to fetch test builds."
+                      : "已切换到 Beta 测试通道，点按检查更新获取测试版。")
+                : (en ? "Switched to Stable channel." : "已切换到 Stable 正式通道。");
+        }
+        break;
+    }
     case UpdateCheck:
         if (update_page == UpdatePage::Home && !update_waiting()) update_begin(UpdateOperation::Kind::Check);
         return true;

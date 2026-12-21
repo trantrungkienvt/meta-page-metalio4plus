@@ -1540,6 +1540,11 @@ void ReaderApp::Impl::control(int id, PageTurnOrigin turn_origin) {
         reset_overrides = false;
         draw_typography();
         break;
+    case EmbeddedFontsToggle:
+        draft.embedded_fonts = !draft.embedded_fonts;
+        reset_overrides = false;
+        draw_typography();
+        break;
     case AlignmentToggle:
         draft.justify = !draft.justify;
         reset_overrides = false;
