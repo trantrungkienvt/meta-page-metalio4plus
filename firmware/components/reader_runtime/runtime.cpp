@@ -705,8 +705,13 @@ void pico_page::runtime::run() {
         [](bool enabled, int brightness, int warmth) {
             pico_page::platform::set_frontlight({enabled, brightness, warmth});
         });
+    const auto vcom_info = pico_page::platform::panel_vcom_info();
+    app->set_panel_vcom_info(vcom_info.mv, vcom_info.source, vcom_info.detected);
     app->set_panel_vcom_handler([](int mv) {
         pico_page::platform::set_panel_vcom(mv);
+    });
+    app->set_screen_offset_handler([](int x, int y) {
+        pico_page::platform::set_screen_offset(x, y);
     });
     if (!pico_page::runtime::validate_display_geometry(app->canvas(), pico_page::platform::display_info(), error)) {
         ESP_LOGE(tag, "Display configuration failed: %s", error.c_str());

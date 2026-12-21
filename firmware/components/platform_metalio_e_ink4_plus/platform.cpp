@@ -78,6 +78,9 @@ constexpr std::int64_t kPowerLongPressUs = 1'500'000;
 std::atomic<int> auto_power_off_minutes_cfg{30};
 std::atomic<bool> haptic_enabled{false};
 std::atomic<bool> haptic_stopped{false};
+std::atomic<int> screen_offset_x{0};
+std::atomic<int> screen_offset_y{0};
+pico_page::platform::PanelVcomInfo detected_vcom{1200, "default", false};
 SemaphoreHandle_t haptic_mutex = nullptr;
 TaskHandle_t haptic_task = nullptr;
 portMUX_TYPE haptic_lock = portMUX_INITIALIZER_UNLOCKED;
@@ -476,18 +479,51 @@ void shutdown_panel_if_due(std::int64_t now_us) {
     const int x_end = region ? std::min(width, (region->x + region->width + 1) & ~1) : width;
     const int y_begin = region ? (region->y & ~1) : 0;
     const int y_end = region ? std::min(height, (region->y + region->height + 1) & ~1) : height;
+    const int ox = screen_offset_x.load(std::memory_order_relaxed);
+    const int oy = screen_offset_y.load(std::memory_order_relaxed);
     auto* const output = display.front_fb;
+    if (ox == 0 && oy == 0) {
+        for (int first = x_begin; first < x_end; first += band) {
+            const int last = std::min(first + band, x_end);
+            for (int y = y_begin; y < y_end; y += 2) {
+                const auto* low_row = packed + y * source_stride;
+                const auto* high_row = low_row + source_stride;
+                for (int column = first / 2; column < last / 2; ++column) {
+                    const auto low = low_row[column];
+                    const auto high = high_row[column];
+                    auto* target = output + (width - 1 - 2 * column) * native_stride + y / 2;
+                    target[0] = static_cast<std::uint8_t>((low & 0x0f) | (high << 4));
+                    target[-native_stride] = static_cast<std::uint8_t>((low >> 4) | (high & 0xf0));
+                }
+            }
+        }
+        return;
+    }
+    const auto sample_raw = [packed](int sx, int sy) -> std::uint8_t {
+        const std::uint8_t byte = packed[sy * source_stride + (sx >> 1)];
+        return static_cast<std::uint8_t>((sx & 1) ? (byte >> 4) : (byte & 0x0f));
+    };
+    const std::uint8_t fill_nibble =
+        (sample_raw(12, 12) <= 2 && sample_raw(width - 14, height - 14) <= 2) ? 0x0u : 0xFu;
+    const auto sample = [&](int sx, int sy) -> std::uint8_t {
+        if (sx < 0 || sx >= width || sy < 0 || sy >= height) return fill_nibble;
+        return sample_raw(sx, sy);
+    };
     for (int first = x_begin; first < x_end; first += band) {
         const int last = std::min(first + band, x_end);
         for (int y = y_begin; y < y_end; y += 2) {
-            const auto* low_row = packed + y * source_stride;
-            const auto* high_row = low_row + source_stride;
+            const int sy0 = y - oy;
+            const int sy1 = sy0 + 1;
             for (int column = first / 2; column < last / 2; ++column) {
-                const auto low = low_row[column];
-                const auto high = high_row[column];
+                const int sx0 = 2 * column - ox;
+                const int sx1 = sx0 + 1;
+                const std::uint8_t p00 = sample(sx0, sy0);
+                const std::uint8_t p10 = sample(sx1, sy0);
+                const std::uint8_t p01 = sample(sx0, sy1);
+                const std::uint8_t p11 = sample(sx1, sy1);
                 auto* target = output + (width - 1 - 2 * column) * native_stride + y / 2;
-                target[0] = static_cast<std::uint8_t>((low & 0x0f) | (high << 4));
-                target[-native_stride] = static_cast<std::uint8_t>((low >> 4) | (high & 0xf0));
+                target[0] = static_cast<std::uint8_t>(p00 | (p01 << 4));
+                target[-native_stride] = static_cast<std::uint8_t>(p10 | (p11 << 4));
             }
         }
     }
@@ -553,6 +589,8 @@ EventKind classify_ft_point(int raw_x, int raw_y, int& lx, int& ly) {
         x = width - 1 - raw_y;
         y = raw_x;
     }
+    x -= screen_offset_x.load(std::memory_order_relaxed);
+    y -= screen_offset_y.load(std::memory_order_relaxed);
     lx = std::clamp(x, 0, width - 1);
     ly = std::clamp(y, 0, height - 1);
     return EventKind::Touch;
@@ -964,7 +1002,7 @@ bool initialize(std::string& error) {
         }
         int factory_vcom_mv = EPD_VCOM_MV;
         bool found_vcom = false;
-        const char* vcom_source = "default";
+        std::string vcom_source = "default";
         nvs_handle_t nvs = 0;
         if (nvs_err == ESP_OK && nvs_open("meta_vcom", NVS_READONLY, &nvs) == ESP_OK) {
             std::int32_t cached = 0;
@@ -972,7 +1010,13 @@ bool initialize(std::string& error) {
                 cached >= EPD_VCOM_MIN_MV && cached <= EPD_VCOM_MAX_MV) {
                 factory_vcom_mv = static_cast<int>(cached);
                 found_vcom = true;
-                vcom_source = "nvs cache";
+                char src_buf[32]{};
+                std::size_t src_len = sizeof(src_buf);
+                if (nvs_get_str(nvs, "src", src_buf, &src_len) == ESP_OK && src_buf[0] != '\0') {
+                    vcom_source = src_buf;
+                } else {
+                    vcom_source = "Factory cache";
+                }
             }
             nvs_close(nvs);
         }
@@ -1012,7 +1056,7 @@ bool initialize(std::string& error) {
                                         mv <= -EPD_VCOM_MIN_MV && mv >= -EPD_VCOM_MAX_MV && (mv % 10) == 0) {
                                         factory_vcom_mv = static_cast<int>(-mv);
                                         found_vcom = true;
-                                        vcom_source = "ble_chip slot 470";
+                                        vcom_source = "BT slot 470";
                                         break;
                                     }
                                 }
@@ -1031,20 +1075,22 @@ bool initialize(std::string& error) {
                 if (epd_board_adapter_measure_panel_vcom(&measured_mv)) {
                     factory_vcom_mv = measured_mv;
                     found_vcom = true;
-                    vcom_source = "tps65185 measure";
+                    vcom_source = "TPS65185";
                 }
             }
             if (found_vcom && nvs_err == ESP_OK && nvs_open("meta_vcom", NVS_READWRITE, &nvs) == ESP_OK) {
                 nvs_set_i32(nvs, "mv", static_cast<std::int32_t>(factory_vcom_mv));
+                nvs_set_str(nvs, "src", vcom_source.c_str());
                 nvs_commit(nvs);
                 nvs_close(nvs);
             }
         }
 #endif
+        detected_vcom = {factory_vcom_mv, vcom_source, found_vcom};
         if (factory_vcom_mv != EPD_VCOM_MV) {
             epd_set_vcom(factory_vcom_mv);
         }
-        ESP_LOGW(tag, "Panel VCOM active: -%d mV (%s)", factory_vcom_mv, vcom_source);
+        ESP_LOGW(tag, "Panel VCOM active: -%d mV (%s)", factory_vcom_mv, vcom_source.c_str());
     }
     display_ready = true;
 
@@ -1155,6 +1201,9 @@ void set_frontlight(const FrontlightState& state) {
     if (!frontlight_ready) init_frontlight_pwm();
     apply_frontlight_pwm(frontlight_state.enabled, frontlight_state.brightness, frontlight_state.warmth);
 }
+PanelVcomInfo panel_vcom_info() {
+    return detected_vcom;
+}
 void set_panel_vcom(int mv) {
     const int clamped = std::clamp(mv, 1000, 3000);
     epd_set_vcom(clamped);
@@ -1162,6 +1211,10 @@ void set_panel_vcom(int mv) {
     std::string ignored;
     finish_panel_shutdown(ignored);
     ESP_LOGW(tag, "Panel VCOM updated: -%d mV", clamped);
+}
+void set_screen_offset(int x, int y) {
+    screen_offset_x.store(std::clamp(x, -24, 24), std::memory_order_relaxed);
+    screen_offset_y.store(std::clamp(y, -24, 24), std::memory_order_relaxed);
 }
 const char* card_mount_path() { return "/sdcard"; }
 const char* card_root() { return mounted ? card_mount_path() : nullptr; }
@@ -1251,10 +1304,21 @@ bool present(const std::uint8_t* packed, std::size_t size, bool full_clean,
     }
 
     const bool clear = full_clean || !baseline_valid;
+    std::optional<RefreshRegion> effective_region = region;
+    const int ox = screen_offset_x.load(std::memory_order_relaxed);
+    const int oy = screen_offset_y.load(std::memory_order_relaxed);
+    if (effective_region && (ox != 0 || oy != 0)) {
+        const int rx0 = std::clamp(effective_region->x + ox, 0, width);
+        const int ry0 = std::clamp(effective_region->y + oy, 0, height);
+        const int rx1 = std::clamp(effective_region->x + effective_region->width + ox, 0, width);
+        const int ry1 = std::clamp(effective_region->y + effective_region->height + oy, 0, height);
+        if (rx1 <= rx0 || ry1 <= ry0) return true;
+        effective_region = RefreshRegion{rx0, ry0, rx1 - rx0, ry1 - ry0};
+    }
     set_performance(true);
     const auto started = esp_timer_get_time();
-    copy_portrait(packed, clear ? std::nullopt : region);
-    const bool unchanged = !clear && region_unchanged(region);
+    copy_portrait(packed, clear ? std::nullopt : effective_region);
+    const bool unchanged = !clear && region_unchanged(effective_region);
     const auto copied = esp_timer_get_time();
     timing = {copied - started, 0, 0};
     if (unchanged) return true;
@@ -1295,13 +1359,13 @@ bool present(const std::uint8_t* packed, std::size_t size, bool full_clean,
         const auto mode = static_cast<EpdDrawMode>(
             base_mode |
             (dark_frame ? MODE_EQUALIZE_BLACK : (changed_pixels_only ? MODE_SKIP_UNCHANGED : 0)));
-        if (region) {
+        if (effective_region) {
             // Portrait {x, y, w, h} -> Native Landscape {xP=y, yP=width-x-w, wP=h, hP=w}.
             const EpdRect area{
-                region->y,
-                width - region->x - region->width,
-                region->height,
-                region->width,
+                effective_region->y,
+                width - effective_region->x - effective_region->width,
+                effective_region->height,
+                effective_region->width,
             };
             draw_result = epd_hl_update_area(&display, mode, temperature, area);
         } else if (page_waveform == PageWaveform::Ripple ||

@@ -54,7 +54,8 @@ enum class View {
     StatusBarSettings,
     FileExplorer,
     DownloadFonts,
-    Statistics
+    Statistics,
+    ScreenAlignment
 };
 enum class PageEffect { Off, Ripple, Diagonal, TouchPosition };
 enum class PowerAction { None, Shutdown, Restart };
@@ -217,6 +218,11 @@ class ReaderApp {
     using PanelVcomApply = std::function<void(int mv)>;
     /** Configures runtime E-Ink panel VCOM control (1000..3000 mV magnitude). */
     void set_panel_vcom_handler(PanelVcomApply apply);
+    /** Supplies the factory/readback panel VCOM detected at boot (for Auto mode and Reset). */
+    void set_panel_vcom_info(int detected_mv, std::string source, bool detected);
+    using ScreenOffsetApply = std::function<void(int x, int y)>;
+    /** Configures global screen alignment pixel offset (-24..24 px). */
+    void set_screen_offset_handler(ScreenOffsetApply apply);
     void input(const AppInput &event);
     /** True when a held touch can select reading text, open an image or open a library book's details here. */
     bool can_long_press_at(int x, int y) const;

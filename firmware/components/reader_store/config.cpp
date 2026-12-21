@@ -80,7 +80,7 @@ bool apply(toml_datum_t table, bool book, ReaderSettings& settings, ConfigDiagno
     if (!(book ? allowed_fields(table, {"schema_version", "reader", "display"}, "", diagnostic)
                : allowed_fields(table, {"schema_version", "reader", "display", "library", "power", "frontlight", "controls", "status_bar", "network", "dictionary", "onboarding", "system", "statistics"}, "", diagnostic)) ||
         !allowed_fields(toml_get(table, "reader"), {"font", "font_weight", "original_weight_adjustment", "font_size_px", "line_height", "margin_x_px", "paragraph_gap_lines", "indent_chars", "justify", "fullscreen_reading", "original_epub", "embedded_fonts", "txt_reflow", "fallback_fonts"}, "reader", diagnostic) ||
-        !allowed_fields(toml_get(table, "display"), {"refresh_preset", "balanced_full_refresh_pages", "fast_full_refresh_pages", "dark_mode", "vcom_mv"}, "display", diagnostic) ||
+        !allowed_fields(toml_get(table, "display"), {"refresh_preset", "balanced_full_refresh_pages", "fast_full_refresh_pages", "dark_mode", "vcom_mv", "offset_x", "offset_y"}, "display", diagnostic) ||
         !allowed_fields(toml_get(table, "library"), {"roots", "view", "sort", "folders"}, "library", diagnostic) ||
         !allowed_fields(toml_get(table, "dictionary"), {"enabled"}, "dictionary", diagnostic) ||
         !allowed_fields(toml_get(table, "system"), {"language", "update_channel"}, "system", diagnostic) ||
@@ -216,10 +216,23 @@ bool apply(toml_datum_t table, bool book, ReaderSettings& settings, ConfigDiagno
     value = toml_seek(table, "display.vcom_mv");
     if (value.type != TOML_UNKNOWN) {
         diagnostic.field = "display.vcom_mv";
-        diagnostic.detail = "expected integer in range 1000..3000";
-        if (value.type != TOML_INT64 || value.u.int64 < 1000 || value.u.int64 > 3000) return false;
-        const int snapped = static_cast<int>(((value.u.int64 + 25) / 50) * 50);
-        settings.panel_vcom_mv = std::clamp(snapped, 1000, 3000);
+        diagnostic.detail = "expected 0 (auto) or integer in range 1000..3000";
+        if (value.type != TOML_INT64 || (value.u.int64 != 0 && (value.u.int64 < 1000 || value.u.int64 > 3000))) return false;
+        if (value.u.int64 == 0) {
+            settings.panel_vcom_mv = 0;
+        } else {
+            const int snapped = static_cast<int>(((value.u.int64 + 25) / 50) * 50);
+            settings.panel_vcom_mv = std::clamp(snapped, 1000, 3000);
+        }
+    }
+    for (const char* field : {"display.offset_x", "display.offset_y"}) {
+        value = toml_seek(table, field);
+        if (value.type == TOML_UNKNOWN) continue;
+        diagnostic.field = field;
+        diagnostic.detail = "expected integer in range -24..24";
+        if (value.type != TOML_INT64 || value.u.int64 < -24 || value.u.int64 > 24) return false;
+        (std::strcmp(field, "display.offset_x") == 0 ? settings.screen_offset_x : settings.screen_offset_y) =
+            static_cast<int>(value.u.int64);
     }
     value = toml_seek(table, "onboarding.in_progress");
     if (value.type != TOML_UNKNOWN) {
@@ -625,6 +638,8 @@ SettingValues setting_values(const ReaderSettings& values, bool global = false) 
         fields.emplace_back("frontlight.warmth", std::to_string(values.frontlight_warmth));
         fields.emplace_back("display.dark_mode", values.dark_mode ? "true" : "false");
         fields.emplace_back("display.vcom_mv", std::to_string(values.panel_vcom_mv));
+        fields.emplace_back("display.offset_x", std::to_string(values.screen_offset_x));
+        fields.emplace_back("display.offset_y", std::to_string(values.screen_offset_y));
         fields.emplace_back("controls.key_vol_up", quoted(values.key_vol_up));
         fields.emplace_back("controls.key_ai", quoted(values.key_ai));
         fields.emplace_back("controls.key_vol_down", quoted(values.key_vol_down));

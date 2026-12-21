@@ -231,8 +231,21 @@ struct Host {
             if (!texture)
                 return false;
         }
+        app.set_panel_vcom_info(1850, "BT slot 470", true);
         app.set_panel_vcom_handler([](int mv) {
             std::printf("panel_vcom=-%d mV\n", mv);
+        });
+        app.set_screen_offset_handler([this](int x, int y) {
+            screen_offset_x = std::clamp(x, -24, 24);
+            screen_offset_y = std::clamp(y, -24, 24);
+            std::printf("screen_offset=(%d, %d)\n", screen_offset_x, screen_offset_y);
+            if (renderer && texture && !app.pending_frame()) {
+                pixels();
+                SDL_UpdateTexture(texture, nullptr, rgba.data(), 684 * 4);
+                SDL_RenderClear(renderer);
+                SDL_RenderCopy(renderer, texture, nullptr, nullptr);
+                SDL_RenderPresent(renderer);
+            }
         });
         app.set_frontlight_handler(true, [this](bool enabled, int brightness, int warmth) {
             fl_enabled = enabled;
@@ -263,6 +276,8 @@ struct Host {
     bool fl_enabled = false;
     int fl_brightness = 40;
     int fl_warmth = 50;
+    int screen_offset_x = 0;
+    int screen_offset_y = 0;
     std::vector<std::uint32_t> prev_rgba;
     bool has_prev_rgba = false;
     void pixels() {
@@ -287,9 +302,14 @@ struct Host {
             if (v > 255.0) return 255u;
             return static_cast<std::uint32_t>(v + 0.5);
         };
+        const double bg_v = (c.pixel(12, 12) <= 2 && c.pixel(670, 1202) <= 2) ? 0.0 : 255.0;
         for (int y = 0; y < 1216; ++y)
             for (int x = 0; x < 684; ++x) {
-                const double v = static_cast<double>(c.pixel(x, y) * 17U);
+                const int sx = x - screen_offset_x;
+                const int sy = y - screen_offset_y;
+                const double v = (sx >= 0 && sx < 684 && sy >= 0 && sy < 1216)
+                    ? static_cast<double>(c.pixel(sx, sy) * 17U)
+                    : bg_v;
                 const auto r = clamp_u8(v * base * r_mul + lift * r_mul);
                 const auto g = clamp_u8(v * base * g_mul + lift * g_mul);
                 const auto b = clamp_u8(v * base * b_mul + lift * b_mul);
@@ -637,17 +657,21 @@ int main(int argc, char **argv) {
         } else if (event.type == SDL_WINDOWEVENT && event.window.event == SDL_WINDOWEVENT_FOCUS_LOST && mouse_sequence) {
             contact(Phase::Cancel);
         } else if (event.type == SDL_MOUSEMOTION && mouse_sequence) {
-            contact(Phase::Move, event.motion.x, event.motion.y);
+            contact(Phase::Move, std::clamp(event.motion.x - host.screen_offset_x, 0, 683),
+                    std::clamp(event.motion.y - host.screen_offset_y, 0, 1215));
         } else if (event.type == SDL_MOUSEBUTTONUP && mouse_sequence && event.button.button == mouse_button) {
-            contact(Phase::End, event.button.x, event.button.y);
+            contact(Phase::End, std::clamp(event.button.x - host.screen_offset_x, 0, 683),
+                    std::clamp(event.button.y - host.screen_offset_y, 0, 1215));
         } else if (event.type == SDL_MOUSEBUTTONDOWN && !mouse_sequence &&
                    (event.button.button == SDL_BUTTON_LEFT || event.button.button == SDL_BUTTON_RIGHT)) {
+            const int lx = std::clamp(event.button.x - host.screen_offset_x, 0, 683);
+            const int ly = std::clamp(event.button.y - host.screen_offset_y, 0, 1215);
             const bool hold = event.button.button == SDL_BUTTON_RIGHT;
-            if ((hold && host.app.view() == View::Reading && host.app.can_long_press_at(event.button.x, event.button.y)) ||
-                host.app.can_drag_selection_at(event.button.x, event.button.y)) {
+            if ((hold && host.app.view() == View::Reading && host.app.can_long_press_at(lx, ly)) ||
+                host.app.can_drag_selection_at(lx, ly)) {
                 mouse_sequence = ++host.sequence; mouse_button = event.button.button;
-                contact(Phase::Begin, event.button.x, event.button.y, hold);
-            } else host.gesture(Input::TouchCenter, true, event.button.x, event.button.y, hold);
+                contact(Phase::Begin, lx, ly, hold);
+            } else host.gesture(Input::TouchCenter, true, lx, ly, hold);
         }
         else if (event.type == SDL_KEYDOWN && !event.key.repeat) {
             switch (event.key.keysym.sym) {

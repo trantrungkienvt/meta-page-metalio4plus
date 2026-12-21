@@ -226,6 +226,15 @@ void ReaderApp::set_panel_vcom_handler(PanelVcomApply apply) {
     impl_->panel_vcom_apply = std::move(apply);
     impl_->apply_panel_vcom();
 }
+void ReaderApp::set_panel_vcom_info(int detected_mv, std::string source, bool detected) {
+    impl_->factory_vcom_mv = std::clamp(detected_mv, 1000, 3000);
+    impl_->factory_vcom_source = std::move(source);
+    impl_->factory_vcom_detected = detected;
+}
+void ReaderApp::set_screen_offset_handler(ScreenOffsetApply apply) {
+    impl_->screen_offset_apply = std::move(apply);
+    impl_->apply_screen_offset();
+}
 std::optional<UpdateOperation> ReaderApp::take_update_request() {
     if (impl_->display.busy() || impl_->update_worker_id || !impl_->update_request) return std::nullopt;
     impl_->update_worker_id = impl_->update_request->id;

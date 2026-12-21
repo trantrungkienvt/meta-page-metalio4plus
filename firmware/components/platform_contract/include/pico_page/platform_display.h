@@ -85,7 +85,16 @@ struct FrontlightState {
 };
 bool frontlight_supported();
 void set_frontlight(const FrontlightState& state);
+struct PanelVcomInfo {
+    int mv = 1200;
+    std::string source = "default";
+    bool detected = false;
+};
+/** Returns the panel VCOM detected at boot (BT slot 470, TPS65185 kick-back readback, or board default). */
+PanelVcomInfo panel_vcom_info();
 /** Sets runtime E-Ink panel VCOM magnitude in mV (1000..3000 -> -1000..-3000 mV) and drops panel rails so the next refresh applies it. */
 void set_panel_vcom(int mv);
+/** Sets global screen alignment pixel offset (-24..24 px) for panel bezel calibration. */
+void set_screen_offset(int x, int y);
 
 }

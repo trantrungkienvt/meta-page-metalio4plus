@@ -137,7 +137,9 @@ struct ReaderSettings {
     int frontlight_brightness = 30;  // Global only; 0..100.
     int frontlight_warmth = 50;  // Global only; 0 (cool) .. 100 (warm).
     bool dark_mode = false;  // Global only; inverted dark reading/UI mode.
-    int panel_vcom_mv = 1200;  // Global only; panel VCOM magnitude in mV (1000..3000, step 50 -> -1000..-3000 mV).
+    int panel_vcom_mv = 0;     // Global only; 0 = factory/readback VCOM, or 1000..3000 mV manual override (step 50).
+    int screen_offset_x = 0;   // Global only; horizontal screen alignment offset in px (-24..24).
+    int screen_offset_y = 0;   // Global only; vertical screen alignment offset in px (-24..24).
     std::string key_vol_up = "prev";       // Global only: prev, next, refresh or tools (K1 / Vol+).
     std::string key_ai = "refresh";        // Global only: refresh, next, prev or tools (K2 / AI top side).
     std::string key_vol_down = "next";     // Global only: next, prev, refresh or tools (K3 / Vol-).

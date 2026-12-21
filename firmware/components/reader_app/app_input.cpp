@@ -149,6 +149,10 @@ void ReaderApp::Impl::back() {
         if (usb_confirm) { usb_confirm = false; draw_usb(); overlay(); }
         return;
     }
+    if (view == View::ScreenAlignment) {
+        apply_screen_offset(settings.screen_offset_x, settings.screen_offset_y);
+        draw_refresh(); overlay(true); return;
+    }
     if (view == View::RefreshConfirm || view == View::RefreshInterval || view == View::PageEffects) {
         draw_refresh(); overlay(); return;
     }
@@ -642,10 +646,53 @@ void ReaderApp::Impl::control(int id, PageTurnOrigin turn_origin) {
         overlay();
         return;
     }
+    if (id == ScreenAlignOpen) {
+        align_draft_x = std::clamp(settings.screen_offset_x, -24, 24);
+        align_draft_y = std::clamp(settings.screen_offset_y, -24, 24);
+        draw_screen_alignment();
+        overlay(true);
+        return;
+    }
+    if (id == ScreenAlignUp || id == ScreenAlignDown || id == ScreenAlignLeft ||
+        id == ScreenAlignRight || id == ScreenAlignReset) {
+        int nx = align_draft_x;
+        int ny = align_draft_y;
+        if (id == ScreenAlignReset) { nx = 0; ny = 0; }
+        else if (id == ScreenAlignUp) ny = std::clamp(ny - 1, -24, 24);
+        else if (id == ScreenAlignDown) ny = std::clamp(ny + 1, -24, 24);
+        else if (id == ScreenAlignLeft) nx = std::clamp(nx - 1, -24, 24);
+        else if (id == ScreenAlignRight) nx = std::clamp(nx + 1, -24, 24);
+        if (nx != align_draft_x || ny != align_draft_y) {
+            align_draft_x = nx;
+            align_draft_y = ny;
+            apply_screen_offset(align_draft_x, align_draft_y);
+            draw_screen_alignment();
+            overlay(true);
+        }
+        return;
+    }
+    if (id == ScreenAlignCancel) {
+        apply_screen_offset(settings.screen_offset_x, settings.screen_offset_y);
+        draw_reading_settings();
+        overlay(true);
+        return;
+    }
+    if (id == ScreenAlignSave) {
+        settings.screen_offset_x = std::clamp(align_draft_x, -24, 24);
+        settings.screen_offset_y = std::clamp(align_draft_y, -24, 24);
+        edit_snapshot.config.settings.screen_offset_x = settings.screen_offset_x;
+        edit_snapshot.config.settings.screen_offset_y = settings.screen_offset_y;
+        save_screen_offset();
+        apply_screen_offset();
+        draw_reading_settings();
+        overlay(true);
+        return;
+    }
     if (id == VcomDown || id == VcomUp || id == VcomReset) {
+        const int cur = effective_panel_vcom_mv();
         const int next = id == VcomReset
-            ? 1200
-            : std::clamp(settings.panel_vcom_mv + (id == VcomUp ? 50 : -50), 1000, 3000);
+            ? 0
+            : std::clamp((((cur + (id == VcomUp ? 50 : -50)) + 25) / 50) * 50, 1000, 3000);
         if (next != settings.panel_vcom_mv) {
             settings.panel_vcom_mv = next;
             edit_snapshot.config.settings.panel_vcom_mv = next;

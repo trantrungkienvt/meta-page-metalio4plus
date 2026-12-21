@@ -224,6 +224,8 @@ enum Control {
     DownloadFontsPrevPage, DownloadFontsNextPage,
     DownloadFontsGetBase = 60100, DownloadFontsFallbackBase = 60200, DownloadFontsDeleteBase = 60300,
     VcomDown = 60400, VcomUp, VcomSlider, VcomReset,
+    ScreenAlignOpen = 60420, ScreenAlignUp, ScreenAlignDown, ScreenAlignLeft, ScreenAlignRight,
+    ScreenAlignReset, ScreenAlignSave, ScreenAlignCancel,
     LibraryJump = 60450, LibraryJumpClose, LibraryJumpPageBase = 60500,
     StatusBarDropdownClose = 62000, StatusBarDropdownOptionBase = 62010
 };
@@ -2041,6 +2043,7 @@ struct ReaderApp::Impl final : DisplayBackend {
         settings = configuration.settings;
         apply_frontlight();
         apply_panel_vcom();
+        apply_screen_offset();
         if (!configuration.diagnostics.empty()) settings.statistics.enabled = false;
         adopt_statistics_options(settings.statistics);
         library_grid = settings.library_view == "grid";
@@ -3219,6 +3222,11 @@ struct ReaderApp::Impl final : DisplayBackend {
     bool frontlight_supported = false;
     ReaderApp::FrontlightApply frontlight_apply;
     ReaderApp::PanelVcomApply panel_vcom_apply;
+    int factory_vcom_mv = 1200;
+    std::string factory_vcom_source = "default";
+    bool factory_vcom_detected = false;
+    ReaderApp::ScreenOffsetApply screen_offset_apply;
+    int align_draft_x = 0, align_draft_y = 0;
     mutable graphics::Canvas dark_canvas{0, 0};
     int active_slider = 0;  // 0=none, 1=bright, 2=warm, 3=vcom
     bool slider_contact_input(const AppInput& input);
@@ -3227,16 +3235,41 @@ struct ReaderApp::Impl final : DisplayBackend {
             frontlight_apply(settings.frontlight_enabled, settings.frontlight_brightness, settings.frontlight_warmth);
         }
     }
+    int effective_panel_vcom_mv() const {
+        return settings.panel_vcom_mv > 0
+            ? std::clamp(settings.panel_vcom_mv, 1000, 3000)
+            : std::clamp(factory_vcom_mv, 1000, 3000);
+    }
     void apply_panel_vcom() const {
         if (panel_vcom_apply) {
-            panel_vcom_apply(std::clamp(settings.panel_vcom_mv, 1000, 3000));
+            panel_vcom_apply(effective_panel_vcom_mv());
         }
     }
+    void apply_screen_offset() const {
+        apply_screen_offset(settings.screen_offset_x, settings.screen_offset_y);
+    }
+    void apply_screen_offset(int x, int y) const {
+        if (screen_offset_apply) {
+            screen_offset_apply(std::clamp(x, -24, 24), std::clamp(y, -24, 24));
+        }
+    }
+    void save_screen_offset() {
+        if (!card_available) return;
+        const auto snapshot = store.settings_snapshot();
+        auto values = snapshot.config.settings;
+        values.screen_offset_x = std::clamp(settings.screen_offset_x, -24, 24);
+        values.screen_offset_y = std::clamp(settings.screen_offset_y, -24, 24);
+        std::string detail;
+        if (store.apply_settings(snapshot, values, false, detail) == StoreStatus::Ok) {
+            edit_snapshot = store.settings_snapshot();
+        }
+    }
+    void draw_screen_alignment();
     void save_panel_vcom() {
         if (!card_available) return;
         const auto snapshot = store.settings_snapshot();
         auto values = snapshot.config.settings;
-        values.panel_vcom_mv = std::clamp(settings.panel_vcom_mv, 1000, 3000);
+        values.panel_vcom_mv = settings.panel_vcom_mv > 0 ? std::clamp(settings.panel_vcom_mv, 1000, 3000) : 0;
         std::string detail;
         if (store.apply_settings(snapshot, values, false, detail) == StoreStatus::Ok) {
             edit_snapshot = store.settings_snapshot();

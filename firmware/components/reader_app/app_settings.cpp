@@ -466,15 +466,20 @@ void ReaderApp::Impl::draw_reading_settings() {
     {
         constexpr int cy = 422, ch = 196;
         outline(24, cy, 636, ch, 2, 1);
-        const int vcom = std::clamp(settings.panel_vcom_mv, 1000, 3000);
-        text(ui, en ? "Panel Voltage" : "面板电压", 42, top_for_middle(ui, 22, cy + 36), 22, 240, 1, false);
+        const int vcom = effective_panel_vcom_mv();
+        const bool is_custom = settings.panel_vcom_mv > 0;
+        text(ui, en ? "Panel Voltage" : "面板电压", 42, top_for_middle(ui, 22, cy + 28), 22, 240, 1, false);
+        const std::string readback_sub = factory_vcom_detected
+            ? ((en ? "Readback: -" : "读取值: -") + std::to_string(factory_vcom_mv) + " mV (" + factory_vcom_source + ")")
+            : ((en ? "Default: -" : "默认: -") + std::to_string(factory_vcom_mv) + " mV");
+        text(ui, readback_sub, 42, top_for_middle(ui, 16, cy + 54), 16, 340, 3, false);
         const std::string vcom_label = "-" + std::to_string(vcom) + " mV";
         const int vw = text_width(ui_bold, vcom_label, 28);
         text(ui_bold, vcom_label, 520 - vw, top_for_middle(ui_bold, 28, cy + 36), 28, vw + 2, 1, false);
-        if (vcom != 1200) button(VcomReset, "Reset", 536, cy + 16, 104, 40, false, 20, false);
+        if (is_custom) button(VcomReset, "Reset", 536, cy + 16, 104, 40, false, 20, false);
         else {
             outline(536, cy + 16, 104, 40, 1, 9);
-            center_font(ui, "Reset", 536, top_for_middle(ui, 20, cy + 36), 104, 20, 6, false);
+            center_font(ui, "Auto", 536, top_for_middle(ui, 20, cy + 36), 104, 20, 6, false);
         }
 
         constexpr int slider_x = 112, slider_y = cy + 78, slider_w = 460, slider_h = 54;
@@ -485,6 +490,9 @@ void ReaderApp::Impl::draw_reading_settings() {
         const int inner_w = slider_w - 4;
         const int fill_w = std::clamp((vcom - 1000) * inner_w / 2000, 0, inner_w);
         if (fill_w > 0) canvas.fill_rect(slider_x + 2, slider_y + 2, fill_w, slider_h - 4, 12);
+        // Factory/readback VCOM reference marker on the slider track
+        const int ref_x = slider_x + 2 + std::clamp((factory_vcom_mv - 1000) * inner_w / 2000, 0, inner_w - 2);
+        canvas.fill_rect(ref_x, slider_y + 4, 2, slider_h - 8, 1);
         outline(slider_x, slider_y, slider_w, slider_h, 2, 1);
         hits.push_back({slider_x, slider_y, slider_w, slider_h, VcomSlider});
 
@@ -517,7 +525,125 @@ void ReaderApp::Impl::draw_reading_settings() {
     card_row(DictionaryOpen, tr("离线词典"), en ? "StarDict lookup while reading" : "",
              trf("已启用 {count} 套", {{"count", std::to_string(settings.dictionary_enabled.size())}}), 758);
 
+    // Display Alignment card [24, 904, 636, 86]
+    text(ui, en ? "DISPLAY ALIGNMENT" : "屏幕对齐", 24, 874, 19, 636, 3, false);
+    outline(24, 904, 636, 86, 2, 1);
+    {
+        const int ox = std::clamp(settings.screen_offset_x, -24, 24);
+        const int oy = std::clamp(settings.screen_offset_y, -24, 24);
+        std::string align_val;
+        if (ox == 0 && oy == 0) {
+            align_val = "0, 0 px";
+        } else {
+            const std::string hx = ox == 0 ? "0" : ((ox > 0 ? "R" : "L") + std::to_string(std::abs(ox)));
+            const std::string vy = oy == 0 ? "0" : ((oy > 0 ? "D" : "U") + std::to_string(std::abs(oy)));
+            align_val = hx + ", " + vy + " px";
+        }
+        card_row(ScreenAlignOpen, en ? "Screen alignment" : "屏幕边缘校准",
+                 en ? "Shift display to match glass bezel" : "微调画面位置以对齐玻璃边框",
+                 align_val, 906);
+    }
+
     button(FullRefresh, tr("立即全刷"), 24, 1080, 636, 82, false, 26, false);
+}
+
+void ReaderApp::Impl::draw_screen_alignment() {
+    view = View::ScreenAlignment;
+    hits.clear();
+    canvas.clear();
+    const bool en = settings.language == i18n::Language::English;
+
+    // 1 px outer perimeter frame + bold 4 px L-shaped corner brackets at exact canvas edges.
+    outline(0, 0, 684, 1216, 1, 1);
+    constexpr int arm = 36, thick = 4;
+    canvas.fill_rect(0, 0, arm, thick, 1);
+    canvas.fill_rect(0, 0, thick, arm, 1);
+    canvas.fill_rect(684 - arm, 0, arm, thick, 1);
+    canvas.fill_rect(684 - thick, 0, thick, arm, 1);
+    canvas.fill_rect(0, 1216 - thick, arm, thick, 1);
+    canvas.fill_rect(0, 1216 - arm, thick, arm, 1);
+    canvas.fill_rect(684 - arm, 1216 - thick, arm, thick, 1);
+    canvas.fill_rect(684 - thick, 1216 - arm, thick, arm, 1);
+    // Subtle center edge reference ticks on all 4 sides.
+    canvas.fill_rect(342 - 10, 0, 20, 3, 1);
+    canvas.fill_rect(342 - 10, 1213, 20, 3, 1);
+    canvas.fill_rect(0, 608 - 10, 3, 20, 1);
+    canvas.fill_rect(681, 608 - 10, 3, 20, 1);
+
+    // Header inside frame
+    text(ui_bold, en ? "Screen alignment" : "屏幕边缘校准", 48, 42, 32, 420, 1, false);
+    const std::string range_tag = "±24 px";
+    const int rw = text_width(ui, range_tag, 20);
+    text(ui, range_tag, 636 - rw, top_for_middle(ui, 20, 62), 20, rw + 2, 3, false);
+    canvas.fill_rect(48, 104, 588, 2, 9);
+
+    // Instruction box
+    outline(48, 134, 588, 92, 1, 7);
+    text(ui, en ? "Use the arrows to shift the black frame until" : "使用方向键微调黑框，使四周",
+         68, 152, 20, 548, 2, false);
+    text(ui, en ? "the gaps along opposite glass edges look equal." : "黑框与玻璃边框的间距均匀一致。",
+         68, 184, 20, 548, 2, false);
+
+    // Sharp geometric arrow helper (100% font-independent)
+    const auto draw_arrow = [&](int cx, int cy, int dir, std::uint8_t shade) {
+        // dir: 0=Up, 1=Down, 2=Left, 3=Right
+        constexpr int h = 9;
+        for (int i = 0; i < h; ++i) {
+            if (dir == 0) canvas.fill_rect(cx - i, cy - h / 2 + i, 2 * i + 1, 1, shade);
+            else if (dir == 1) canvas.fill_rect(cx - i, cy + h / 2 - i, 2 * i + 1, 1, shade);
+            else if (dir == 2) canvas.fill_rect(cx - h / 2 + i, cy - i, 1, 2 * i + 1, shade);
+            else canvas.fill_rect(cx + h / 2 - i, cy - i, 1, 2 * i + 1, shade);
+        }
+    };
+    const auto dpad_btn = [&](int id, int x, int y, int w, int h, int dir, const char* label, bool enabled) {
+        outline(x, y, w, h, 2, enabled ? 1 : 9);
+        const std::uint8_t shade = enabled ? 1 : 7;
+        draw_arrow(x + w / 2, y + 34, dir, shade);
+        center_font(ui_bold, label, x, top_for_middle(ui_bold, 22, y + 72), w, 22, shade, false);
+        if (enabled) hits.push_back({x, y, w, h, id});
+    };
+
+    const int ox = std::clamp(align_draft_x, -24, 24);
+    const int oy = std::clamp(align_draft_y, -24, 24);
+
+    // 4-way D-pad centered at x = 342
+    dpad_btn(ScreenAlignUp,    264, 272, 156, 102, 0, en ? "Up" : "上",    oy > -24);
+    dpad_btn(ScreenAlignLeft,   84, 398, 156, 102, 2, en ? "Left" : "左",  ox > -24);
+    dpad_btn(ScreenAlignRight, 444, 398, 156, 102, 3, en ? "Right" : "右", ox < 24);
+    dpad_btn(ScreenAlignDown,  264, 524, 156, 102, 1, en ? "Down" : "下",  oy < 24);
+    // Center step badge
+    outline(264, 398, 156, 102, 1, 10);
+    center_font(ui_bold, "1 px", 264, top_for_middle(ui_bold, 22, 437), 156, 22, 3, false);
+    center_font(ui, en ? "per tap" : "每步", 264, top_for_middle(ui, 18, 468), 156, 18, 4, false);
+
+    // Live Horizontal / Vertical readout card
+    outline(48, 676, 588, 126, 2, 1);
+    canvas.fill_rect(342, 694, 2, 90, 9);
+    const std::string h_val = ox == 0
+        ? "0 px"
+        : (ox > 0 ? (en ? "Right " : "右 ") : (en ? "Left " : "左 ")) + std::to_string(std::abs(ox)) + " px";
+    const std::string v_val = oy == 0
+        ? "0 px"
+        : (oy > 0 ? (en ? "Down " : "下 ") : (en ? "Up " : "上 ")) + std::to_string(std::abs(oy)) + " px";
+    center_font(ui, en ? "Horizontal" : "水平", 48, top_for_middle(ui, 20, 712), 294, 20, 3, false);
+    center_font(ui_bold, h_val, 48, top_for_middle(ui_bold, 28, 760), 294, 28, 1, false);
+    center_font(ui, en ? "Vertical" : "垂直", 342, top_for_middle(ui, 20, 712), 294, 20, 3, false);
+    center_font(ui_bold, v_val, 342, top_for_middle(ui_bold, 28, 760), 294, 28, 1, false);
+
+    center_font(ui, en ? "Tap arrows to nudge · Changes preview live" : "点击方向键微调 · 实时生效预览",
+                48, 822, 588, 19, 3, false);
+
+    // Reset to default button
+    if (ox != 0 || oy != 0) {
+        button(ScreenAlignReset, en ? "Reset to default (0, 0)" : "恢复默认 (0, 0)", 142, 876, 400, 72, false, 22, false);
+    } else {
+        outline(142, 876, 400, 72, 1, 9);
+        center_font(ui, en ? "Reset to default (0, 0)" : "恢复默认 (0, 0)", 142, top_for_middle(ui, 22, 912), 400, 22, 6, false);
+    }
+
+    // Bottom Cancel / Save buttons
+    button(ScreenAlignCancel, en ? "Cancel" : tr("取消"), 48, 1068, 280, 84, false, 24, false);
+    button(ScreenAlignSave, en ? "Save" : tr("保存"), 356, 1068, 280, 84, true, 24, false);
 }
 
 void ReaderApp::Impl::draw_settings() {

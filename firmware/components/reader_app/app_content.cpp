@@ -222,6 +222,7 @@ ReaderApp::Impl::Origin ReaderApp::Impl::origin_for(View source) const {
     case View::Typography:
         return typography_from_settings ? Origin::Settings : body_origin;
     case View::Refresh: case View::RefreshConfirm: case View::RefreshInterval: case View::PageEffects:
+    case View::ScreenAlignment:
         return refresh_from_settings ? Origin::Settings : body_origin;
     case View::Onboarding:
         return onboarding_from_help ? Origin::Settings : Origin::Library;
