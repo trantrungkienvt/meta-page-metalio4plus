@@ -127,14 +127,16 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           VERSION=$(python3 -c "import json; print(json.load(open('build/ota-release/manifest.json'))['version'])")
+          IS_PRE=$(python3 -c "import sys; v=sys.argv[1]; print('1' if ('-beta' in v or '-rc' in v) else '0')" "$VERSION")
+          TARGET_MANIFEST="manifest.json"
+          if [ "$IS_PRE" = "1" ]; then TARGET_MANIFEST="manifest-beta.json"; fi
           git clone --branch gh-pages --single-branch "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" /tmp/ota-pages
-          EXISTING_VER=$(python3 -c "import json; print(json.load(open('/tmp/ota-pages/manifest.json')).get('version',''))" 2>/dev/null || true)
+          EXISTING_VER=$(python3 -c "import json,sys; print(json.load(open(sys.argv[1])).get('version',''))" "/tmp/ota-pages/${TARGET_MANIFEST}" 2>/dev/null || true)
           if [ "${GITHUB_EVENT_NAME}" = "push" ] && [ "$EXISTING_VER" = "$VERSION" ]; then
-            echo "gh-pages already published for version $VERSION, skipping overwrite."
+            echo "gh-pages ${TARGET_MANIFEST} already published for version $VERSION, skipping overwrite."
             exit 0
           fi
-          rm -f /tmp/ota-pages/*-metalio_e_ink4_plus.bin
-          cp build/ota-release/manifest.json /tmp/ota-pages/manifest.json
+          cp build/ota-release/manifest.json "/tmp/ota-pages/${TARGET_MANIFEST}"
           cp build/ota-release/meta-page-*-metalio_e_ink4_plus.bin /tmp/ota-pages/
           cp build/metalio4plus/bootloader/bootloader.bin /tmp/ota-pages/flash/bootloader.bin
           cp build/metalio4plus/partition_table/partition-table.bin /tmp/ota-pages/flash/partition-table.bin
