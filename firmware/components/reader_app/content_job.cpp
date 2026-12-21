@@ -174,13 +174,22 @@ graphics::Page plan_author_content(graphics::Font& font, const Chapter& source, 
                         selected.language == css::TextLanguage::EnglishUS ? graphics::EnglishHyphenation::Us : graphics::EnglishHyphenation::None;
                     const auto hyphens = selected.hyphens == css::Hyphens::Auto ? graphics::Hyphenation::Auto :
                         selected.hyphens == css::Hyphens::None ? graphics::Hyphenation::None : graphics::Hyphenation::Manual;
+                    const auto sel_margin = [&](std::size_t idx, int lo, int hi) {
+                        const float m = selected.margin_px[idx] *
+                            (selected.box_percentages & (css::ComputedStyle::margin_percent << idx) ? part.width / 100.f : scale);
+                        const float p = selected.padding_px[idx] *
+                            (selected.box_percentages & (css::ComputedStyle::padding_percent << idx) ? part.width / 100.f : scale);
+                        return css_pixels(m + p, 1, lo, hi);
+                    };
                     return graphics::GlyphStyle{
                         css_pixels(selected.font_px, scale, 8, maximum_font),
                         css_pixels(selected.line_height_px, scale * line_scale, 1, 320),
                         selected.bold, selected.italic, selected.underline,
                         selected.hidden, selected.display == css::Display::None, selected.font_families, hyphens, english,
                         selected.float_left,
-                        selected.float_left ? css_pixels(selected.margin_px[1] + selected.padding_px[1], scale, 0, part.width / 8) : 0,
+                        selected.float_left ? sel_margin(1, 0, part.width / 8) : 0,
+                        selected.float_left ? sel_margin(3, 0, part.width / 4) : 0,
+                        selected.float_left ? sel_margin(0, -part.width / 4, part.width / 4) : 0,
                         selected.superscript};
                 }};
             auto section = graphics::layout_page(font, std::u32string_view(source.text).substr(0, block->end),

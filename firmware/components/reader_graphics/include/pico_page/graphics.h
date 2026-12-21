@@ -261,6 +261,8 @@ struct GlyphStyle {
     EnglishHyphenation english = EnglishHyphenation::None;
     bool float_left = false;
     int float_gap_px = 0;
+    int float_left_px = 0;
+    int float_top_px = 0;
     bool superscript = false;
 };
 struct StyledLayout {

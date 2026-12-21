@@ -1140,7 +1140,8 @@ bool has_same_glyph_style(const GlyphStyle& first, const GlyphStyle& next) {
     const auto fields = [](const GlyphStyle& style) {
         return std::tie(style.font_px, style.line_height, style.bold, style.italic,
                         style.underline, style.hidden, style.omitted, style.font_families,
-                        style.hyphenation, style.english, style.float_left, style.float_gap_px, style.superscript);
+                        style.hyphenation, style.english, style.float_left, style.float_gap_px,
+                        style.float_left_px, style.float_top_px, style.superscript);
     };
     return fields(first) == fields(next);
 }
@@ -1424,7 +1425,7 @@ Page layout_page(Font& font, std::u32string_view text, std::size_t start, const 
             };
             std::array<DropGlyph, 4> drops{};
             std::size_t drop_count = 0;
-            int drop_width = 0, drop_max_asc = 0, drop_max_px = 0, drop_gap = 0;
+            int drop_width = 0, drop_max_asc = 0, drop_max_px = 0, drop_gap = 0, drop_left = 0, drop_top = 0;
             for (std::size_t i = cursor; i < drop_end; ++i) {
                 const auto fmt = glyph_style(i);
                 if (fmt.omitted) continue;
@@ -1441,21 +1442,35 @@ Page layout_page(Font& font, std::u32string_view text, std::size_t start, const 
                 drop_max_asc = std::max(drop_max_asc, dm.ascender);
                 drop_max_px = std::max(drop_max_px, fmt.font_px);
                 drop_gap = std::max(drop_gap, fmt.float_gap_px);
+                drop_left = std::max(drop_left, fmt.float_left_px);
+                if (fmt.float_top_px != 0 && drop_top == 0) drop_top = fmt.float_top_px;
             }
             if (!page.error.empty()) { page.lines.clear(); page.glyphs.clear(); return page; }
             if (drop_count > 0 && drop_width > 0 && drop_width < spec.width / 2) {
                 const int body_lh = std::max(spec.line_height, spec.font_px);
-                const int drop_lines = std::clamp((drop_max_asc + body_lh / 2) / std::max(1, body_lh), 2, 4);
-                if (top + drop_lines * body_lh > spec.top + spec.height) {
+                const int line1_baseline = top + (body_lh - metrics.ascender - metrics.descender) / 2 + metrics.ascender;
+                const int line1_cap_top = line1_baseline - (spec.font_px * 72 + 50) / 100;
+                const int drop_cap_h = (drop_max_px * 72 + 50) / 100;
+                const int target_lines = std::clamp((drop_cap_h + body_lh / 2) / std::max(1, body_lh), 2, 4);
+                const bool raised_cap = drop_top < 0;
+                const int natural_baseline = raised_cap
+                    ? std::max(line1_baseline, line1_cap_top + drop_cap_h + drop_top)
+                    : (line1_cap_top + drop_cap_h);
+                const int snapped_baseline = line1_baseline + (target_lines - 1) * body_lh;
+                const int drop_baseline = std::min(snapped_baseline, natural_baseline);
+                const int drop_desc = raised_cap ? 0 : std::max(4, (drop_max_px * 16 + 50) / 100);
+                const int actual_bottom = std::max(top + body_lh, drop_baseline + drop_desc);
+                const int drop_lines = raised_cap && drop_baseline <= line1_baseline + body_lh / 4
+                    ? 1
+                    : std::clamp((actual_bottom - top + body_lh - 1) / std::max(1, body_lh), 1, 4);
+                if (actual_bottom > spec.top + spec.height) {
                     page.end = start;
                     page.next_top = top;
                     return page;
                 }
-                const int drop_baseline = top + (drop_lines - 1) * body_lh +
-                    (body_lh - metrics.ascender - metrics.descender) / 2 + metrics.ascender;
-                const int drop_cap_top = drop_baseline - (drop_max_px * 72 + 50) / 100;
+                const int drop_cap_top = drop_baseline - drop_cap_h;
                 if (collect) {
-                    int dx = spec.left;
+                    int dx = spec.left + drop_left;
                     for (std::size_t k = 0; k < drop_count; ++k) {
                         const auto& d = drops[k];
                         const int base = d.font_px * 3 < drop_max_px * 2 ? (drop_cap_top + d.ascender) : drop_baseline;
@@ -1467,10 +1482,10 @@ Page layout_page(Font& font, std::u32string_view text, std::size_t start, const 
                 }
                 drop_line_start = cursor;
                 cursor = drop_end;
-                const int gap = std::max(std::max(6, spec.font_px / 3), drop_gap);
-                float_indent = std::min(spec.width / 2, drop_width + gap);
+                const int gap = drop_gap > 0 ? drop_gap : (raised_cap ? 2 : std::max(6, spec.font_px / 3));
+                float_indent = std::min(spec.width / 2, drop_left + drop_width + gap);
                 float_lines_left = drop_lines;
-                float_bottom = top + drop_lines * body_lh;
+                float_bottom = actual_bottom;
             }
         }
     }
