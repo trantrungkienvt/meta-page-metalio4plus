@@ -3,15 +3,15 @@
     "channel":  "beta",
     "board":  "metalio_e_ink4_plus",
     "layout":  "ota7",
-    "version":  "2.1.0-beta.8",
+    "version":  "2.1.0-beta.9",
     "published_at":  "2026-12-21",
-    "url":  "https://raw.githubusercontent.com/trantrungkienvt/meta-page-metalio4plus/gh-pages/meta-page-2.1.0-beta.8-metalio_e_ink4_plus.bin",
-    "size":  3674944,
-    "sha256":  "3206c4df8ffe8c53db54e55ace33096e72217456197e85307c70f0750aa29036",
+    "url":  "https://raw.githubusercontent.com/trantrungkienvt/meta-page-metalio4plus/gh-pages/meta-page-2.1.0-beta.9-metalio_e_ink4_plus.bin",
+    "size":  3711264,
+    "sha256":  "f12ef2dca7506333e9116544c07397900587423f4f2fc662f12802f319a0ed0d",
     "data_schema":  {
                         "progress":  2,
                         "config":  1
                     },
-    "notes":  "• Fixed EPUB :first-letter drop-cap \u0026 raised-cap CSS layout: honors negative margin-top (raised caps aligned on line 1 baseline), percentage margin-left, and tight right spacing to match Calibre rendering.\n• Ported 4-edge stepped pixel ruler (1-20 px staircase + corner alignment marks) into Screen alignment (Settings -\u003e Reading) for exact 1 px bezel calibration with live preview and synchronized touch compensation.\n• Upgraded Panel VCOM Calibration with factory/readback auto-apply, slider reference tick mark, and Read VCOM button.\n• Includes 16 KB multi-sector DMA USB transfer, 2 MB PSRAM inline EPUB image cache, Publisher Embedded fonts toggle, borderless live preview, and Stable/Beta OTA channel toggle.",
-    "notes_vi":  "• Sửa hiển thị CSS :first-letter (drop-cap \u0026 raised-cap) cho EPUB: hỗ trợ margin-top âm (raised cap ngang chân dòng 1), margin-left theo % và khoảng cách chữ sát tự nhiên khớp chuẩn Calibre.\n• Port thước đo pixel bậc thang 4 cạnh (1-20 px kèm vạch góc đồng tâm) vào Screen alignment (Settings -\u003e Reading) để canh viền chính xác từng 1 px, xem trực tiếp và tự bù tọa độ cảm ứng đồng bộ.\n• Nâng cấp Panel VCOM Calibration: tự nhận VCOM gốc/readback, vạch mốc tham chiếu trên thanh trượt và nút Read VCOM.\n• Bao gồm truyền sách USB DMA 16 KB, bộ đệm ảnh EPUB 2 MB PSRAM, công tắc Embedded fonts trong Publisher, Live Preview tràn viền và công tắc kênh OTA Stable/Beta."
+    "notes":  "• Upgraded Wi-Fi Transfer (ported from kiikoread): clean direct IP URL on home Wi-Fi (http://192.168.x.x, no random token path), 16 KB upload/download buffer, full 3-tab offline Web UI with Quick Upload (CRC32 + live speed), SD Card File Manager (browse, create folder, rename, copy, delete, download, upload to any folder), and a built-in 684×1216 interactive Lock Screen cropper that activates your new wallpaper automatically.\n• Fixed EPUB :first-letter drop-cap \u0026 raised-cap CSS layout to match Calibre rendering.\n• Ported 4-edge stepped pixel ruler (1–20 px) into Screen alignment (Settings -\u003e Reading) with 1 px bezel calibration and synchronized touch compensation.\n• Includes Panel VCOM readback \u0026 Read VCOM button, 16 KB DMA USB transfer, 2 MB PSRAM inline EPUB image cache, Publisher Embedded fonts toggle, borderless live preview, and Stable/Beta OTA channel toggle.",
+    "notes_vi":  "• Nâng cấp Wi-Fi Transfer (port từ kiikoread): dùng địa chỉ IP trực tiếp trên Wi-Fi nhà (http://192.168.x.x, bỏ chuỗi ngẫu nhiên), bộ đệm truyền/tải 16 KB, giao diện Web 3 tab ngoại tuyến gồm Tải nhanh (CRC32 + tốc độ trực tiếp), Quản lý tệp thẻ SD (duyệt thư mục, tạo mới, đổi tên, sao chép, xóa, tải về, tải lên thư mục bất kỳ) và công cụ cắt ảnh Màn hình khóa 684×1216 tự động áp dụng ngay sau khi tải.\n• Sửa hiển thị CSS :first-letter (drop-cap \u0026 raised-cap) cho EPUB khớp chuẩn Calibre.\n• Port thước đo pixel bậc thang 4 cạnh (1–20 px) vào Screen alignment (Settings -\u003e Reading) để canh viền chính xác từng 1 px kèm bù tọa độ cảm ứng đồng bộ.\n• Bao gồm đọc VCOM thực tế \u0026 nút Read VCOM, truyền sách USB DMA 16 KB, bộ đệm ảnh EPUB 2 MB PSRAM, công tắc Embedded fonts trong Publisher, Live Preview tràn viền và công tắc kênh OTA Stable/Beta."
 }
