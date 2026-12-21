@@ -472,8 +472,8 @@ void ReaderApp::Impl::draw_reading_settings() {
         const std::string readback_sub = factory_vcom_detected
             ? ((en ? "Readback: -" : "读取值: -") + std::to_string(factory_vcom_mv) + " mV (" + factory_vcom_source + ")")
             : ((en ? "Default: -" : "默认: -") + std::to_string(factory_vcom_mv) + " mV" +
-               (factory_vcom_source.empty() || factory_vcom_source == "default" ? "" : (" (" + factory_vcom_source + ")")));
-        text(ui, readback_sub, 42, top_for_middle(ui, 16, cy + 54), 16, 340, 3, false);
+               (factory_vcom_source.empty() || factory_vcom_source == "default" ? "" : (" · " + factory_vcom_source)));
+        text(ui, readback_sub, 42, top_for_middle(ui, 16, cy + 54), 16, 470, 3, false);
         const std::string vcom_label = "-" + std::to_string(vcom) + " mV";
         const int vw = text_width(ui_bold, vcom_label, 28);
         text(ui_bold, vcom_label, 520 - vw, top_for_middle(ui_bold, 28, cy + 36), 28, vw + 2, 1, false);
@@ -557,29 +557,33 @@ void ReaderApp::Impl::draw_screen_alignment() {
     canvas.clear();
     const bool en = settings.language == i18n::Language::English;
 
-    // 1 px outer perimeter frame + bold 4 px L-shaped corner brackets at exact canvas edges.
-    outline(0, 0, 684, 1216, 1, 1);
+    // 1 px outer alignment frame + bold 4 px L-shaped corner brackets inset 18 px
+    // so all 4 edges & corners remain clearly visible inside the physical glass bezel.
+    constexpr int inset = 18;
+    constexpr int fx = inset, fy = inset;
+    constexpr int fw = 684 - 2 * inset, fh = 1216 - 2 * inset;
+    outline(fx, fy, fw, fh, 1, 1);
     constexpr int arm = 36, thick = 4;
-    canvas.fill_rect(0, 0, arm, thick, 1);
-    canvas.fill_rect(0, 0, thick, arm, 1);
-    canvas.fill_rect(684 - arm, 0, arm, thick, 1);
-    canvas.fill_rect(684 - thick, 0, thick, arm, 1);
-    canvas.fill_rect(0, 1216 - thick, arm, thick, 1);
-    canvas.fill_rect(0, 1216 - arm, thick, arm, 1);
-    canvas.fill_rect(684 - arm, 1216 - thick, arm, thick, 1);
-    canvas.fill_rect(684 - thick, 1216 - arm, thick, arm, 1);
+    canvas.fill_rect(fx, fy, arm, thick, 1);
+    canvas.fill_rect(fx, fy, thick, arm, 1);
+    canvas.fill_rect(fx + fw - arm, fy, arm, thick, 1);
+    canvas.fill_rect(fx + fw - thick, fy, thick, arm, 1);
+    canvas.fill_rect(fx, fy + fh - thick, arm, thick, 1);
+    canvas.fill_rect(fx, fy + fh - arm, thick, arm, 1);
+    canvas.fill_rect(fx + fw - arm, fy + fh - thick, arm, thick, 1);
+    canvas.fill_rect(fx + fw - thick, fy + fh - arm, thick, arm, 1);
     // Subtle center edge reference ticks on all 4 sides.
-    canvas.fill_rect(342 - 10, 0, 20, 3, 1);
-    canvas.fill_rect(342 - 10, 1213, 20, 3, 1);
-    canvas.fill_rect(0, 608 - 10, 3, 20, 1);
-    canvas.fill_rect(681, 608 - 10, 3, 20, 1);
+    canvas.fill_rect(342 - 10, fy, 20, 3, 1);
+    canvas.fill_rect(342 - 10, fy + fh - 3, 20, 3, 1);
+    canvas.fill_rect(fx, 608 - 10, 3, 20, 1);
+    canvas.fill_rect(fx + fw - 3, 608 - 10, 3, 20, 1);
 
     // Header inside frame
-    text(ui_bold, en ? "Screen alignment" : "屏幕边缘校准", 48, 42, 32, 420, 1, false);
+    text(ui_bold, en ? "Screen alignment" : "屏幕边缘校准", 48, 52, 32, 420, 1, false);
     const std::string range_tag = "±24 px";
     const int rw = text_width(ui, range_tag, 20);
-    text(ui, range_tag, 636 - rw, top_for_middle(ui, 20, 62), 20, rw + 2, 3, false);
-    canvas.fill_rect(48, 104, 588, 2, 9);
+    text(ui, range_tag, 636 - rw, top_for_middle(ui, 20, 72), 20, rw + 2, 3, false);
+    canvas.fill_rect(48, 112, 588, 2, 9);
 
     // Instruction box
     outline(48, 134, 588, 92, 1, 7);

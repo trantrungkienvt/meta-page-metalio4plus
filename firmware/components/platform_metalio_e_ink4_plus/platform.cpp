@@ -158,7 +158,7 @@ bool probe_panel_vcom(int bt_attempts, pico_page::platform::PanelVcomInfo& out) 
         if (epd_board_adapter_measure_panel_vcom(&measured_mv)) {
             out = {measured_mv, "TPS65185", true};
         } else {
-            out.source = bt_diag + " / TPS " + std::to_string(measured_mv) + "mV";
+            out.source = bt_diag;
         }
     }
     if (out.detected) {
