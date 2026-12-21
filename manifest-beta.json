@@ -1,17 +1,17 @@
 {
-    "manifest": 2,
-    "channel": "beta",
-    "board": "metalio_e_ink4_plus",
-    "layout": "ota7",
-    "version": "2.1.0-beta.1",
-    "published_at": "2026-12-21",
-    "url": "https://raw.githubusercontent.com/trantrungkienvt/meta-page-metalio4plus/gh-pages/meta-page-2.1.0-beta.1-metalio_e_ink4_plus.bin",
-    "size": 3668704,
-    "sha256": "3354ad7934a1ee25f537765a9bcccac602f9bc1ae32fcd5771a7d628d5acb085",
-    "data_schema": {
-        "progress": 2,
-        "config": 1
-    },
-    "notes": "• Added Stable / Beta OTA update channel toggle in Settings -> Firmware Update.\n• Upgraded USB File Transfer to 16 KB multi-sector DMA (5-10x faster book copying).\n• Added 2 MB PSRAM LRU cache for inline EPUB images (instant 1-pass rendering on repeated chapter art).\n• Added Embedded fonts (On/Off) switch in Publisher layout with true @font-face priority.\n• Borderless full-width Layout live preview & fixed EPUB <br/> / heading margin collapsing.",
-    "notes_vi": "• Thêm công tắc kênh cập nhật OTA Stable / Beta ngay trong Settings -> Firmware Update.\n• Tăng tốc USB File Transfer lên multi-sector DMA 16 KB (chép sách nhanh hơn 5-10 lần).\n• Thêm bộ đệm PSRAM LRU 2 MB cho ảnh minh họa EPUB (hiện tức thì chung 1 nhịp với chữ).\n• Thêm công tắc Embedded fonts (On/Off) trong Publisher layout, ưu tiên đúng font nhúng @font-face.\n• Bỏ khung cắt lề ở Live Preview và sửa khoảng trống <br/> / margin tiêu đề chương EPUB."
+    "manifest":  2,
+    "channel":  "beta",
+    "board":  "metalio_e_ink4_plus",
+    "layout":  "ota7",
+    "version":  "2.1.0-beta.2",
+    "published_at":  "2026-12-21",
+    "url":  "https://raw.githubusercontent.com/trantrungkienvt/meta-page-metalio4plus/gh-pages/meta-page-2.1.0-beta.2-metalio_e_ink4_plus.bin",
+    "size":  3669440,
+    "sha256":  "097933f46c954581a34eae077b90908aad324ce9be65d553b2d4d62385174996",
+    "data_schema":  {
+                        "progress":  2,
+                        "config":  1
+                    },
+    "notes":  "• Added Screen alignment (Settings -\u003e Reading) to calibrate ±24 px horizontal/vertical display offset against the glass bezel, with live preview and synchronized touch compensation.\n• Upgraded Panel VCOM Calibration to auto-apply the panel\u0027s factory/readback VCOM (BT slot 470 or TPS65185 kick-back readback), display the measured value and reference tick mark, and reset cleanly to factory VCOM.\n• Includes all 2.1.0-beta.1 improvements (16 KB DMA USB transfer, 2 MB PSRAM inline image cache, Publisher Embedded fonts toggle, borderless live preview, and EPUB CSS fixes).",
+    "notes_vi":  "• Thêm tính năng Screen alignment (Căn viền màn hình trong Settings -\u003e Reading) cho phép dịch khung hiển thị ±24 px theo 4 hướng để căn đều với viền kính, xem trực tiếp và tự bù tọa độ cảm ứng đồng bộ.\n• Nâng cấp Panel VCOM Calibration: tự động dùng đúng VCOM gốc/readback của tấm màn hình (BT slot 470 hoặc đo TPS65185), hiển thị giá trị đọc được kèm vạch mốc trên thanh trượt và nút Reset trả về đúng VCOM gốc.\n• Bao gồm toàn bộ nâng cấp từ 2.1.0-beta.1 (USB DMA 16 KB, bộ đệm ảnh EPUB 2 MB PSRAM, công tắc Embedded fonts, Live Preview tràn viền và sửa CSS EPUB)."
 }
