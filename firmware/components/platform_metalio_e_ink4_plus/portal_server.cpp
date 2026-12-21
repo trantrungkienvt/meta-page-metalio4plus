@@ -517,6 +517,7 @@ esp_err_t upload_to_dir(httpd_req_t* request, const std::string& rel_dir, const 
 
     std::vector<char> block(16384);
     std::uint64_t received = 0;
+    int timeouts = 0;
     while (received < size) {
         while (!presentation_gate.try_network()) {
             if (cancelled && cancelled->load()) {
@@ -535,11 +536,13 @@ esp_err_t upload_to_dir(httpd_req_t* request, const std::string& rel_dir, const 
         const int count = httpd_req_recv(request, block.data(),
             static_cast<std::size_t>(std::min<std::uint64_t>(block.size(), size - received)));
         presentation_gate.finish_network();
+        if (count == HTTPD_SOCK_ERR_TIMEOUT && ++timeouts <= 3) continue;
         if (count <= 0) {
             std::fclose(out);
             unlink(tmp_path.c_str());
             return fail(interrupted);
         }
+        timeouts = 0;
         if (std::fwrite(block.data(), 1, static_cast<std::size_t>(count), out) != static_cast<std::size_t>(count)) {
             std::fclose(out);
             unlink(tmp_path.c_str());
@@ -652,6 +655,7 @@ esp_err_t upload(httpd_req_t* request) {
 
     ESP_LOGI("pico_upload", "Receiving bytes=%u", static_cast<unsigned>(size));
     std::vector<char> block(16384);
+    int timeouts = 0;
     while (transaction->received() < request->content_len) {
         while (!presentation_gate.try_network()) {
             if (cancelled && cancelled->load()) return fail(closed);
@@ -664,7 +668,9 @@ esp_err_t upload(httpd_req_t* request) {
         const auto count = httpd_req_recv(request, block.data(),
             std::min<std::size_t>(block.size(), request->content_len - transaction->received()));
         presentation_gate.finish_network();
+        if (count == HTTPD_SOCK_ERR_TIMEOUT && ++timeouts <= 3) continue;
         if (count <= 0) return fail(interrupted);
+        timeouts = 0;
         if (transaction->append(transaction->received(), block.data(), count, error) != StoreStatus::Ok)
             return fail(write_failed);
     }

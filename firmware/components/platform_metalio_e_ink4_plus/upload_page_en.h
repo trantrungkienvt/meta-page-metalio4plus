@@ -189,14 +189,20 @@ function xhrUpload(url,blob,headers,pbEl,stEl,label){
   });
 }
 
+async function precheck(headers){
+  const r=await fetch('/check',{method:'POST',cache:'no-store',headers:{'X-Pico-Token':token,...headers}});
+  if(!r.ok)throw new Error((await r.text().catch(()=>''))||('HTTP '+r.status));
+}
+
 async function uploadTyped(inputEl,pbEl,stEl){
   const files=[...inputEl.files];if(!files.length||busy)return;
   busy=true;let ok=0;
   try{
     for(const f of files){
-      stEl.textContent='Preparing '+f.name+'...';
+      stEl.textContent='Checking '+f.name+'...';
       const crc=await crc32Hex(f);
       const hdr={'X-Pico-Name':encodeURIComponent(f.name),'X-Pico-CRC':crc};
+      await precheck({...hdr,'X-Pico-Size':String(f.size)});
       await xhrUpload('/upload',f,hdr,pbEl,stEl,f.name);
       ok++;
     }
@@ -291,7 +297,7 @@ $('dlgOk').onclick=async()=>{
   }catch(e){alert(e.message);}
 };
 
-// 684x1216 Lock Screen Cropper (ported from kiikoread)
+// 684x1216 Lock Screen Cropper
 const CW=684,CH=1216,cv=$('cropCv'),ctx=cv.getContext('2d');
 let wImg=null,wZoom=1,wX=0,wY=0,drag=null;
 function baseScale(){return wImg?Math.max(CW/wImg.naturalWidth,CH/wImg.naturalHeight):1;}
@@ -341,7 +347,9 @@ $('btnWallSend').onclick=async()=>{
     if(!blob||blob.size>2097152)throw new Error('Image exceeds 2 MB limit');
     const name='lockscreen-'+Date.now()+'.jpg';
     const crc=await crc32Hex(blob);
-    await xhrUpload('/upload',blob,{'X-Pico-Name':encodeURIComponent(name),'X-Pico-CRC':crc,'X-Pico-Wallpaper':'1'},$('pbWall'),$('stWall'),name);
+    const hdr={'X-Pico-Name':encodeURIComponent(name),'X-Pico-CRC':crc,'X-Pico-Wallpaper':'1'};
+    await precheck({...hdr,'X-Pico-Size':String(blob.size)});
+    await xhrUpload('/upload',blob,hdr,$('pbWall'),$('stWall'),name);
     $('stWall').textContent='Saved '+name+' & activated as Lock Screen!';
     loadInfo();
   }catch(e){$('stWall').textContent='Error: '+e.message;}

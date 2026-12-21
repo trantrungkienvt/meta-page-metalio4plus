@@ -816,7 +816,7 @@ std::unique_ptr<FileImport> FileStore::begin_import(const std::string& path, std
 
 StoreStatus FileImport::append(std::uint64_t offset, const void* data, std::size_t size, std::string& error) {
     error.clear();
-    if (terminal_ || fd_ < 0 || !data || !size || size > 2048 || offset != received_ || size > expected_size_ - received_) {
+    if (terminal_ || fd_ < 0 || !data || !size || size > 65536 || offset != received_ || size > expected_size_ - received_) {
         terminal_ = true; error = "invalid_import_block"; return StoreStatus::Invalid;
     }
     std::size_t done = 0;
