@@ -97,12 +97,13 @@ bool probe_panel_vcom(int bt_attempts, pico_page::platform::PanelVcomInfo& out) 
         if (uart_param_config(UART_NUM_1, &ucfg) == ESP_OK &&
             uart_set_pin(UART_NUM_1, BT_AUDIO_TX_PIN, BT_AUDIO_RX_PIN,
                          UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE) == ESP_OK) {
-            // Sync BT chip AT mode (matching CloudZao ApplyMode) before reading slot 470.
+            // Sync BT chip AT mode (exact CloudZao ApplyMode timing: 700ms after AT+RX=2).
             uart_flush_input(UART_NUM_1);
             uart_write_bytes(UART_NUM_1, "AT+RX=2\r\n", 9);
-            vTaskDelay(pdMS_TO_TICKS(150));
+            vTaskDelay(pdMS_TO_TICKS(700));
+            uart_flush_input(UART_NUM_1);
             uart_write_bytes(UART_NUM_1, "AT+MODE=1\r\n", 11);
-            vTaskDelay(pdMS_TO_TICKS(250));
+            vTaskDelay(pdMS_TO_TICKS(400));
             const char cmd[] = "AT+RDATA=470\r\n";
             char buf[256];
             bool any_rx = false;
@@ -147,7 +148,17 @@ bool probe_panel_vcom(int bt_attempts, pico_page::platform::PanelVcomInfo& out) 
                 if (!out.detected && attempt == bt_attempts - 1) {
                     ESP_LOGW(tag, "VCOM slot 470 not found (rx=%u bytes: %.64s)",
                              static_cast<unsigned>(used), buf);
-                    if (any_rx) bt_diag = "BT slot empty";
+                    if (any_rx) {
+                        std::string snippet;
+                        for (std::size_t i = 0; i < used && snippet.size() < 26; ++i) {
+                            const unsigned char ch = static_cast<unsigned char>(buf[i]);
+                            if (ch >= 32 && ch < 127) snippet.push_back(static_cast<char>(ch));
+                            else if ((ch == '\r' || ch == '\n') && !snippet.empty() && snippet.back() != ' ')
+                                snippet.push_back(' ');
+                        }
+                        while (!snippet.empty() && snippet.back() == ' ') snippet.pop_back();
+                        bt_diag = snippet.empty() ? "BT slot empty" : ("BT: " + snippet);
+                    }
                 }
             }
         }

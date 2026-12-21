@@ -557,9 +557,9 @@ void ReaderApp::Impl::draw_screen_alignment() {
     canvas.clear();
     const bool en = settings.language == i18n::Language::English;
 
-    // 1 px outer alignment frame + bold 4 px L-shaped corner brackets inset 18 px
-    // so all 4 edges & corners remain clearly visible inside the physical glass bezel.
-    constexpr int inset = 18;
+    // 1 px outer alignment frame + bold 4 px L-shaped corner brackets inset 8 px
+    // so the frame sits tightly ~3-4 px inside the physical glass opening for easy alignment.
+    constexpr int inset = 8;
     constexpr int fx = inset, fy = inset;
     constexpr int fw = 684 - 2 * inset, fh = 1216 - 2 * inset;
     outline(fx, fy, fw, fh, 1, 1);
