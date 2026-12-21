@@ -471,7 +471,8 @@ void ReaderApp::Impl::draw_reading_settings() {
         text(ui, en ? "Panel Voltage" : "面板电压", 42, top_for_middle(ui, 22, cy + 28), 22, 240, 1, false);
         const std::string readback_sub = factory_vcom_detected
             ? ((en ? "Readback: -" : "读取值: -") + std::to_string(factory_vcom_mv) + " mV (" + factory_vcom_source + ")")
-            : ((en ? "Default: -" : "默认: -") + std::to_string(factory_vcom_mv) + " mV");
+            : ((en ? "Default: -" : "默认: -") + std::to_string(factory_vcom_mv) + " mV" +
+               (factory_vcom_source.empty() || factory_vcom_source == "default" ? "" : (" (" + factory_vcom_source + ")")));
         text(ui, readback_sub, 42, top_for_middle(ui, 16, cy + 54), 16, 340, 3, false);
         const std::string vcom_label = "-" + std::to_string(vcom) + " mV";
         const int vw = text_width(ui_bold, vcom_label, 28);
@@ -499,10 +500,13 @@ void ReaderApp::Impl::draw_reading_settings() {
         if (vcom < 3000) button(VcomUp, "+", 584, slider_y, 58, slider_h, false, 28, true);
         else { outline(584, slider_y, 58, slider_h, 2, 9); center_font(ui, "+", 584, top_for_middle(ui, 28, slider_y + slider_h / 2), 58, 28, 6, false); }
 
-        text(ui, en ? "-1000 mV (Lighter)" : "-1000 mV (浅)", 42, cy + 150, 18, 280, 3, false);
+        text(ui, en ? "-1000 mV (Lighter)" : "-1000 mV (浅)", 42, top_for_middle(ui, 18, cy + 164), 18, 210, 3, false);
+        if (panel_vcom_read) {
+            button(VcomRead, en ? "Read VCOM" : "读取 VCOM", 264, cy + 145, 156, 38, false, 18, false);
+        }
         const std::string dark_lbl = en ? "-3000 mV (Darker)" : "-3000 mV (深)";
         const int dw = text_width(ui, dark_lbl, 18);
-        text(ui, dark_lbl, 642 - dw, cy + 150, 18, dw + 2, 3, false);
+        text(ui, dark_lbl, 642 - dw, top_for_middle(ui, 18, cy + 164), 18, dw + 2, 3, false);
     }
 
     // Typography Defaults & Offline Dictionaries card [24, 672, 636, 172]

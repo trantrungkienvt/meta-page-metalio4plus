@@ -232,6 +232,10 @@ struct Host {
                 return false;
         }
         app.set_panel_vcom_info(1850, "BT slot 470", true);
+        app.set_panel_vcom_read_handler([]() -> ReaderApp::PanelVcomReadResult {
+            std::printf("panel_vcom_read -> -1850 mV (BT slot 470)\n");
+            return {1850, "BT slot 470", true};
+        });
         app.set_panel_vcom_handler([](int mv) {
             std::printf("panel_vcom=-%d mV\n", mv);
         });

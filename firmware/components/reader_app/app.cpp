@@ -231,6 +231,9 @@ void ReaderApp::set_panel_vcom_info(int detected_mv, std::string source, bool de
     impl_->factory_vcom_source = std::move(source);
     impl_->factory_vcom_detected = detected;
 }
+void ReaderApp::set_panel_vcom_read_handler(PanelVcomRead read) {
+    impl_->panel_vcom_read = std::move(read);
+}
 void ReaderApp::set_screen_offset_handler(ScreenOffsetApply apply) {
     impl_->screen_offset_apply = std::move(apply);
     impl_->apply_screen_offset();

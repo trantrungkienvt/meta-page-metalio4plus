@@ -92,6 +92,8 @@ struct PanelVcomInfo {
 };
 /** Returns the panel VCOM detected at boot (BT slot 470, TPS65185 kick-back readback, or board default). */
 PanelVcomInfo panel_vcom_info();
+/** Queries BT slot 470 (and TPS65185 fallback) on demand, updating cached factory VCOM if found. */
+PanelVcomInfo read_panel_vcom();
 /** Sets runtime E-Ink panel VCOM magnitude in mV (1000..3000 -> -1000..-3000 mV) and drops panel rails so the next refresh applies it. */
 void set_panel_vcom(int mv);
 /** Sets global screen alignment pixel offset (-24..24 px) for panel bezel calibration. */

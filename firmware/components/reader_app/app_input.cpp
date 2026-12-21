@@ -688,6 +688,21 @@ void ReaderApp::Impl::control(int id, PageTurnOrigin turn_origin) {
         overlay(true);
         return;
     }
+    if (id == VcomRead && panel_vcom_read) {
+        const auto res = panel_vcom_read();
+        factory_vcom_mv = std::clamp(res.mv, 1000, 3000);
+        factory_vcom_source = res.source;
+        factory_vcom_detected = res.detected;
+        if (res.detected) {
+            settings.panel_vcom_mv = 0;
+            edit_snapshot.config.settings.panel_vcom_mv = 0;
+            save_panel_vcom();
+            apply_panel_vcom();
+        }
+        draw_reading_settings();
+        overlay(true);
+        return;
+    }
     if (id == VcomDown || id == VcomUp || id == VcomReset) {
         const int cur = effective_panel_vcom_mv();
         const int next = id == VcomReset

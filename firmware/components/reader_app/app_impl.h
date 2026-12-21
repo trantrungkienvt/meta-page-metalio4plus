@@ -223,7 +223,7 @@ enum Control {
     DownloadFontsOpen = 60000, DownloadFontsRefresh, DownloadFontsCancel,
     DownloadFontsPrevPage, DownloadFontsNextPage,
     DownloadFontsGetBase = 60100, DownloadFontsFallbackBase = 60200, DownloadFontsDeleteBase = 60300,
-    VcomDown = 60400, VcomUp, VcomSlider, VcomReset,
+    VcomDown = 60400, VcomUp, VcomSlider, VcomReset, VcomRead,
     ScreenAlignOpen = 60420, ScreenAlignUp, ScreenAlignDown, ScreenAlignLeft, ScreenAlignRight,
     ScreenAlignReset, ScreenAlignSave, ScreenAlignCancel,
     LibraryJump = 60450, LibraryJumpClose, LibraryJumpPageBase = 60500,
@@ -3222,6 +3222,7 @@ struct ReaderApp::Impl final : DisplayBackend {
     bool frontlight_supported = false;
     ReaderApp::FrontlightApply frontlight_apply;
     ReaderApp::PanelVcomApply panel_vcom_apply;
+    ReaderApp::PanelVcomRead panel_vcom_read;
     int factory_vcom_mv = 1200;
     std::string factory_vcom_source = "default";
     bool factory_vcom_detected = false;

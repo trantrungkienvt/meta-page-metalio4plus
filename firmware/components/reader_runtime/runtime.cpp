@@ -707,6 +707,10 @@ void pico_page::runtime::run() {
         });
     const auto vcom_info = pico_page::platform::panel_vcom_info();
     app->set_panel_vcom_info(vcom_info.mv, vcom_info.source, vcom_info.detected);
+    app->set_panel_vcom_read_handler([]() -> pico_page::ReaderApp::PanelVcomReadResult {
+        const auto info = pico_page::platform::read_panel_vcom();
+        return {info.mv, info.source, info.detected};
+    });
     app->set_panel_vcom_handler([](int mv) {
         pico_page::platform::set_panel_vcom(mv);
     });

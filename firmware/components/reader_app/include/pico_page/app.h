@@ -220,6 +220,14 @@ class ReaderApp {
     void set_panel_vcom_handler(PanelVcomApply apply);
     /** Supplies the factory/readback panel VCOM detected at boot (for Auto mode and Reset). */
     void set_panel_vcom_info(int detected_mv, std::string source, bool detected);
+    struct PanelVcomReadResult {
+        int mv = 1200;
+        std::string source = "default";
+        bool detected = false;
+    };
+    using PanelVcomRead = std::function<PanelVcomReadResult()>;
+    /** Configures on-demand factory/readback VCOM query (BT slot 470 / TPS65185). */
+    void set_panel_vcom_read_handler(PanelVcomRead read);
     using ScreenOffsetApply = std::function<void(int x, int y)>;
     /** Configures global screen alignment pixel offset (-24..24 px). */
     void set_screen_offset_handler(ScreenOffsetApply apply);

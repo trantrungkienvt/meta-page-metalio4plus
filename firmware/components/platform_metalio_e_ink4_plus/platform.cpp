@@ -81,6 +81,98 @@ std::atomic<bool> haptic_stopped{false};
 std::atomic<int> screen_offset_x{0};
 std::atomic<int> screen_offset_y{0};
 pico_page::platform::PanelVcomInfo detected_vcom{1200, "default", false};
+
+bool probe_panel_vcom(int bt_attempts, pico_page::platform::PanelVcomInfo& out) {
+    out = {EPD_VCOM_MV, "default", false};
+#if defined(BOARD_HAS_VCOM) && BOARD_HAS_VCOM
+    std::string bt_diag = "BT no reply";
+    uart_config_t ucfg{};
+    ucfg.baud_rate = 115200;
+    ucfg.data_bits = UART_DATA_8_BITS;
+    ucfg.parity = UART_PARITY_DISABLE;
+    ucfg.stop_bits = UART_STOP_BITS_1;
+    ucfg.flow_ctrl = UART_HW_FLOWCTRL_DISABLE;
+    ucfg.source_clk = UART_SCLK_DEFAULT;
+    if (uart_driver_install(UART_NUM_1, 512, 0, 0, nullptr, 0) == ESP_OK) {
+        if (uart_param_config(UART_NUM_1, &ucfg) == ESP_OK &&
+            uart_set_pin(UART_NUM_1, BT_AUDIO_TX_PIN, BT_AUDIO_RX_PIN,
+                         UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE) == ESP_OK) {
+            // Ping BT chip once to wake/sync AT parser before reading slot 470.
+            uart_flush_input(UART_NUM_1);
+            uart_write_bytes(UART_NUM_1, "AT+GVER=1\r\n", 11);
+            vTaskDelay(pdMS_TO_TICKS(120));
+            const char cmd[] = "AT+RDATA=470\r\n";
+            char buf[256];
+            bool any_rx = false;
+            for (int attempt = 0; attempt < bt_attempts && !out.detected; ++attempt) {
+                uart_flush_input(UART_NUM_1);
+                uart_write_bytes(UART_NUM_1, cmd, sizeof(cmd) - 1);
+                std::size_t used = 0;
+                buf[0] = '\0';
+                const std::int64_t deadline = esp_timer_get_time() + 500'000;
+                while (esp_timer_get_time() < deadline && used + 1 < sizeof(buf)) {
+                    const int n = uart_read_bytes(UART_NUM_1, buf + used,
+                                                  sizeof(buf) - 1 - used, pdMS_TO_TICKS(50));
+                    if (n > 0) {
+                        any_rx = true;
+                        used += static_cast<std::size_t>(n);
+                        buf[used] = '\0';
+                        const char* marker = std::strstr(buf, "AT+RDATA=470,V1|");
+                        if (marker) {
+                            const char* num = marker + 16;
+                            char* end = nullptr;
+                            const long mv = std::strtol(num, &end, 10);
+                            if (end && *end == '|' &&
+                                mv <= -EPD_VCOM_MIN_MV && mv >= -EPD_VCOM_MAX_MV && (mv % 10) == 0) {
+                                out = {static_cast<int>(-mv), "BT slot 470", true};
+                                break;
+                            }
+                        } else if (const char* alt = std::strstr(buf, "AT+RDATA=470,")) {
+                            const char* p = alt + 13;
+                            while (*p && *p != '-' && *p != '\r' && *p != '\n') ++p;
+                            if (*p == '-') {
+                                char* end = nullptr;
+                                const long mv = std::strtol(p, &end, 10);
+                                if (end && end != p &&
+                                    mv <= -EPD_VCOM_MIN_MV && mv >= -EPD_VCOM_MAX_MV && (mv % 10) == 0) {
+                                    out = {static_cast<int>(-mv), "BT slot 470", true};
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                }
+                if (!out.detected && attempt == bt_attempts - 1) {
+                    ESP_LOGW(tag, "VCOM slot 470 not found (rx=%u bytes: %.64s)",
+                             static_cast<unsigned>(used), buf);
+                    if (any_rx) bt_diag = "BT slot empty";
+                }
+            }
+        }
+        uart_driver_delete(UART_NUM_1);
+    }
+    if (!out.detected) {
+        int measured_mv = 0;
+        if (epd_board_adapter_measure_panel_vcom(&measured_mv)) {
+            out = {measured_mv, "TPS65185", true};
+        } else {
+            out.source = bt_diag;
+        }
+    }
+    if (out.detected) {
+        nvs_handle_t nvs = 0;
+        if (nvs_open("meta_vcom", NVS_READWRITE, &nvs) == ESP_OK) {
+            nvs_set_i32(nvs, "mv", static_cast<std::int32_t>(out.mv));
+            nvs_set_str(nvs, "src", out.source.c_str());
+            nvs_commit(nvs);
+            nvs_close(nvs);
+        }
+    }
+#else
+    (void)bt_attempts;
+#endif
+    return out.detected;
+}
 SemaphoreHandle_t haptic_mutex = nullptr;
 TaskHandle_t haptic_task = nullptr;
 portMUX_TYPE haptic_lock = portMUX_INITIALIZER_UNLOCKED;
@@ -1022,67 +1114,11 @@ bool initialize(std::string& error) {
         }
 #if defined(BOARD_HAS_VCOM) && BOARD_HAS_VCOM
         if (!found_vcom) {
-            uart_config_t ucfg{};
-            ucfg.baud_rate = 115200;
-            ucfg.data_bits = UART_DATA_8_BITS;
-            ucfg.parity = UART_PARITY_DISABLE;
-            ucfg.stop_bits = UART_STOP_BITS_1;
-            ucfg.flow_ctrl = UART_HW_FLOWCTRL_DISABLE;
-            ucfg.source_clk = UART_SCLK_DEFAULT;
-            if (uart_driver_install(UART_NUM_1, 512, 0, 0, nullptr, 0) == ESP_OK) {
-                if (uart_param_config(UART_NUM_1, &ucfg) == ESP_OK &&
-                    uart_set_pin(UART_NUM_1, BT_AUDIO_TX_PIN, BT_AUDIO_RX_PIN,
-                                 UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE) == ESP_OK) {
-                    const char cmd[] = "AT+RDATA=470\r\n";
-                    char buf[256];
-                    for (int attempt = 0; attempt < 3 && !found_vcom; ++attempt) {
-                        uart_flush_input(UART_NUM_1);
-                        uart_write_bytes(UART_NUM_1, cmd, sizeof(cmd) - 1);
-                        std::size_t used = 0;
-                        buf[0] = '\0';
-                        const std::int64_t deadline = esp_timer_get_time() + 450'000;
-                        while (esp_timer_get_time() < deadline && used + 1 < sizeof(buf)) {
-                            const int n = uart_read_bytes(UART_NUM_1, buf + used,
-                                                          sizeof(buf) - 1 - used, pdMS_TO_TICKS(50));
-                            if (n > 0) {
-                                used += static_cast<std::size_t>(n);
-                                buf[used] = '\0';
-                                const char* marker = std::strstr(buf, "AT+RDATA=470,V1|");
-                                if (marker) {
-                                    const char* num = marker + 16;
-                                    char* end = nullptr;
-                                    const long mv = std::strtol(num, &end, 10);
-                                    if (end && *end == '|' &&
-                                        mv <= -EPD_VCOM_MIN_MV && mv >= -EPD_VCOM_MAX_MV && (mv % 10) == 0) {
-                                        factory_vcom_mv = static_cast<int>(-mv);
-                                        found_vcom = true;
-                                        vcom_source = "BT slot 470";
-                                        break;
-                                    }
-                                }
-                            }
-                        }
-                        if (!found_vcom && attempt == 2) {
-                            ESP_LOGW(tag, "VCOM slot 470 not found (rx=%u bytes: %.64s)",
-                                     static_cast<unsigned>(used), buf);
-                        }
-                    }
-                }
-                uart_driver_delete(UART_NUM_1);
-            }
-            if (!found_vcom) {
-                int measured_mv = 0;
-                if (epd_board_adapter_measure_panel_vcom(&measured_mv)) {
-                    factory_vcom_mv = measured_mv;
-                    found_vcom = true;
-                    vcom_source = "TPS65185";
-                }
-            }
-            if (found_vcom && nvs_err == ESP_OK && nvs_open("meta_vcom", NVS_READWRITE, &nvs) == ESP_OK) {
-                nvs_set_i32(nvs, "mv", static_cast<std::int32_t>(factory_vcom_mv));
-                nvs_set_str(nvs, "src", vcom_source.c_str());
-                nvs_commit(nvs);
-                nvs_close(nvs);
+            PanelVcomInfo probed{};
+            if (probe_panel_vcom(3, probed)) {
+                factory_vcom_mv = probed.mv;
+                vcom_source = probed.source;
+                found_vcom = true;
             }
         }
 #endif
@@ -1202,6 +1238,22 @@ void set_frontlight(const FrontlightState& state) {
     apply_frontlight_pwm(frontlight_state.enabled, frontlight_state.brightness, frontlight_state.warmth);
 }
 PanelVcomInfo panel_vcom_info() {
+    return detected_vcom;
+}
+PanelVcomInfo read_panel_vcom() {
+    PanelVcomInfo probed{};
+    if (probe_panel_vcom(6, probed)) {
+        detected_vcom = probed;
+        epd_set_vcom(detected_vcom.mv);
+        std::string ignored;
+        finish_panel_shutdown(ignored);
+        ESP_LOGW(tag, "Panel VCOM readback succeeded: -%d mV (%s)",
+                 detected_vcom.mv, detected_vcom.source.c_str());
+    } else {
+        detected_vcom.source = probed.source;
+        detected_vcom.detected = false;
+        ESP_LOGW(tag, "Panel VCOM readback failed: %s", detected_vcom.source.c_str());
+    }
     return detected_vcom;
 }
 void set_panel_vcom(int mv) {
