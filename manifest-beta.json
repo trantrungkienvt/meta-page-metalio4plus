@@ -3,15 +3,15 @@
     "channel":  "beta",
     "board":  "metalio_e_ink4_plus",
     "layout":  "ota7",
-    "version":  "2.1.0-beta.6",
+    "version":  "2.1.0-beta.7",
     "published_at":  "2026-12-21",
-    "url":  "https://raw.githubusercontent.com/trantrungkienvt/meta-page-metalio4plus/gh-pages/meta-page-2.1.0-beta.6-metalio_e_ink4_plus.bin",
-    "size":  3674000,
-    "sha256":  "d8ac7a83e562aae485db98a153f2be820d4205416a13eb54e2679404ae634f7c",
+    "url":  "https://raw.githubusercontent.com/trantrungkienvt/meta-page-metalio4plus/gh-pages/meta-page-2.1.0-beta.7-metalio_e_ink4_plus.bin",
+    "size":  3674400,
+    "sha256":  "d5b930c0fb7e177ff75d33c04732398baf9d4770b46297804308750ec3408202",
     "data_schema":  {
                         "progress":  2,
                         "config":  1
                     },
-    "notes":  "• Tightened Screen alignment frame inset from 18 px to 8 px so all 4 edges sit closely inside the glass bezel for effortless 1 px visual alignment.\n• Matched CloudZao\u0027s exact 700 ms AT+RX=2 -\u003e AT+MODE=1 timing for BT slot 470 VCOM readback and shows the raw BT reply snippet if unmatched.\n• Includes all 2.1.0-beta improvements (Screen alignment ±24 px with touch compensation, 16 KB DMA USB transfer, 2 MB PSRAM inline image cache, Publisher Embedded fonts toggle, borderless live preview, and EPUB CSS fixes).",
-    "notes_vi":  "• Thu gọn khoảng lùi khung căn viền trong Screen alignment từ 18 px xuống 8 px để 4 cạnh nằm sát viền kính hơn, dễ canh từng 1 px.\n• Căn đúng thời gian chờ 700 ms sau AT+RX=2 -\u003e AT+MODE=1 giống FW gốc CloudZao khi đọc BT slot 470, và hiển thị trực tiếp chuỗi phản hồi của chip BT nếu chưa khớp.\n• Bao gồm toàn bộ nâng cấp 2.1.0-beta (Căn viền ±24 px tự bù cảm ứng, USB DMA 16 KB, bộ đệm ảnh EPUB 2 MB PSRAM, công tắc Embedded fonts, Live Preview tràn viền và sửa CSS EPUB)."
+    "notes":  "• Ported 4-edge stepped pixel ruler (1-20 px staircase + corner alignment marks) into Screen alignment (Settings -\u003e Reading) for exact 1 px bezel calibration with live preview and synchronized touch compensation.\n• Upgraded Panel VCOM Calibration with factory/readback auto-apply (BT slot 470 / TPS65185), slider reference tick mark, and on-demand Read VCOM button.\n• Includes 16 KB multi-sector DMA USB transfer, 2 MB PSRAM inline EPUB image cache, Publisher Embedded fonts toggle, borderless live preview, Stable/Beta OTA channel toggle, and EPUB CSS fixes.",
+    "notes_vi":  "• Port thước đo pixel bậc thang 4 cạnh (1-20 px kèm vạch góc đồng tâm) vào Screen alignment (Settings -\u003e Reading) để canh viền chính xác từng 1 px, xem trực tiếp và tự bù tọa độ cảm ứng đồng bộ.\n• Nâng cấp Panel VCOM Calibration: tự nhận VCOM gốc/readback (BT slot 470 / TPS65185), vạch mốc tham chiếu trên thanh trượt và nút Read VCOM.\n• Bao gồm truyền sách USB DMA 16 KB, bộ đệm ảnh EPUB 2 MB PSRAM, công tắc Embedded fonts trong Publisher, Live Preview tràn viền, công tắc kênh OTA Stable/Beta và sửa CSS EPUB."
 }
