@@ -549,9 +549,30 @@ void ReaderApp::Impl::draw_reading_lines(graphics::Canvas& target, const graphic
         const int desc = (body_px > 0 && body_desc > 0)
             ? (body_desc * line_font_px + body_px / 2) / body_px
             : std::max(4, (line_font_px + 2) / 4);
-        const int raw_y = line.baseline + std::max(4, desc + 1);
+        const int min_desc = (line_font_px * 3 + 5) / 10;
+        const int raw_y = line.baseline + std::max(desc + 3, min_desc + 2);
         const int guide_y = std::min(raw_y, max_guide_y);
         if (guide_y <= line.baseline + 2) continue;
+        // Pre-scan glyph ink around guide_y so reading line never overwrites descenders or under-dots
+        const int span = x1 - x0;
+        std::vector<std::uint8_t> ink(static_cast<std::size_t>(span + 2), 0);
+        for (int i = 0; i < span + 2; ++i) {
+            const int px = x0 - 1 + i;
+            for (int dy = -1; dy <= 2; ++dy) {
+                if (target.pixel(px, guide_y + dy) < 13) {
+                    ink[static_cast<std::size_t>(i)] = 1;
+                    break;
+                }
+            }
+        }
+        auto draw_seg = [&](int seg_a, int seg_b) {
+            for (int px = seg_a; px < seg_b; ++px) {
+                const auto idx = static_cast<std::size_t>(px - x0);
+                if (ink[idx] || ink[idx + 1] || ink[idx + 2]) continue;
+                target.pixel(px, guide_y, 4);
+                target.pixel(px, guide_y + 1, 4);
+            }
+        };
         for (int pos = edge; pos < x1; pos += period) {
             int a = std::max(pos, x0);
             int b = std::min(pos + dash, x1);
@@ -560,7 +581,7 @@ void ReaderApp::Impl::draw_reading_lines(graphics::Canvas& target, const graphic
                 if (guide_y + 2 <= dc.y0 || guide_y >= dc.y1) continue;
                 if (b <= dc.x0 || a >= dc.x1) continue;
                 if (a < dc.x0 && b > dc.x1) {
-                    target.fill_rect(a, guide_y, dc.x0 - a, 2, 4);
+                    draw_seg(a, dc.x0);
                     a = dc.x1;
                 } else if (a < dc.x0) {
                     b = dc.x0;
@@ -571,7 +592,7 @@ void ReaderApp::Impl::draw_reading_lines(graphics::Canvas& target, const graphic
                 }
                 if (b <= a) break;
             }
-            if (b > a) target.fill_rect(a, guide_y, b - a, 2, 4);
+            if (b > a) draw_seg(a, b);
         }
     }
 }
