@@ -200,11 +200,12 @@ void lcd_do_update(RenderContext_t* ctx) {
     ESP_LOGD("epd_lcd", "update %d frames, lines=%d (target=%dHz)", ctx->cycle_frames,
              ctx->lines_total, EPD_PHASE_HZ);
 
+    const int start_frame = ctx->current_frame;
     prepare_context_for_next_frame(ctx);
     if(ctx->spatial_luts) epd_spatial_prepare_pairs(ctx->spatial_luts,ctx->conversion_lut);
     active=(1u<<NUM_RENDER_THREADS)-1;
     notify_feeders(ctx);
-    for (int k=0;k<ctx->cycle_frames;++k) {
+    for (int k=start_frame;k<ctx->cycle_frames;++k) {
         for (int i=0;i<NUM_RENDER_THREADS;++i) {
             if (xSemaphoreTake(ctx->prefill_done,pdMS_TO_TICKS(2000))!=pdTRUE) {
                 ESP_LOGE("epd_lcd","prefill timeout @frame %d",k+1);
@@ -213,9 +214,10 @@ void lcd_do_update(RenderContext_t* ctx) {
             }
         }
         if (ctx->error) goto failed;
-        if (k==0) phase_origin=esp_timer_get_time();
+        const int rel = k - start_frame;
+        if (rel==0) phase_origin=esp_timer_get_time();
         const int64_t deadline=phase_origin+
-            ((int64_t)k*1000000+EPD_PHASE_HZ-1)/EPD_PHASE_HZ;
+            ((int64_t)rel*1000000+EPD_PHASE_HZ-1)/EPD_PHASE_HZ;
         pace_phase(deadline);
         const int64_t phase_start=esp_timer_get_time();
         if (previous_phase_start) {

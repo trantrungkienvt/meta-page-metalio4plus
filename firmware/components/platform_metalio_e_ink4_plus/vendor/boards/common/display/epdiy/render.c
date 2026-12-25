@@ -142,6 +142,12 @@ static inline int scan_display_height() {
 }
 
 // FIXME: fix misleading naming:
+static bool s_leading_skip = false;
+
+void epd_set_leading_skip(bool enable) {
+    s_leading_skip = enable;
+}
+
 //  area -> buffer dimensions
 //  crop -> area taken out of buffer
 enum EpdDrawError IRAM_ATTR epd_draw_base(
@@ -251,10 +257,42 @@ enum EpdDrawError IRAM_ATTR epd_draw_base(
     render_context.lut_build_func = lut_functions.build_func;
     render_context.lut_lookup_func = lut_functions.lookup_func;
 
+    int start_frame = 0;
+    if (s_leading_skip && (mode & MODE_PACKING_1PPB_DIFFERENCE) && !(mode & MODE_EPDIY_MONOCHROME) &&
+        !render_context.spatial_luts && waveform_phases != NULL && frame_count > 1 && data != NULL) {
+        uint8_t seen[256] = {0};
+        const int y0 = crop ? crop_to.y : 0;
+        const int y1 = crop ? (crop_to.y + crop_to.height) : area.height;
+        const int x0 = crop ? crop_to.x : 0;
+        const int x1 = crop ? (crop_to.x + crop_to.width) : area.width;
+        for (int row = y0; row < y1; ++row) {
+            if (drawn_lines != NULL && !drawn_lines[area.y + row]) continue;
+            const uint8_t* p = data + (size_t)row * (size_t)area.width + (size_t)x0;
+            for (int col = x0; col < x1; ++col) {
+                seen[*p++] = 1;
+            }
+        }
+        for (int f = 0; f < frame_count - 1; ++f) {
+            lut_functions.build_func(render_context.conversion_lut, waveform_phases, f);
+            bool active = false;
+            for (int b = 0; b < 256; ++b) {
+                if (seen[b] && render_context.conversion_lut[b]) {
+                    active = true;
+                    break;
+                }
+            }
+            if (active) {
+                start_frame = f;
+                break;
+            }
+            start_frame = f + 1;
+        }
+    }
+
     render_context.lines_prepared = 0;
     render_context.lines_consumed = 0;
     render_context.lines_total = scan_display_height();
-    render_context.current_frame = 0;
+    render_context.current_frame = start_frame;
     render_context.cycle_frames = frame_count;
     render_context.phase_times = NULL;
     if (waveform_phases != NULL && waveform_phases->phase_times != NULL) {

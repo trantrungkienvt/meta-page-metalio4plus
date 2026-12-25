@@ -1404,6 +1404,8 @@ bool present(const std::uint8_t* packed, std::size_t size, bool full_clean,
     baseline_valid = false;
 
     EpdDrawError draw_result = EPD_DRAW_SUCCESS;
+    epd_set_leading_skip(!clear && (page_waveform == PageWaveform::Gray16 ||
+                                    page_waveform == PageWaveform::Gray8));
     if (clear) {
         epd_hl_waveform(&display, &MY_WAVEFORM);
         epd_clear();
@@ -1485,6 +1487,7 @@ bool present(const std::uint8_t* packed, std::size_t size, bool full_clean,
         epd_hl_waveform(&display, &MY_WAVEFORM);
     }
 
+    epd_set_leading_skip(false);
     if (draw_result != EPD_DRAW_SUCCESS) {
         ESP_LOGW(tag, "EPD draw error=%u; attempting full recovery", static_cast<unsigned>(draw_result));
         epd_clear();

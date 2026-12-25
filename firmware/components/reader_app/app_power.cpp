@@ -439,12 +439,21 @@ void ReaderApp::Impl::draw_collage_sleep(const std::string &mode, const std::str
             btitle = document.metadata().title;
             bauthor = document.metadata().author;
         }
-        if (btitle.empty()) {
+        if (btitle.empty() || bauthor.empty()) {
             const auto it = book_metadata.find(rel_path);
             if (it != book_metadata.end()) {
-                btitle = it->second.title;
+                if (btitle.empty()) btitle = it->second.title;
                 if (bauthor.empty()) bauthor = it->second.author;
             }
+        }
+        if ((btitle.empty() || bauthor.empty()) && card_available && !txt_name(rel_path)) {
+            Entry tmp;
+            tmp.path = rel_path;
+            const auto slash = rel_path.find_last_of('/');
+            tmp.name = slash == std::string::npos ? rel_path : rel_path.substr(slash + 1);
+            load_metadata(tmp);
+            if (btitle.empty()) btitle = tmp.title;
+            if (bauthor.empty()) bauthor = tmp.author;
         }
         if (btitle.empty()) {
             const auto slash = rel_path.find_last_of('/');
@@ -455,23 +464,37 @@ void ReaderApp::Impl::draw_collage_sleep(const std::string &mode, const std::str
         return {btitle, bauthor};
     };
     const bool hero_is_active = has_book() && books[0].rel_path == book_path;
-    const int hero_pct = hero_is_active ? std::clamp(book_percent_value(page.start, page.end), 0, 100) : -1;
+    int hero_pct = -1;
+    std::string hero_chapter;
+    if (hero_is_active && page.end > page.start) {
+        hero_pct = std::clamp(book_percent_value(page.start, page.end), 0, 100);
+        hero_chapter = chapter_label();
+    } else if (card_available) {
+        const auto recalled = store.recalled_position(books[0].rel_path, settings.language);
+        hero_chapter = recalled.first;
+        if (!recalled.second.empty()) {
+            char* endp = nullptr;
+            const long parsed = std::strtol(recalled.second.c_str(), &endp, 10);
+            if (endp != recalled.second.c_str() && parsed >= 0 && parsed <= 100)
+                hero_pct = static_cast<int>(parsed);
+        }
+    }
     const bool en = settings.language == i18n::Language::English;
     const std::string brand = title.empty() ? "META PAGE" : title;
 
     if (style == "stack") {
-        // Cascading Vinyl Sleeve / Book Stack Showcase (5 overlapping orthogonal layers)
+        // Cascading Vinyl Sleeve / Book Stack v2 (5 overlapping orthogonal layers + full metadata & chapter)
         constexpr std::size_t kStackLayers = 5;
         const std::size_t count = std::min<std::size_t>(books.size(), kStackLayers);
-        constexpr int kFrontW = 480, kFrontH = 552, kFrontX = (684 - kFrontW) / 2, kFrontY = 308;
-        constexpr int kStepY = 54, kStepW = 44, kMat = 14;
+        constexpr int kFrontW = 468, kFrontH = 516, kFrontX = (684 - kFrontW) / 2, kFrontY = 286;
+        constexpr int kStepY = 50, kStepW = 44, kMat = 14;
 
         // Draw back sleeves from furthest (count-1) to 1
         for (int idx = static_cast<int>(count) - 1; idx >= 1; --idx) {
             const int cw = kFrontW - idx * kStepW;
             const int cx = (684 - cw) / 2;
             const int cy = kFrontY - idx * kStepY;
-            const int ch = kStepY + 40; // only top peek strip is visible above next card
+            const int ch = kStepY + 38;
             draw_rect_shadow(cx, cy, cw, ch, 0, 5, 10);
             canvas.fill_rect(cx, cy, cw, ch, 15);
             std::vector<std::uint8_t> pix;
@@ -479,11 +502,9 @@ void ReaderApp::Impl::draw_collage_sleep(const std::string &mode, const std::str
                 pix = cover_pixels(books[idx].rel_path, books[idx].info, kCollageThumbW, kCollageThumbH, true);
             if (pix.size() != static_cast<std::size_t>((kCollageThumbW + 1) / 2) * kCollageThumbH)
                 pix = synth_editorial_cover(books[idx].rel_path);
-            // Draw upper portion of cover inside gallery mat
             const int inner_w = cw - kMat * 2;
             const int full_inner_h = inner_w * 4 / 3;
             blit_cover_rect(pix, kCollageThumbW, kCollageThumbH, cx + kMat, cy + kMat, inner_w, full_inner_h);
-            // Mask below card bottom in case full_inner_h extended down, and outline card
             outline(cx, cy, cw, ch, 2, 1);
             outline(cx + kMat, cy + kMat, inner_w, std::max(8, ch - kMat), 1, 8);
         }
@@ -506,26 +527,34 @@ void ReaderApp::Impl::draw_collage_sleep(const std::string &mode, const std::str
         outline(kFrontX, kFrontY, kFrontW, kFrontH, 2, 1);
         outline(kFrontX + kMat, kFrontY + kMat, kFrontW - kMat * 2, kFrontH - kMat * 2, 1, 9);
 
-        // Bottom Swiss Gallery Typography Block
+        // Bottom Swiss Gallery Metadata & Reading Status Block
         const auto [btitle, bauthor] = book_display_meta(books[0].rel_path);
-        int title_sz = 38;
-        while (title_sz > 24 && text_width(ui_bold, btitle, title_sz) > 580) title_sz -= 2;
-        center_font(ui_bold, btitle, 44, 898, 596, title_sz, 1, false);
+        int title_sz = 36;
+        while (title_sz > 24 && text_width(ui_bold, btitle, title_sz) > 588) title_sz -= 2;
+        center_font(ui_bold, btitle, 44, 836, 596, title_sz, 1, false);
 
         if (!bauthor.empty()) {
-            center_font(ui, bauthor, 64, 956, 556, 21, 5, false);
+            int auth_sz = 21;
+            while (auth_sz > 17 && text_width(ui, bauthor, auth_sz) > 556) auth_sz -= 1;
+            center_font(ui, bauthor, 64, 888, 556, auth_sz, 5, false);
         }
 
-        // Minimalist horizontal progress bar
+        // Subtle hairline divider + currently reading chapter name
+        canvas.fill_rect(252, 926, 180, 1, 10);
+        if (!hero_chapter.empty()) {
+            center_font(ui, hero_chapter, 54, 944, 576, 20, 3, false);
+        }
+
+        // Minimalist horizontal progress bar + %
         if (hero_pct >= 0) {
-            constexpr int bar_x = 96, bar_w = 420, bar_y = 1018;
+            constexpr int bar_x = 96, bar_w = 420, bar_y = 1002;
             canvas.fill_rect(bar_x, bar_y + 3, bar_w, 4, 11);
             const int fill_w = std::max(10, bar_w * hero_pct / 100);
             draw_rounded_fill(bar_x, bar_y, fill_w, 10, 5, 1);
             const std::string pct_str = std::to_string(hero_pct) + "%";
             text(ui_bold, pct_str, bar_x + bar_w + 18, bar_y - 7, 21, 72, 1, false);
         } else {
-            canvas.fill_rect(192, 1022, 300, 2, 11);
+            canvas.fill_rect(192, 1006, 300, 2, 11);
         }
 
         // Pagination dots (● ○ ○ ○ ○)
@@ -533,7 +562,7 @@ void ReaderApp::Impl::draw_collage_sleep(const std::string &mode, const std::str
         constexpr int dot_step = 26, dot_r = 6;
         const int dots_w = (dots - 1) * dot_step;
         const int dot_start_x = (684 - dots_w) / 2;
-        constexpr int dot_y = 1076;
+        constexpr int dot_y = 1072;
         for (int i = 0; i < dots; ++i) {
             const int cx = dot_start_x + i * dot_step;
             for (int dy = -dot_r; dy <= dot_r; ++dy) {
@@ -583,10 +612,15 @@ void ReaderApp::Impl::draw_collage_sleep(const std::string &mode, const std::str
             const int fx = kStartX + c * (kFrameW + kGapX);
             const int fy = kStartY + r * (kFrameH + kGapY);
 
-            // Film frame number in top rebate
+            // Film frame number in top rebate (pixel-drawn ▶ + ASCII frame code)
+            for (int ty = 0; ty < 9; ++ty) {
+                const int half = ty <= 4 ? ty : 8 - ty;
+                for (int tx = 0; tx <= half; ++tx)
+                    canvas.pixel(fx + 4 + tx, fy - 19 + ty, 11);
+            }
             char fnum[16];
-            std::snprintf(fnum, sizeof(fnum), "▸ %02dA", i + 1);
-            text(ui, fnum, fx + 4, fy - 22, 16, 100, 11, false);
+            std::snprintf(fnum, sizeof(fnum), "%02dA", i + 1);
+            text(ui, fnum, fx + 14, fy - 22, 16, 100, 11, false);
 
             // Outer thin film frame border
             outline(fx, fy, kFrameW, kFrameH, 1, 9);

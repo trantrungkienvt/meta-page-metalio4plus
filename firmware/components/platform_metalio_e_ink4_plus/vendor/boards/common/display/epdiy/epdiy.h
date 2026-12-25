@@ -609,6 +609,7 @@ void epd_draw_rotated_transparent_image(
  * if you can guarantee the driver can keep up.
  */
 void epd_set_lcd_pixel_clock_MHz(int frequency);
+void epd_set_leading_skip(bool enable);
 
 #ifdef __cplusplus
 }
