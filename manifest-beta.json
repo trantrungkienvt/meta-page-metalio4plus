@@ -1,17 +1,15 @@
 {
-    "manifest":  2,
-    "channel":  "beta",
-    "board":  "metalio_e_ink4_plus",
-    "layout":  "ota7",
-    "version":  "2.1.0-beta.10",
-    "published_at":  "2026-12-22",
-    "url":  "https://raw.githubusercontent.com/trantrungkienvt/meta-page-metalio4plus/gh-pages/meta-page-2.1.0-beta.10-metalio_e_ink4_plus.bin",
-    "size":  3711664,
-    "sha256":  "99155c5814b3b51c271714cb9f0fd71bc24b1f8e53732e4e4960944694e4efec",
-    "data_schema":  {
-                        "progress":  2,
-                        "config":  1
-                    },
-    "notes":  "• New Wi-Fi Transfer: Direct IP (192.168.x.x), 3-tab Web UI (Quick Upload, SD Files, 684×1216 Lock Screen).\n• EPUB \u0026 UI: Calibre-accurate drop-caps, borderless Live Preview, Embedded fonts toggle.\n• Display \u0026 Touch: Screen alignment bezel calibration (touch-compensated) and Read VCOM button.\n• Performance \u0026 OTA: 16 KB DMA USB transfer, 2 MB PSRAM EPUB image cache, and Stable / Beta channel toggle.",
-    "notes_vi":  "• Wi-Fi Transfer mới: IP trực tiếp (192.168.x.x), Web 3 tab (Quick Upload, SD Files, Lock Screen 684×1216).\n• EPUB \u0026 Giao diện: Sửa drop-cap chuẩn Calibre, Live Preview tràn viền, công tắc Embedded fonts.\n• Hiển thị \u0026 Cảm ứng: Căn viền Screen alignment (bù cảm ứng) và nút Read VCOM thực tế.\n• Hiệu năng \u0026 OTA: USB DMA 16 KB, đệm ảnh EPUB 2 MB PSRAM và chọn kênh Stable / Beta."
+  "manifest": 2,
+  "board": "metalio_e_ink4_plus",
+  "layout": "ota7",
+  "version": "2.1.0-beta.11",
+  "published_at": "2026-12-25",
+  "url": "https://raw.githubusercontent.com/trantrungkienvt/meta-page-metalio4plus/gh-pages/meta-page-2.1.0-beta.11-metalio_e_ink4_plus.bin",
+  "size": 3727152,
+  "sha256": "9a80f59b262e9d92b21db6f3b9c17a3c7b3a3c8ee31fe2e79c66ed809df38338",
+  "data_schema": {
+    "progress": 2,
+    "config": 1
+  },
+  "notes": "Firmware update for Metalio E-Ink4-Plus."
 }
