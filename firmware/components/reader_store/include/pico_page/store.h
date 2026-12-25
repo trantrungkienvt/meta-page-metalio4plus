@@ -112,6 +112,8 @@ struct ReaderSettings {
     bool fullscreen_reading = false;
     bool original_epub = true;
     bool embedded_fonts = true;  // Publisher mode only: use EPUB @font-face embedded fonts when available.
+    std::string reading_line = "off";  // Reading guide line: off, dash or dot.
+    bool reading_line_full = false;    // False = follow text width, true = full line width.
     bool txt_reflow = false;
     std::string refresh_preset = "balanced";
     int balanced_full_refresh_pages = 25;

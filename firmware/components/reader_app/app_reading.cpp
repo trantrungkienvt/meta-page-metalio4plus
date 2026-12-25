@@ -513,6 +513,35 @@ void ReaderApp::Impl::count_pages(const std::function<bool()>& stop) {
 bool ReaderApp::Impl::draw_page_content(const graphics::Page& planned, const graphics::LayoutSpec& spec, bool progressive,
                                          const graphics::AuthorFonts* fonts) {
     const StageTimer timer{"page_draw", 0};
+    const auto render_text_and_guides = [&]() {
+        const bool ok = graphics::render_page(canvas, body, planned, 0, {}, fonts);
+        if (!ok || !spec.reading_line) return ok;
+        const int dash = spec.reading_line == 1 ? 19 : 2;
+        const int period = spec.reading_line == 1 ? 31 : 13;
+        const int edge = spec.left;
+        const int bound = spec.left + spec.width;
+        for (const auto& line : planned.lines) {
+            int ink_left = bound, ink_right = edge;
+            for (const auto& g : planned.glyphs) {
+                if (g.index < line.start || g.index >= line.end) continue;
+                if (g.scalar == U' ' || g.scalar == U'\t' || g.scalar == U'\u3000' || g.advance <= 0) continue;
+                ink_left = std::min(ink_left, g.x);
+                ink_right = std::max(ink_right, g.x + g.advance);
+            }
+            if (ink_left >= ink_right) continue;
+            const int x0 = spec.reading_line_full ? edge : std::max(edge, ink_left);
+            const int x1 = spec.reading_line_full ? bound : std::min(bound, ink_right);
+            if (x1 <= x0) continue;
+            const int guide_y = std::clamp(line.baseline + std::max(6, (line.bottom - line.baseline) + 2),
+                                           line.baseline + 4, 1214);
+            for (int pos = edge; pos < x1; pos += period) {
+                const int a = std::max(pos, x0);
+                const int b = std::min(pos + dash, x1);
+                if (b > a) canvas.fill_rect(a, guide_y, b - a, 2, 9);
+            }
+        }
+        return true;
+    };
     if (!planned.images.empty()) {
         if (image_prepared) {
             if (prepared_image && prepared_image_error.empty()) canvas = *prepared_image;
@@ -520,7 +549,7 @@ bool ReaderApp::Impl::draw_page_content(const graphics::Page& planned, const gra
                 if (!prepared_image || !prepared_image_error.empty() ||
                     std::find(prepared_image_failures.begin(), prepared_image_failures.end(), box.begin) != prepared_image_failures.end())
                     draw_image_error(box);
-            return graphics::render_page(canvas, body, planned, 0, {}, fonts);
+            return render_text_and_guides();
         }
         if (async_content && progressive) {
             const auto& bid = document.metadata().book_id;
@@ -535,7 +564,7 @@ bool ReaderApp::Impl::draw_page_content(const graphics::Page& planned, const gra
                 }
             }
             body_images_pending = any_missing;
-            return graphics::render_page(canvas, body, planned, 0, {}, fonts);
+            return render_text_and_guides();
         }
         const auto cache_name = spec.original_epub && view == View::Typography ? std::string{} :
             page_image_cache_key(document.metadata().book_id, planned, spec);
@@ -548,7 +577,7 @@ bool ReaderApp::Impl::draw_page_content(const graphics::Page& planned, const gra
                 cached.resize(cached.size() - 32);
                 if (md5_hex(cached) == digest) {
                     std::memcpy(canvas.data(), cached.data(), cached.size());
-                    return graphics::render_page(canvas, body, planned, 0, {}, fonts);
+                    return render_text_and_guides();
                 }
             }
         }
@@ -569,7 +598,7 @@ bool ReaderApp::Impl::draw_page_content(const graphics::Page& planned, const gra
                 store.save_cache(cache_name, pixels);
         }
     }
-    return graphics::render_page(canvas, body, planned, 0, {}, fonts);
+    return render_text_and_guides();
 }
 
 bool ReaderApp::Impl::render_body(std::size_t start) {

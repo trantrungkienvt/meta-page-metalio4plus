@@ -1623,6 +1623,18 @@ void ReaderApp::Impl::control(int id, PageTurnOrigin turn_origin) {
         reset_overrides = false;
         draw_typography();
         break;
+    case ReadingLineOff:
+    case ReadingLineDash:
+    case ReadingLineDot:
+        draft.reading_line = id == ReadingLineDash ? "dash" : (id == ReadingLineDot ? "dot" : "off");
+        reset_overrides = false;
+        draw_typography();
+        break;
+    case ReadingLineSpanToggle:
+        draft.reading_line_full = !draft.reading_line_full;
+        reset_overrides = false;
+        draw_typography();
+        break;
     case AlignmentToggle:
         draft.justify = !draft.justify;
         reset_overrides = false;

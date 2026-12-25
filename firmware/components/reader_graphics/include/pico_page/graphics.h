@@ -192,6 +192,8 @@ struct LayoutSpec {
     bool justify = false;
     bool original_epub = false;
     bool embedded_fonts = true;
+    std::uint8_t reading_line = 0;  // 0 = off, 1 = dash, 2 = dot
+    bool reading_line_full = false;
     bool bleed_to_screen_top = false;
     Hyphenation hyphenation = Hyphenation::Manual;
     EnglishHyphenation english = EnglishHyphenation::None;

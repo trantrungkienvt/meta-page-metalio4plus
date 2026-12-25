@@ -90,7 +90,7 @@ enum Control {
     Gap,
     Indent,
     Defaults,
-    FullscreenToggle, EmbeddedFontsToggle,
+    FullscreenToggle, EmbeddedFontsToggle, ReadingLineOff, ReadingLineDash, ReadingLineDot, ReadingLineSpanToggle,
     AlignmentToggle,
     OriginalWeightLess,
     OriginalWeightMore,
@@ -435,7 +435,8 @@ struct ReaderApp::Impl final : DisplayBackend {
                a.font_px == b.font_px && a.line_height == b.line_height &&
                a.indent_chars == b.indent_chars && a.paragraph_gap == b.paragraph_gap && a.justify == b.justify &&
                a.original_weight_adjustment == b.original_weight_adjustment &&
-               a.original_epub == b.original_epub && a.embedded_fonts == b.embedded_fonts && a.txt_reflow == b.txt_reflow &&
+               a.original_epub == b.original_epub && a.embedded_fonts == b.embedded_fonts &&
+               a.reading_line == b.reading_line && a.reading_line_full == b.reading_line_full && a.txt_reflow == b.txt_reflow &&
                a.bleed_to_screen_top == b.bleed_to_screen_top;
     }
     static bool body_cache_room() {
@@ -1726,7 +1727,8 @@ struct ReaderApp::Impl final : DisplayBackend {
                     int line_height_override = 0);
     bool typography_changed() const {
         const auto &applied = edit_snapshot.config.settings;
-        return reset_overrides || draft.original_epub != applied.original_epub || draft.embedded_fonts != applied.embedded_fonts || draft.txt_reflow != applied.txt_reflow ||
+        return reset_overrides || draft.original_epub != applied.original_epub || draft.embedded_fonts != applied.embedded_fonts ||
+            draft.reading_line != applied.reading_line || draft.reading_line_full != applied.reading_line_full || draft.txt_reflow != applied.txt_reflow ||
             draft.original_weight_adjustment != applied.original_weight_adjustment || draft.justify != applied.justify ||
             draft.fullscreen_reading != applied.fullscreen_reading || draft.font != applied.font || draft.font_weight != applied.font_weight || draft.font_size_px != applied.font_size_px ||
             draft.line_height != applied.line_height || draft.margin_x_px != applied.margin_x_px ||
@@ -2000,6 +2002,8 @@ struct ReaderApp::Impl final : DisplayBackend {
         spec.font_px = cfg.font_size_px;
         spec.original_epub = cfg.original_epub && !txt_name(book_path);
         spec.embedded_fonts = spec.original_epub && cfg.embedded_fonts;
+        spec.reading_line = cfg.reading_line == "dash" ? 1 : (cfg.reading_line == "dot" ? 2 : 0);
+        spec.reading_line_full = cfg.reading_line_full;
         spec.original_weight_adjustment = spec.original_epub ? cfg.original_weight_adjustment : 0;
         spec.justify = !spec.original_epub && cfg.justify;
         spec.limit_english_justification = spec.justify;
