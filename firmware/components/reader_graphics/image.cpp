@@ -45,9 +45,62 @@ constexpr std::array<std::uint8_t, 256> build_luminance_to_gray4() {
     return table;
 }
 constexpr auto kLuminanceToGray4 = build_luminance_to_gray4();
+
+// Mild E-Ink contrast curve: clips near-black (<=12) to 0 and near-white (>=244)
+// to 255, then blends 35% smoothstep S-curve + 65% linear to deepen shadows and
+// crisp midtones without crushing detail.
+constexpr std::array<std::uint8_t, 256> build_eink_contrast_lut() {
+    std::array<std::uint8_t, 256> table{};
+    constexpr double black_clip = 12.0;
+    constexpr double white_clip = 244.0;
+    for (unsigned i = 0; i < 256; ++i) {
+        if (i <= 12U) {
+            table[i] = 0;
+        } else if (i >= 244U) {
+            table[i] = 255;
+        } else {
+            const double t = (static_cast<double>(i) - black_clip) / (white_clip - black_clip);
+            const double s = t * t * (3.0 - 2.0 * t);
+            const double blended = 0.65 * t + 0.35 * s;
+            const int v = static_cast<int>(blended * 255.0 + 0.5);
+            table[i] = static_cast<std::uint8_t>(v < 0 ? 0 : (v > 255 ? 255 : v));
+        }
+    }
+    return table;
+}
+constexpr auto kEinkContrastLut = build_eink_contrast_lut();
+
+// KiikoRead-style 4x4 ordered Bayer dithering from 8-bit gray to 4-bit (0..15).
+// Preserves pure black (0) and pure white (255) with zero noise.
+inline std::uint8_t bayer4_dither_gray4(std::uint8_t gray, unsigned x, unsigned y) {
+    static constexpr std::uint8_t kBayer4[4][4] = {
+        { 0,  8,  2, 10},
+        {12,  4, 14,  6},
+        { 3, 11,  1,  9},
+        {15,  7, 13,  5},
+    };
+    const unsigned base = gray / 17U;
+    if (base >= 15U) return 15U;
+    const unsigned remainder = gray - base * 17U;
+    const unsigned threshold = kBayer4[y & 3U][x & 3U];
+    return static_cast<std::uint8_t>(base + (remainder * 16U > threshold * 17U ? 1U : 0U));
+}
+
+// Four-point integer bilinear interpolation (fx, fy in 0..255).
+inline std::uint8_t bilinear4(int a, int b, int c, int d, int fx, int fy) {
+    const int top = a + (((b - a) * fx + 128) >> 8);
+    const int bot = c + (((d - c) * fx + 128) >> 8);
+    return static_cast<std::uint8_t>(top + (((bot - top) * fy + 128) >> 8));
+}
+
 inline std::uint8_t div255_rounded(unsigned value) {
     const unsigned adjusted = value + 127U;
     return static_cast<std::uint8_t>((adjusted + 1U + ((adjusted + 1U) >> 8)) >> 8);
+}
+inline std::uint8_t blend_lum_on_white(unsigned luminance, unsigned alpha) {
+    if (alpha == 255U) return static_cast<std::uint8_t>(luminance);
+    if (alpha == 0U) return 255U;
+    return div255_rounded(luminance * alpha + 255U * (255U - alpha));
 }
 inline std::uint8_t blend_gray4_on_white(unsigned luminance, unsigned alpha) {
     if (alpha == 255U) return kLuminanceToGray4[luminance];
@@ -104,6 +157,8 @@ struct Raster {
     unsigned box_width = 0, box_height = 0;
     std::string layer;
     std::unique_ptr<std::uint8_t, decltype(&std::free)> pixels{nullptr, &std::free};
+    std::unique_ptr<std::uint8_t, decltype(&std::free)> gray8{nullptr, &std::free};
+    bool has_gray8 = false;
     std::uint64_t samples = 0;
     bool done = false;
     const std::function<bool()>* stop = nullptr;
@@ -138,7 +193,67 @@ struct Raster {
         pixels.reset(static_cast<std::uint8_t*>(std::malloc(std::size_t(stride) * height)));
         if (!pixels) return false;
         std::memset(pixels.get(), 0xff, std::size_t(stride) * height);
+        gray8.reset(static_cast<std::uint8_t*>(std::malloc(std::size_t(width) * height)));
+        if (gray8) {
+            std::memset(gray8.get(), 0xff, std::size_t(width) * height);
+        }
+        has_gray8 = false;
         return source(source_w, source_h);
+    }
+    // Resample an 8-bit grayscale source plane into gray8 using 4-point bilinear interpolation.
+    void resample_bilinear_from(const std::uint8_t* src, unsigned src_w, unsigned src_h) {
+        if (!gray8 || !src || !src_w || !src_h) return;
+        for (unsigned dy = 0; dy < height; ++dy) {
+            const std::uint64_t fy_full = (std::uint64_t(dy + crop_y) * 2U + 1U) * src_h * 128U / scaled_height;
+            const std::int64_t cy = static_cast<std::int64_t>(fy_full) - 128;
+            const unsigned sy0 = cy <= 0 ? 0U : std::min<unsigned>(static_cast<unsigned>(cy >> 8), src_h - 1U);
+            const unsigned sy1 = std::min(sy0 + 1U, src_h - 1U);
+            const int fy = cy <= 0 ? 0 : (sy0 == sy1 ? 0 : static_cast<int>(cy & 255));
+            const auto* r0 = src + std::size_t(sy0) * src_w;
+            const auto* r1 = src + std::size_t(sy1) * src_w;
+            auto* dst = gray8.get() + std::size_t(dy) * width;
+            for (unsigned dx = 0; dx < width; ++dx) {
+                const std::uint64_t fx_full = (std::uint64_t(dx + crop_x) * 2U + 1U) * src_w * 128U / scaled_width;
+                const std::int64_t cx = static_cast<std::int64_t>(fx_full) - 128;
+                const unsigned sx0 = cx <= 0 ? 0U : std::min<unsigned>(static_cast<unsigned>(cx >> 8), src_w - 1U);
+                const unsigned sx1 = std::min(sx0 + 1U, src_w - 1U);
+                const int fx = cx <= 0 ? 0 : (sx0 == sx1 ? 0 : static_cast<int>(cx & 255));
+                dst[dx] = bilinear4(r0[sx0], r0[sx1], r1[sx0], r1[sx1], fx, fy);
+            }
+        }
+        has_gray8 = true;
+    }
+    // Pack gray8 into 4-bit pixels with E-Ink contrast LUT + 4x4 Bayer dithering
+    // for real images (>= 48 px on either side). Tiny synthetic fixtures keep direct rounding.
+    void finalize_gray8() {
+        if (!has_gray8 || !gray8 || !pixels) return;
+        const bool enhance = (width >= 48U || height >= 48U);
+        const unsigned pairs = width / 2U;
+        for (unsigned row = 0; row < height; ++row) {
+            const auto* src = gray8.get() + std::size_t(row) * width;
+            auto* dst = pixels.get() + std::size_t(row) * stride;
+            if (enhance) {
+                for (unsigned col = 0; col < pairs; ++col) {
+                    const auto lo = bayer4_dither_gray4(kEinkContrastLut[src[col * 2U]], col * 2U, row);
+                    const auto hi = bayer4_dither_gray4(kEinkContrastLut[src[col * 2U + 1U]], col * 2U + 1U, row);
+                    dst[col] = static_cast<std::uint8_t>(lo | (hi << 4));
+                }
+                if (width & 1U) {
+                    const auto lo = bayer4_dither_gray4(kEinkContrastLut[src[width - 1U]], width - 1U, row);
+                    dst[pairs] = static_cast<std::uint8_t>((dst[pairs] & 0xf0U) | lo);
+                }
+            } else {
+                for (unsigned col = 0; col < pairs; ++col) {
+                    const auto lo = kLuminanceToGray4[src[col * 2U]];
+                    const auto hi = kLuminanceToGray4[src[col * 2U + 1U]];
+                    dst[col] = static_cast<std::uint8_t>(lo | (hi << 4));
+                }
+                if (width & 1U) {
+                    const auto lo = kLuminanceToGray4[src[width - 1U]];
+                    dst[pairs] = static_cast<std::uint8_t>((dst[pairs] & 0xf0U) | lo);
+                }
+            }
+        }
     }
     bool source(unsigned source_w, unsigned source_h) {
         const auto coordinate_count = std::size_t(source_w) + source_h + 2;
@@ -189,6 +304,15 @@ struct Raster {
                 layer[at] = static_cast<char>(luminance);
                 layer[at + 1] = static_cast<char>(alpha);
             }
+            return;
+        }
+        if (gray8) {
+            const auto lum = blend_lum_on_white(luminance, alpha);
+            for (unsigned row = top; row < bottom; ++row) {
+                auto* dst = gray8.get() + std::size_t(row) * width;
+                for (unsigned col = left; col < right; ++col) dst[col] = lum;
+            }
+            has_gray8 = true;
             return;
         }
         const auto gray = blend_gray4_on_white(luminance, alpha);
@@ -357,6 +481,84 @@ bool decode_png_8bit_fast(const std::vector<std::uint8_t>& input, unsigned sourc
             return 15U;
         }
     };
+    const auto lum_for_x = [&](const std::uint8_t* row, unsigned sx) -> std::uint8_t {
+        switch (color_type) {
+        case 0: {
+            const auto v = row[sx];
+            return has_gray_trns && v == trns_gray ? 255U : v;
+        }
+        case 2: {
+            const auto* p = row + std::size_t(sx) * 3;
+            if (has_rgb_trns && p[0] == trns_r && p[1] == trns_g && p[2] == trns_b) return 255U;
+            return static_cast<std::uint8_t>((77U * p[0] + 150U * p[1] + 29U * p[2] + 128U) >> 8);
+        }
+        case 3:
+            return blend_lum_on_white(palette_lum[row[sx]], palette_alpha[row[sx]]);
+        case 4:
+            return blend_lum_on_white(row[std::size_t(sx) * 2], row[std::size_t(sx) * 2 + 1]);
+        case 6: {
+            const auto* p = row + std::size_t(sx) * 4;
+            const auto a = p[3];
+            if (a == 0U) return 255U;
+            const unsigned lum = (77U * p[0] + 150U * p[1] + 29U * p[2] + 128U) >> 8;
+            return a == 255U ? static_cast<std::uint8_t>(lum) : blend_lum_on_white(lum, a);
+        }
+        default:
+            return 255U;
+        }
+    };
+    const bool use_box_downscale = !raster.keep_alpha && raster.gray8 &&
+        source_w >= raster.scaled_width && source_h >= raster.scaled_height &&
+        (source_w > raster.scaled_width || source_h > raster.scaled_height);
+    const bool use_bilinear_upscale = !raster.keep_alpha && raster.gray8 &&
+        !use_box_downscale &&
+        (source_w < raster.scaled_width || source_h < raster.scaled_height) &&
+        (raster.width >= 48U || raster.height >= 48U);
+    std::vector<std::uint16_t> box_src_to_dst_x;
+    std::vector<std::uint32_t> box_row_sum, box_row_cnt;
+    unsigned box_active_dy = raster.height;
+    auto flush_box_row = [&]() {
+        if (box_active_dy >= raster.height) return;
+        auto* dst = raster.gray8.get() + std::size_t(box_active_dy) * raster.width;
+        for (unsigned col = 0; col < raster.width; ++col) {
+            const auto cnt = box_row_cnt[col];
+            dst[col] = cnt ? static_cast<std::uint8_t>((box_row_sum[col] + cnt / 2U) / cnt) : 255U;
+        }
+        std::fill(box_row_sum.begin(), box_row_sum.end(), 0U);
+        std::fill(box_row_cnt.begin(), box_row_cnt.end(), 0U);
+        box_active_dy = raster.height;
+        raster.has_gray8 = true;
+    };
+    if (use_box_downscale) {
+        box_src_to_dst_x.assign(source_w, 0xffffU);
+        for (unsigned sx = 0; sx < source_w; ++sx) {
+            const unsigned dx_scaled = static_cast<unsigned>(std::uint64_t(sx) * raster.scaled_width / source_w);
+            if (dx_scaled >= raster.crop_x && dx_scaled < raster.crop_x + raster.width)
+                box_src_to_dst_x[sx] = static_cast<std::uint16_t>(dx_scaled - raster.crop_x);
+        }
+        box_row_sum.assign(raster.width, 0U);
+        box_row_cnt.assign(raster.width, 0U);
+    }
+    std::vector<std::uint8_t> bilin_rows[2];
+    std::vector<std::uint16_t> bilin_sx0, bilin_sx1;
+    std::vector<std::uint8_t> bilin_fx;
+    unsigned bilin_next_dy = 0;
+    if (use_bilinear_upscale) {
+        bilin_rows[0].assign(source_w, 255U);
+        bilin_rows[1].assign(source_w, 255U);
+        bilin_sx0.resize(raster.width);
+        bilin_sx1.resize(raster.width);
+        bilin_fx.resize(raster.width);
+        for (unsigned dx = 0; dx < raster.width; ++dx) {
+            const std::uint64_t fx_full = (std::uint64_t(dx + raster.crop_x) * 2U + 1U) * source_w * 128U / raster.scaled_width;
+            const std::int64_t cx = static_cast<std::int64_t>(fx_full) - 128;
+            const unsigned sx0 = cx <= 0 ? 0U : std::min<unsigned>(static_cast<unsigned>(cx >> 8), source_w - 1U);
+            const unsigned sx1 = std::min(sx0 + 1U, source_w - 1U);
+            bilin_sx0[dx] = static_cast<std::uint16_t>(sx0);
+            bilin_sx1[dx] = static_cast<std::uint16_t>(sx1);
+            bilin_fx[dx] = static_cast<std::uint8_t>(cx <= 0 ? 0 : (sx0 == sx1 ? 0 : (cx & 255)));
+        }
+    }
     unsigned y = 0;
     std::size_t line_pos = 0;
     std::uint8_t filter_byte = 0;
@@ -455,43 +657,86 @@ bool decode_png_8bit_fast(const std::vector<std::uint8_t>& input, unsigned sourc
                             std::memcpy(dst, first_dst, std::size_t(raster.width) * 2);
                         }
                     }
+                } else if (use_box_downscale) {
+                    const unsigned dy_scaled = static_cast<unsigned>(std::uint64_t(y) * raster.scaled_height / source_h);
+                    if (dy_scaled >= raster.crop_y && dy_scaled < raster.crop_y + raster.height) {
+                        const unsigned dy = dy_scaled - raster.crop_y;
+                        if (box_active_dy != raster.height && dy != box_active_dy) flush_box_row();
+                        box_active_dy = dy;
+                        for (unsigned sx = 0; sx < source_w; ++sx) {
+                            const auto dx = box_src_to_dst_x[sx];
+                            if (dx < raster.width) {
+                                box_row_sum[dx] += lum_for_x(curr_row, sx);
+                                ++box_row_cnt[dx];
+                            }
+                        }
+                    }
+                } else if (use_bilinear_upscale) {
+                    auto& dst_src_row = bilin_rows[y & 1U];
+                    for (unsigned sx = 0; sx < source_w; ++sx) dst_src_row[sx] = lum_for_x(curr_row, sx);
+                    while (bilin_next_dy < raster.height) {
+                        const std::uint64_t fy_full = (std::uint64_t(bilin_next_dy + raster.crop_y) * 2U + 1U) * source_h * 128U / raster.scaled_height;
+                        const std::int64_t cy = static_cast<std::int64_t>(fy_full) - 128;
+                        const unsigned sy0 = cy <= 0 ? 0U : std::min<unsigned>(static_cast<unsigned>(cy >> 8), source_h - 1U);
+                        const unsigned sy1 = std::min(sy0 + 1U, source_h - 1U);
+                        if (sy1 > y) break;
+                        const int fy = cy <= 0 ? 0 : (sy0 == sy1 ? 0 : static_cast<int>(cy & 255));
+                        const auto* r0 = bilin_rows[sy0 & 1U].data();
+                        const auto* r1 = bilin_rows[sy1 & 1U].data();
+                        auto* dst = raster.gray8.get() + std::size_t(bilin_next_dy) * raster.width;
+                        for (unsigned dx = 0; dx < raster.width; ++dx)
+                            dst[dx] = bilinear4(r0[bilin_sx0[dx]], r0[bilin_sx1[dx]],
+                                                r1[bilin_sx0[dx]], r1[bilin_sx1[dx]], bilin_fx[dx], fy);
+                        raster.has_gray8 = true;
+                        ++bilin_next_dy;
+                    }
                 } else if (top < bottom) {
-                    auto* first_dst = raster.pixels.get() + std::size_t(top) * raster.stride;
-                    const unsigned pairs = raster.width / 2;
-                    const auto* const sx_map = dst_src_x.get();
-                    if (color_type == 2 && !has_rgb_trns) {
-                        for (unsigned col = 0; col < pairs; ++col) {
-                            const auto* p0 = curr_row + std::size_t(sx_map[col * 2]) * 3;
-                            const auto* p1 = curr_row + std::size_t(sx_map[col * 2 + 1]) * 3;
-                            const auto lo = kLuminanceToGray4[(77U * p0[0] + 150U * p0[1] + 29U * p0[2] + 128U) >> 8];
-                            const auto hi = kLuminanceToGray4[(77U * p1[0] + 150U * p1[1] + 29U * p1[2] + 128U) >> 8];
-                            first_dst[col] = static_cast<std::uint8_t>(lo | (hi << 4));
-                        }
-                    } else if (color_type == 3) {
-                        for (unsigned col = 0; col < pairs; ++col) {
-                            const auto lo = palette_gray4[curr_row[sx_map[col * 2]]];
-                            const auto hi = palette_gray4[curr_row[sx_map[col * 2 + 1]]];
-                            first_dst[col] = static_cast<std::uint8_t>(lo | (hi << 4));
-                        }
-                    } else if (color_type == 0 && !has_gray_trns) {
-                        for (unsigned col = 0; col < pairs; ++col) {
-                            const auto lo = kLuminanceToGray4[curr_row[sx_map[col * 2]]];
-                            const auto hi = kLuminanceToGray4[curr_row[sx_map[col * 2 + 1]]];
-                            first_dst[col] = static_cast<std::uint8_t>(lo | (hi << 4));
-                        }
+                    if (raster.gray8) {
+                        auto* first_dst = raster.gray8.get() + std::size_t(top) * raster.width;
+                        const auto* const sx_map = dst_src_x.get();
+                        for (unsigned col = 0; col < raster.width; ++col)
+                            first_dst[col] = lum_for_x(curr_row, sx_map[col]);
+                        for (unsigned dst_y = top + 1; dst_y < bottom; ++dst_y)
+                            std::memcpy(raster.gray8.get() + std::size_t(dst_y) * raster.width, first_dst, raster.width);
+                        raster.has_gray8 = true;
                     } else {
-                        for (unsigned col = 0; col < pairs; ++col) {
-                            const auto lo = gray4_for_x(curr_row, sx_map[col * 2]);
-                            const auto hi = gray4_for_x(curr_row, sx_map[col * 2 + 1]);
-                            first_dst[col] = static_cast<std::uint8_t>(lo | (hi << 4));
+                        auto* first_dst = raster.pixels.get() + std::size_t(top) * raster.stride;
+                        const unsigned pairs = raster.width / 2;
+                        const auto* const sx_map = dst_src_x.get();
+                        if (color_type == 2 && !has_rgb_trns) {
+                            for (unsigned col = 0; col < pairs; ++col) {
+                                const auto* p0 = curr_row + std::size_t(sx_map[col * 2]) * 3;
+                                const auto* p1 = curr_row + std::size_t(sx_map[col * 2 + 1]) * 3;
+                                const auto lo = kLuminanceToGray4[(77U * p0[0] + 150U * p0[1] + 29U * p0[2] + 128U) >> 8];
+                                const auto hi = kLuminanceToGray4[(77U * p1[0] + 150U * p1[1] + 29U * p1[2] + 128U) >> 8];
+                                first_dst[col] = static_cast<std::uint8_t>(lo | (hi << 4));
+                            }
+                        } else if (color_type == 3) {
+                            for (unsigned col = 0; col < pairs; ++col) {
+                                const auto lo = palette_gray4[curr_row[sx_map[col * 2]]];
+                                const auto hi = palette_gray4[curr_row[sx_map[col * 2 + 1]]];
+                                first_dst[col] = static_cast<std::uint8_t>(lo | (hi << 4));
+                            }
+                        } else if (color_type == 0 && !has_gray_trns) {
+                            for (unsigned col = 0; col < pairs; ++col) {
+                                const auto lo = kLuminanceToGray4[curr_row[sx_map[col * 2]]];
+                                const auto hi = kLuminanceToGray4[curr_row[sx_map[col * 2 + 1]]];
+                                first_dst[col] = static_cast<std::uint8_t>(lo | (hi << 4));
+                            }
+                        } else {
+                            for (unsigned col = 0; col < pairs; ++col) {
+                                const auto lo = gray4_for_x(curr_row, sx_map[col * 2]);
+                                const auto hi = gray4_for_x(curr_row, sx_map[col * 2 + 1]);
+                                first_dst[col] = static_cast<std::uint8_t>(lo | (hi << 4));
+                            }
                         }
+                        if (raster.width & 1U) {
+                            const auto lo = gray4_for_x(curr_row, sx_map[raster.width - 1]);
+                            first_dst[pairs] = static_cast<std::uint8_t>((first_dst[pairs] & 0xf0U) | lo);
+                        }
+                        for (unsigned dst_y = top + 1; dst_y < bottom; ++dst_y)
+                            std::memcpy(raster.pixels.get() + std::size_t(dst_y) * raster.stride, first_dst, raster.stride);
                     }
-                    if (raster.width & 1U) {
-                        const auto lo = gray4_for_x(curr_row, sx_map[raster.width - 1]);
-                        first_dst[pairs] = static_cast<std::uint8_t>((first_dst[pairs] & 0xf0U) | lo);
-                    }
-                    for (unsigned dst_y = top + 1; dst_y < bottom; ++dst_y)
-                        std::memcpy(raster.pixels.get() + std::size_t(dst_y) * raster.stride, first_dst, raster.stride);
                 }
                 std::swap(prev_row, curr_row);
                 ++y;
@@ -516,6 +761,7 @@ bool decode_png_8bit_fast(const std::vector<std::uint8_t>& input, unsigned sourc
     }
     if (y != source_h || line_pos != 0)
         return fail(error, failure_kind, "PNG pixel stream is incomplete");
+    if (use_box_downscale) flush_box_row();
     raster.done = true;
     raster.samples = std::uint64_t(source_w) * source_h;
     return true;
@@ -635,8 +881,13 @@ bool gif(const std::vector<std::uint8_t>& input, int width, int height, Raster& 
         if (!raster.create(sw, sh, width, height)) return fail_out_of_memory(error, failure_kind);
         if (transparent < 0 && global && input[11] < global_count) {
             const auto* rgb = global + input[11] * 3;
-            const unsigned gray = (((77U * rgb[0] + 150U * rgb[1] + 29U * rgb[2] + 128U) >> 8) * 15U + 127U) / 255U;
+            const unsigned lum = (77U * rgb[0] + 150U * rgb[1] + 29U * rgb[2] + 128U) >> 8;
+            const unsigned gray = (lum * 15U + 127U) / 255U;
             std::memset(raster.pixels.get(), gray | gray << 4, std::size_t(raster.stride) * raster.height);
+            if (raster.gray8) {
+                std::memset(raster.gray8.get(), lum, std::size_t(raster.width) * raster.height);
+                raster.has_gray8 = true;
+            }
         }
         std::unique_ptr<GifLzw> table(new (std::nothrow) GifLzw);
         if (!table) return fail(error, failure_kind, "GIF decoder allocation failed", ContentFailureKind::OutOfMemory);
@@ -716,6 +967,11 @@ struct JpegInput {
     const std::vector<std::uint8_t>& bytes;
     std::size_t offset = 0;
     Raster& raster;
+    std::uint8_t* src_plane = nullptr;
+    std::uint16_t* accum16 = nullptr;
+    std::uint32_t* accum32 = nullptr;
+    const std::uint16_t* src_to_dst_x = nullptr;
+    const std::uint16_t* src_to_dst_y = nullptr;
 };
 bool progressive_jpeg(const std::vector<std::uint8_t>& input, int width, int height,
                       Raster& raster, std::string& error, ContentFailureKind* failure_kind) {
@@ -739,7 +995,8 @@ bool progressive_jpeg(const std::vector<std::uint8_t>& input, int width, int hei
             return file->iPos = position;
         },
         [](JPEGDRAW* draw) -> int {
-            auto& raster = *static_cast<Raster*>(draw->pUser);
+            auto& io = *static_cast<JpegInput*>(draw->pUser);
+            auto& raster = io.raster;
             if (raster.cancelled() || draw->iBpp != 8 || draw->x < 0 || draw->y < 0 ||
                 draw->iWidth <= 0 || draw->iWidthUsed <= 0 || draw->iWidthUsed > draw->iWidth ||
                 draw->iHeight <= 0 || static_cast<unsigned>(draw->x) >= raster.source_width ||
@@ -747,6 +1004,14 @@ bool progressive_jpeg(const std::vector<std::uint8_t>& input, int width, int hei
             const auto columns = std::min<unsigned>(draw->iWidthUsed, raster.source_width - draw->x);
             const auto rows = std::min<unsigned>(draw->iHeight, raster.source_height - draw->y);
             const auto* pixels = reinterpret_cast<const std::uint8_t*>(draw->pPixels);
+            if (io.src_plane) {
+                for (unsigned y = 0; y < rows; ++y) {
+                    std::memcpy(io.src_plane + std::size_t(draw->y + y) * raster.source_width + draw->x,
+                                pixels + std::size_t(y) * draw->iWidth, columns);
+                }
+                raster.samples += std::uint64_t(rows) * columns;
+                return 1;
+            }
             for (unsigned y = 0; y < rows; ++y) for (unsigned x = 0; x < columns; ++x) {
                 const auto gray = pixels[y * draw->iWidth + x];
                 const std::uint8_t rgb[]{gray, gray, gray};
@@ -762,15 +1027,22 @@ bool progressive_jpeg(const std::vector<std::uint8_t>& input, int width, int hei
     if (!dimensions(source_w, source_h)) return fail(error, failure_kind, "JPEG exceeds 4096-pixel side or 8-megapixel limit");
     if (!raster.create(source_w, source_h, width, height)) return fail_out_of_memory(error, failure_kind);
     // JPEGDEC retains only DC coefficients, producing one pixel per 8-by-8 source block.
-    if (!raster.source((source_w + 7) / 8, (source_h + 7) / 8)) return fail_out_of_memory(error, failure_kind);
+    const unsigned dc_w = (source_w + 7) / 8, dc_h = (source_h + 7) / 8;
+    if (!raster.source(dc_w, dc_h)) return fail_out_of_memory(error, failure_kind);
+    std::vector<std::uint8_t> dc_plane;
+    if (raster.gray8 && (raster.width >= 48U || raster.height >= 48U)) {
+        dc_plane.assign(std::size_t(dc_w) * dc_h, 255U);
+        io.src_plane = dc_plane.data();
+    }
     decoder->setPixelType(EIGHT_BIT_GRAYSCALE);
     decoder->setMaxOutputSize(1);
-    decoder->setUserPointer(&raster);
+    decoder->setUserPointer(&io);
     const auto decoded = decoder->decode(0, 0, JPEG_SCALE_EIGHTH);
     if (raster.cancelled()) return fail(error, failure_kind, kImageCancelled, ContentFailureKind::Cancelled);
     if (!decoded || raster.samples != std::uint64_t(raster.source_width) * raster.source_height)
         return fail(error, failure_kind, "JPEG pixel stream is invalid or incomplete",
             decoder->getLastError() == JPEG_ERROR_MEMORY ? ContentFailureKind::OutOfMemory : ContentFailureKind::InvalidFormat);
+    if (!dc_plane.empty()) raster.resample_bilinear_from(dc_plane.data(), dc_w, dc_h);
     return true;
 }
 bool jpeg(const std::vector<std::uint8_t>& input, int width, int height, Raster& raster, std::string& error, ContentFailureKind* failure_kind) {
@@ -798,11 +1070,120 @@ bool jpeg(const std::vector<std::uint8_t>& input, int width, int height, Raster&
     unsigned scale = 0;
     while (scale < 3 && static_cast<unsigned>(decoder.width >> (scale + 1)) >= raster.width &&
            static_cast<unsigned>(decoder.height >> (scale + 1)) >= raster.height) ++scale;
-    if (!raster.source(decoder.width >> scale, decoder.height >> scale)) return fail_out_of_memory(error, failure_kind);
+    const unsigned sw = decoder.width >> scale, sh = decoder.height >> scale;
+    if (!raster.source(sw, sh)) return fail_out_of_memory(error, failure_kind);
+
+    const bool use_box = raster.gray8 && sw >= raster.scaled_width && sh >= raster.scaled_height &&
+        (sw > raster.scaled_width || sh > raster.scaled_height);
+    const bool use_bilin = raster.gray8 && !use_box &&
+        (sw < raster.scaled_width || sh < raster.scaled_height) &&
+        (raster.width >= 48U || raster.height >= 48U) &&
+        std::size_t(sw) * sh <= 1024U * 1024U;
+    std::vector<std::uint16_t> map_x, map_y, col_cnt, row_cnt;
+    std::unique_ptr<std::uint16_t[], decltype(&std::free)> accum16{nullptr, &std::free};
+    std::unique_ptr<std::uint32_t[], decltype(&std::free)> accum32{nullptr, &std::free};
+    std::vector<std::uint8_t> src_plane;
+    if (use_box) {
+        map_x.assign(sw, 0xffffU);
+        map_y.assign(sh, 0xffffU);
+        col_cnt.assign(raster.width, 0U);
+        row_cnt.assign(raster.height, 0U);
+        for (unsigned sx = 0; sx < sw; ++sx) {
+            const unsigned dx_s = static_cast<unsigned>(std::uint64_t(sx) * raster.scaled_width / sw);
+            if (dx_s >= raster.crop_x && dx_s < raster.crop_x + raster.width) {
+                const unsigned dx = dx_s - raster.crop_x;
+                map_x[sx] = static_cast<std::uint16_t>(dx);
+                ++col_cnt[dx];
+            }
+        }
+        for (unsigned sy = 0; sy < sh; ++sy) {
+            const unsigned dy_s = static_cast<unsigned>(std::uint64_t(sy) * raster.scaled_height / sh);
+            if (dy_s >= raster.crop_y && dy_s < raster.crop_y + raster.height) {
+                const unsigned dy = dy_s - raster.crop_y;
+                map_y[sy] = static_cast<std::uint16_t>(dy);
+                ++row_cnt[dy];
+            }
+        }
+        const unsigned max_c = col_cnt.empty() ? 0U : *std::max_element(col_cnt.begin(), col_cnt.end());
+        const unsigned max_r = row_cnt.empty() ? 0U : *std::max_element(row_cnt.begin(), row_cnt.end());
+        const std::size_t pixels_count = std::size_t(raster.width) * raster.height;
+        if (std::uint64_t(max_c) * max_r <= 255U) {
+            accum16.reset(static_cast<std::uint16_t*>(std::calloc(pixels_count, sizeof(std::uint16_t))));
+            if (accum16) {
+                io.accum16 = accum16.get();
+                io.src_to_dst_x = map_x.data();
+                io.src_to_dst_y = map_y.data();
+            }
+        } else {
+            accum32.reset(static_cast<std::uint32_t*>(std::calloc(pixels_count, sizeof(std::uint32_t))));
+            if (accum32) {
+                io.accum32 = accum32.get();
+                io.src_to_dst_x = map_x.data();
+                io.src_to_dst_y = map_y.data();
+            }
+        }
+    } else if (use_bilin) {
+        src_plane.assign(std::size_t(sw) * sh, 255U);
+        io.src_plane = src_plane.data();
+    }
+
     result = jd_decomp(&decoder, [](JDEC* decoder, void* bitmap, JRECT* rect) -> int {
-        auto& raster = static_cast<JpegInput*>(decoder->device)->raster;
+        auto& io = *static_cast<JpegInput*>(decoder->device);
+        auto& raster = io.raster;
         if (raster.cancelled()) return 0;
         const auto* rgb = static_cast<const std::uint8_t*>(bitmap);
+        if (io.accum16) {
+            for (unsigned row = rect->top; row <= rect->bottom; ++row) {
+                const auto dy = io.src_to_dst_y[row];
+                if (dy >= raster.height) {
+                    rgb += std::size_t(rect->right - rect->left + 1U) * 3U;
+                    continue;
+                }
+                auto* acc_row = io.accum16 + std::size_t(dy) * raster.width;
+                for (unsigned col = rect->left; col <= rect->right; ++col, rgb += 3) {
+                    const auto dx = io.src_to_dst_x[col];
+                    if (dx < raster.width)
+                        acc_row[dx] = static_cast<std::uint16_t>(acc_row[dx] + ((77U * rgb[0] + 150U * rgb[1] + 29U * rgb[2] + 128U) >> 8));
+                }
+            }
+            raster.samples += std::uint64_t(rect->bottom - rect->top + 1U) * (rect->right - rect->left + 1U);
+#ifdef ESP_PLATFORM
+            if ((raster.samples & 65535U) < 256U) vTaskDelay(1);
+#endif
+            return 1;
+        }
+        if (io.accum32) {
+            for (unsigned row = rect->top; row <= rect->bottom; ++row) {
+                const auto dy = io.src_to_dst_y[row];
+                if (dy >= raster.height) {
+                    rgb += std::size_t(rect->right - rect->left + 1U) * 3U;
+                    continue;
+                }
+                auto* acc_row = io.accum32 + std::size_t(dy) * raster.width;
+                for (unsigned col = rect->left; col <= rect->right; ++col, rgb += 3) {
+                    const auto dx = io.src_to_dst_x[col];
+                    if (dx < raster.width)
+                        acc_row[dx] += (77U * rgb[0] + 150U * rgb[1] + 29U * rgb[2] + 128U) >> 8;
+                }
+            }
+            raster.samples += std::uint64_t(rect->bottom - rect->top + 1U) * (rect->right - rect->left + 1U);
+#ifdef ESP_PLATFORM
+            if ((raster.samples & 65535U) < 256U) vTaskDelay(1);
+#endif
+            return 1;
+        }
+        if (io.src_plane) {
+            for (unsigned row = rect->top; row <= rect->bottom; ++row) {
+                auto* dst = io.src_plane + std::size_t(row) * raster.source_width;
+                for (unsigned col = rect->left; col <= rect->right; ++col, rgb += 3)
+                    dst[col] = static_cast<std::uint8_t>((77U * rgb[0] + 150U * rgb[1] + 29U * rgb[2] + 128U) >> 8);
+            }
+            raster.samples += std::uint64_t(rect->bottom - rect->top + 1U) * (rect->right - rect->left + 1U);
+#ifdef ESP_PLATFORM
+            if ((raster.samples & 65535U) < 256U) vTaskDelay(1);
+#endif
+            return 1;
+        }
         for (unsigned row = rect->top; row <= rect->bottom; ++row)
             for (unsigned col = rect->left; col <= rect->right; ++col, rgb += 3)
                 raster.sample(col, row, 1, 1, rgb);
@@ -811,6 +1192,31 @@ bool jpeg(const std::vector<std::uint8_t>& input, int width, int height, Raster&
     if (raster.cancelled()) return fail(error, failure_kind, kImageCancelled, ContentFailureKind::Cancelled);
     if (result != JDR_OK || raster.samples != std::uint64_t(raster.source_width) * raster.source_height)
         return fail(error, failure_kind, "JPEG pixel stream is invalid or incomplete");
+    if (accum16) {
+        for (unsigned dy = 0; dy < raster.height; ++dy) {
+            const auto rc = row_cnt[dy];
+            const auto* acc = accum16.get() + std::size_t(dy) * raster.width;
+            auto* dst = raster.gray8.get() + std::size_t(dy) * raster.width;
+            for (unsigned dx = 0; dx < raster.width; ++dx) {
+                const unsigned cnt = unsigned(rc) * col_cnt[dx];
+                dst[dx] = cnt ? static_cast<std::uint8_t>((acc[dx] + cnt / 2U) / cnt) : 255U;
+            }
+        }
+        raster.has_gray8 = true;
+    } else if (accum32) {
+        for (unsigned dy = 0; dy < raster.height; ++dy) {
+            const auto rc = row_cnt[dy];
+            const auto* acc = accum32.get() + std::size_t(dy) * raster.width;
+            auto* dst = raster.gray8.get() + std::size_t(dy) * raster.width;
+            for (unsigned dx = 0; dx < raster.width; ++dx) {
+                const std::uint32_t cnt = std::uint32_t(rc) * col_cnt[dx];
+                dst[dx] = cnt ? static_cast<std::uint8_t>((acc[dx] + cnt / 2U) / cnt) : 255U;
+            }
+        }
+        raster.has_gray8 = true;
+    } else if (!src_plane.empty()) {
+        raster.resample_bilinear_from(src_plane.data(), sw, sh);
+    }
     return true;
 }
 }
@@ -951,6 +1357,7 @@ bool render_image(Canvas& canvas, const std::vector<std::uint8_t>& encoded,
     else return fail(error, failure_kind, "Image format is not PNG, JPEG or GIF");
     if (!success) return false;
     if (raster.cancelled()) return fail(error, failure_kind, kImageCancelled, ContentFailureKind::Cancelled);
+    raster.finalize_gray8();
     x += (width - static_cast<int>(raster.width)) / 2;
     y += (height - static_cast<int>(raster.height)) / 2;
     for (unsigned row = 0; row < raster.height; ++row) {

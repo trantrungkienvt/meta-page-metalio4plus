@@ -219,7 +219,7 @@ bool start_hotspot(NetworkJob &job, PortalSession &session) {
     std::uint8_t mac[6]{};
     esp_efuse_mac_get_default(mac);
     char name[20];
-    std::snprintf(name, sizeof(name), "PicoPage-%02X%02X", mac[4], mac[5]);
+    std::snprintf(name, sizeof(name), "MetaPage-%02X%02X", mac[4], mac[5]);
     // ESP-IDF's hardware RNG lacks a continuous entropy source before Wi-Fi starts.
     static constexpr char unambiguous_password_chars[] = "abcdefghjkmnpqrstuvwxyz23456789";
     std::string password;
@@ -1103,10 +1103,10 @@ void pico_page::runtime::run() {
             if (tap.kind == EventKind::K1) input.event.input = pico_page::Input::K1;
             if (tap.kind == EventKind::K2) input.event.input = pico_page::Input::K2;
             if (tap.kind == EventKind::K3) input.event.input = pico_page::Input::K3;
-            if (input.queued && !app->keyboard_visible() && !app->accepts_queued_page_turn(input)) return;
             if (tap.kind == EventKind::TouchOrange) input.event.input = pico_page::Input::TouchOrange;
             if (tap.kind == EventKind::TouchLeft) input.event.input = pico_page::Input::TouchLeft;
             if (tap.kind == EventKind::TouchRight) input.event.input = pico_page::Input::TouchRight;
+            if (input.queued && !app->keyboard_visible() && !app->accepts_queued_page_turn(input)) return;
 #ifdef CONFIG_PICO_PAGE_LEGACY_PERF_LOG
             const auto dispatched = esp_timer_get_time();
 #endif

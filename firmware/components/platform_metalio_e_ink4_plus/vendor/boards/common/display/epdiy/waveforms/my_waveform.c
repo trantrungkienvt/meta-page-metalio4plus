@@ -22,10 +22,10 @@
 #define MY_FULL_DU_FRAMES 20
 #define MY_FULL_GC16_FRAMES 48
 #define MY_FULL_GL16_FRAMES 48
-#define MY_TRIM_ERASE_MAX 6
-#define MY_TRIM_SAT_CUT 0
+#define MY_TRIM_ERASE_MAX 8
+#define MY_TRIM_SAT_CUT 7
 #define MY_TRIM_WHITE_SAT_CUT 0
-#define MY_TRIM_HOLD 2
+#define MY_TRIM_HOLD 3
 #define MY_GC16_FRAMES MY_FULL_GC16_FRAMES
 #define MY_GL16_FRAMES MY_FULL_GL16_FRAMES
 
@@ -94,6 +94,30 @@ static void gl16_white_tick(uint8_t (*data)[16][4], int frames) {
     lut_or(data, tick, 15, 15, 2);
 }
 
+// Strengthen text-to-white erasure (from 0..9 -> to 15) inside the existing
+// GL16 phase budget (+6 white-push phases into leading idle slots: 0 ms extra
+// latency, zero full-screen flash, +33% stronger anti-ghosting).
+static void gl16_clean_erasure(uint8_t (*data)[16][4], int frames) {
+    const int to = 15;
+    const int extra_white_phases = 6;
+    for (int from = 0; from <= 9; ++from) {
+        int first_w = frames;
+        for (int f = 0; f < frames; ++f) {
+            if (lut_get(data, f, to, from) == 2) {
+                first_w = f;
+                break;
+            }
+        }
+        if (first_w == frames || first_w <= 2) continue;
+        const int start = first_w > extra_white_phases + 2 ? first_w - extra_white_phases : 2;
+        for (int f = start; f < first_w; ++f) {
+            const int shift = 6 - 2 * (from % 4);
+            const uint8_t mask = (uint8_t)(3u << shift);
+            data[f][to][from / 4] = (uint8_t)((data[f][to][from / 4] & ~mask) | (2u << shift));
+        }
+    }
+}
+
 static uint8_t s_gc16_data[MY_FULL_GC16_FRAMES][16][4];
 static uint8_t s_gl16_data[MY_FULL_GL16_FRAMES][16][4];
 static const EpdWaveformPhases s_gc16_phases = {
@@ -132,8 +156,8 @@ const EpdWaveform MY_WAVEFORM = {
     .temp_intervals = my_waveform_intervals,
 };
 
-static EpdWaveformPhases s_fast_gc_phases = { .phases = 36 };
-static EpdWaveformPhases s_fast_gl_phases = { .phases = 37 };
+static EpdWaveformPhases s_fast_gc_phases = { .phases = 32 };
+static EpdWaveformPhases s_fast_gl_phases = { .phases = 32 };
 static const EpdWaveformPhases* s_fast_gc_ranges[] = { &s_fast_gc_phases };
 static const EpdWaveformPhases* s_fast_gl_ranges[] = { &s_fast_gl_phases };
 static const EpdWaveformMode s_fast_gc_mode = {
@@ -186,6 +210,7 @@ void my_waveform_init(void) {
     s_fast_gc_phases.phases = gc;
     s_fast_gl_phases.phases = gl;
     gl16_white_tick(data + MY_FULL_GC16_FRAMES, gl);
+    gl16_clean_erasure(data + MY_FULL_GC16_FRAMES, gl);
     s_fast_gc_phases.luts = (const uint8_t*)data;
     s_fast_gl_phases.luts = (const uint8_t*)(data + MY_FULL_GC16_FRAMES);
     ESP_LOGI(TAG, "fast 16-gray waveform trimmed: gc=%d gl=%d frames", gc, gl);

@@ -1825,11 +1825,24 @@ bool ReaderApp::Impl::slider_contact_input(const AppInput& input) {
 Action ReaderApp::Impl::queued_page_turn(const AppInput& input) const {
     if (view != View::Reading || !turned || content_loading || image_viewing || display.busy())
         return Action::None;
+    const auto resolve_action = [](const std::string& name) -> Action {
+        if (name == "next") return Action::NextPage;
+        if (name == "prev") return Action::PreviousPage;
+        return Action::None;
+    };
     if (input.touch) {
         if (input.long_press || input.y >= reading_touch_bottom()) return Action::None;
-        const bool menu_zone = input.x >= 228 && input.x < 456 && input.y >= 0 && input.y < 405;
-        return menu_zone ? Action::None : Action::NextPage;
+        const int col = std::clamp(input.x * 3 / 684, 0, 2);
+        const int row = std::clamp(input.y * 3 / std::max(1, footer_top), 0, 2);
+        const auto zone = static_cast<std::size_t>(row * 3 + col);
+        return resolve_action(settings.touch_zones[zone]);
     }
+    if (input.event.input == Input::K1) return resolve_action(settings.key_vol_up);
+    if (input.event.input == Input::K2) return resolve_action(settings.key_ai);
+    if (input.event.input == Input::K3) return resolve_action(settings.key_vol_down);
+    if (input.event.input == Input::TouchOrange) return resolve_action(settings.touch_orange);
+    if (input.event.input == Input::TouchLeft) return resolve_action(settings.touch_left);
+    if (input.event.input == Input::TouchRight) return resolve_action(settings.touch_right);
     const auto action = map_input(context(), input.event.input);
     return action == Action::PreviousPage || action == Action::NextPage ? action : Action::None;
 }
