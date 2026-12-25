@@ -161,13 +161,66 @@ jobs:
           VERSION=$(python3 -c "import json; print(json.load(open('build/ota-release/manifest.json'))['version'])")
           MERGED="build/ota-release/meta-page-${VERSION}-metalio_e_ink4_plus-merged.bin"
           cp build/metalio4plus/meta_page_metalio4plus_merged.bin "$MERGED"
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            echo "GitHub Release $TAG already exists, skipping auto-creation."
-          else
-            gh release create "$TAG" \
-              "build/ota-release/meta-page-${VERSION}-metalio_e_ink4_plus.bin" \
-              "$MERGED" \
-              "build/ota-release/manifest.json" \
-              --title "Meta Page ${VERSION}" \
-              --generate-notes
-          fi
+          TAG="$TAG" VERSION="$VERSION" MERGED="$MERGED" python3 - <<'PY'
+          import json, os, urllib.error, urllib.parse, urllib.request
+
+          tag = os.environ["TAG"]
+          version = os.environ["VERSION"]
+          repo = os.environ["GITHUB_REPOSITORY"]
+          token = os.environ["GITHUB_TOKEN"]
+          headers = {
+              "Authorization": f"Bearer {token}",
+              "Accept": "application/vnd.github+json",
+              "User-Agent": "meta-page-ci",
+          }
+
+          # Check if release already exists for this tag
+          try:
+              req = urllib.request.Request(
+                  f"https://api.github.com/repos/{repo}/releases/tags/{urllib.parse.quote(tag)}",
+                  headers=headers,
+              )
+              with urllib.request.urlopen(req, timeout=20):
+                  print(f"GitHub Release {tag} already exists, skipping auto-creation.")
+                  raise SystemExit(0)
+          except urllib.error.HTTPError as e:
+              if e.code != 404:
+                  raise
+
+          is_pre = ("-beta" in version) or ("-rc" in version)
+          payload = json.dumps({
+              "tag_name": tag,
+              "name": f"Meta Page {version}",
+              "prerelease": is_pre,
+              "generate_release_notes": True,
+          }).encode("utf-8")
+          create_req = urllib.request.Request(
+              f"https://api.github.com/repos/{repo}/releases",
+              data=payload,
+              headers={**headers, "Content-Type": "application/json"},
+              method="POST",
+          )
+          with urllib.request.urlopen(create_req, timeout=30) as resp:
+              release = json.loads(resp.read().decode("utf-8"))
+
+          upload_base = release["upload_url"].split("{", 1)[0]
+          assets = [
+              f"build/ota-release/meta-page-{version}-metalio_e_ink4_plus.bin",
+              os.environ["MERGED"],
+              "build/ota-release/manifest.json",
+          ]
+          for path in assets:
+              name = os.path.basename(path)
+              content_type = "application/json" if name.endswith(".json") else "application/octet-stream"
+              with open(path, "rb") as f:
+                  data = f.read()
+              up_req = urllib.request.Request(
+                  f"{upload_base}?name={urllib.parse.quote(name)}",
+                  data=data,
+                  headers={**headers, "Content-Type": content_type, "Content-Length": str(len(data))},
+                  method="POST",
+              )
+              with urllib.request.urlopen(up_req, timeout=120) as resp:
+                  print(f"Uploaded {name} ({len(data)} bytes) -> HTTP {resp.status}")
+          print(f"Created GitHub Release {tag} (prerelease={is_pre})")
+          PY
