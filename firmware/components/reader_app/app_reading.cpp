@@ -520,10 +520,22 @@ bool ReaderApp::Impl::draw_page_content(const graphics::Page& planned, const gra
         const int period = spec.reading_line == 1 ? 31 : 13;
         const int edge = spec.left;
         const int bound = spec.left + spec.width;
+        const int max_guide_y = std::min(1214, spec.top + spec.height - 2);
+        struct Exclusion { int x0, x1, y0, y1; };
+        std::vector<Exclusion> dropcaps;
+        const int drop_threshold = std::max(spec.font_px + 10, spec.font_px * 5 / 4);
+        for (const auto& g : planned.glyphs) {
+            if (g.font_px >= drop_threshold && g.advance > 0 &&
+                g.scalar != U' ' && g.scalar != U'\t' && g.scalar != U'\u3000') {
+                dropcaps.push_back({g.x - 4, g.x + g.advance + 6,
+                                    g.baseline - g.font_px, g.baseline + g.font_px / 3 + 4});
+            }
+        }
         for (const auto& line : planned.lines) {
             int ink_left = bound, ink_right = edge;
             for (const auto& g : planned.glyphs) {
                 if (g.index < line.start || g.index >= line.end) continue;
+                if (g.font_px >= drop_threshold) continue;
                 if (g.scalar == U' ' || g.scalar == U'\t' || g.scalar == U'\u3000' || g.advance <= 0) continue;
                 ink_left = std::min(ink_left, g.x);
                 ink_right = std::max(ink_right, g.x + g.advance);
@@ -532,11 +544,28 @@ bool ReaderApp::Impl::draw_page_content(const graphics::Page& planned, const gra
             const int x0 = spec.reading_line_full ? edge : std::max(edge, ink_left);
             const int x1 = spec.reading_line_full ? bound : std::min(bound, ink_right);
             if (x1 <= x0) continue;
-            const int guide_y = std::clamp(line.baseline + std::max(6, (line.bottom - line.baseline) + 2),
-                                           line.baseline + 4, 1214);
+            const int raw_y = line.baseline + std::max(6, (line.bottom - line.baseline) + 2);
+            const int guide_y = std::min(raw_y, max_guide_y);
+            if (guide_y <= line.baseline + 2) continue;
             for (int pos = edge; pos < x1; pos += period) {
-                const int a = std::max(pos, x0);
-                const int b = std::min(pos + dash, x1);
+                int a = std::max(pos, x0);
+                int b = std::min(pos + dash, x1);
+                if (b <= a) continue;
+                for (const auto& dc : dropcaps) {
+                    if (guide_y + 2 <= dc.y0 || guide_y >= dc.y1) continue;
+                    if (b <= dc.x0 || a >= dc.x1) continue;
+                    if (a < dc.x0 && b > dc.x1) {
+                        canvas.fill_rect(a, guide_y, dc.x0 - a, 2, 4);
+                        a = dc.x1;
+                    } else if (a < dc.x0) {
+                        b = dc.x0;
+                    } else if (b > dc.x1) {
+                        a = dc.x1;
+                    } else {
+                        a = b;
+                    }
+                    if (b <= a) break;
+                }
                 if (b > a) canvas.fill_rect(a, guide_y, b - a, 2, 4);
             }
         }
