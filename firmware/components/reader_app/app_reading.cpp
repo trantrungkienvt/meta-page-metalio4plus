@@ -537,7 +537,7 @@ bool ReaderApp::Impl::draw_page_content(const graphics::Page& planned, const gra
             for (int pos = edge; pos < x1; pos += period) {
                 const int a = std::max(pos, x0);
                 const int b = std::min(pos + dash, x1);
-                if (b > a) canvas.fill_rect(a, guide_y, b - a, 2, 9);
+                if (b > a) canvas.fill_rect(a, guide_y, b - a, 2, 4);
             }
         }
         return true;

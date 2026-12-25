@@ -228,12 +228,10 @@ void ReaderApp::Impl::draw_typography(bool prepare_images) {
             text(ui, tr("预览暂不可用"), 44, 150, 24, 596, 3, false);
     }
 
-    // Borderless full-width live book preview (shrinks cleanly when Reading line + Line span rows are shown)
+    // Borderless full-width live book preview maximized to fixed height across both layouts & Reading line states
     const int pv_text_top = 84;
     const bool show_line_span = draft.reading_line != "off";
-    const int pv_text_bottom = font_picker_open ? 268
-        : (spec.original_epub ? (show_line_span ? 352 : 388)
-                              : (show_line_span ? 308 : 352));
+    const int pv_text_bottom = font_picker_open ? 268 : 426;
     for (const auto& line : preview.lines) {
         if ((line.top < pv_text_top && line.bottom > pv_text_top) ||
             (line.top < pv_text_bottom && line.bottom > pv_text_bottom)) {
@@ -259,9 +257,8 @@ void ReaderApp::Impl::draw_typography(bool prepare_images) {
     const bool mode_preview_valid = !layout_mode_changed || (preview_ready && preview.error.empty() && preview.end > preview.start);
     const bool can_apply = !font_fallback && !weight_unavailable && mode_preview_valid;
 
-    // Mode segmented bar cleanly anchored below live preview
-    const int seg_y = pv_text_bottom + 14;
-    constexpr int seg_h = 46, half = 318;
+    // Mode segmented bar at fixed Y across both Publisher/Uniform and Reading line On/Off
+    constexpr int seg_y = 436, seg_h = 46, half = 318;
     const char* left_mode = txt ? tr("保留换行") : tr("原书排版");
     const char* right_mode = txt ? tr("重排段落") : tr("统一排版");
     const bool left_active = txt ? !draft.txt_reflow : draft.original_epub;
@@ -355,10 +352,10 @@ void ReaderApp::Impl::draw_typography(bool prepare_images) {
         canvas.fill_rect(24, ry + h - 1, 636, 1, 9);
     };
 
-    int y = seg_y + seg_h + 10;
+    int y = seg_y + seg_h + 8;
     // Row 1: Font Family
     {
-        const int h = spec.original_epub ? 62 : 54, mid = y + h / 2;
+        const int h = spec.original_epub ? 60 : 52, mid = y + h / 2;
         text(ui, tr("字体"), 24, top_for_middle(ui, 23, mid), 23, 240, 1, false);
         const std::string fn = font_name(draft.font) + " ›";
         const int fw = std::min(text_width(ui_bold, fn, 22), 360);
@@ -370,38 +367,38 @@ void ReaderApp::Impl::draw_typography(bool prepare_images) {
 
     const bool lightest_weight = draft.font_weight == (light_available(draft) ? "light" : "regular");
     if (spec.original_epub) {
-        toggle_row(y, 62, en ? "Embedded fonts" : "书内嵌字体", "On", "Off", !draft.embedded_fonts, EmbeddedFontsToggle);
-        y += 62;
+        toggle_row(y, 60, en ? "Embedded fonts" : "书内嵌字体", "On", "Off", !draft.embedded_fonts, EmbeddedFontsToggle);
+        y += 60;
         const int adjustment = std::clamp(draft.original_weight_adjustment, -1, 3);
         const char* orig_weight_label =
             adjustment < 0 ? tr("稍细") :
             adjustment == 0 ? tr("按原书") :
             adjustment == 1 ? tr("稍粗") :
             adjustment == 2 ? (en ? "Bold" : "更粗") : (en ? "Heavy" : "特粗");
-        stepper_row(y, 76, tr("字重"), en ? "5 levels: Lighter · Book · Medium · Bold · Heavy" : "5 档：稍细 · 原书 · 稍粗 · 更粗 · 特粗",
+        stepper_row(y, 74, tr("字重"), en ? "5 levels: Lighter · Book · Medium · Bold · Heavy" : "5 档：稍细 · 原书 · 稍粗 · 更粗 · 特粗",
                     orig_weight_label, OriginalWeightLess, OriginalWeightMore, adjustment > -1, adjustment < 3);
-        y += 76;
-        stepper_row(y, 64, tr("字号"), "", std::to_string(draft.font_size_px) + " px",
+        y += 74;
+        stepper_row(y, 62, tr("字号"), "", std::to_string(draft.font_size_px) + " px",
                     FontSizeLess, FontSizeMore, draft.font_size_px > 28, draft.font_size_px < 56);
-        y += 64;
-        stepper_row(y, 64, tr("行距"), "", decimal(draft.line_height) + "×",
+        y += 62;
+        stepper_row(y, 62, tr("行距"), "", decimal(draft.line_height) + "×",
                     LineHeightLess, LineHeightMore, draft.line_height > 1.20001, draft.line_height < 1.79999);
-        y += 64;
-        stepper_row(y, 64, tr("页边距"), "", std::to_string(draft.margin_x_px) + " px",
+        y += 62;
+        stepper_row(y, 62, tr("页边距"), "", std::to_string(draft.margin_x_px) + " px",
                     MarginLess, MarginMore, draft.margin_x_px > 0, draft.margin_x_px < 52);
-        y += 64;
-        toggle_row(y, 64, en ? "Status Bar" : "页眉与页脚", "On", "Off", draft.fullscreen_reading, FullscreenToggle);
-        y += 64;
-        reading_line_row(y, 64);
-        y += 64;
+        y += 62;
+        toggle_row(y, 62, en ? "Status Bar" : "页眉与页脚", "On", "Off", draft.fullscreen_reading, FullscreenToggle);
+        y += 62;
+        reading_line_row(y, 62);
+        y += 62;
         if (show_line_span) {
-            toggle_row(y, 64, en ? "Line span" : "线条范围", en ? "Text" : "跟随文字", en ? "Full" : "整行",
+            toggle_row(y, 62, en ? "Line span" : "线条范围", en ? "Text" : "跟随文字", en ? "Full" : "整行",
                        draft.reading_line_full, ReadingLineSpanToggle);
-            y += 64;
+            y += 62;
         }
-        text(ui, en ? "Paragraph gap and indent follow the book" : "段距和首行缩进跟随原书样式", 24, y + 12, 19, 636, 3, false);
+        text(ui, en ? "Paragraph gap and indent follow the book" : "段距和首行缩进跟随原书样式", 24, y + 8, 18, 636, 3, false);
     } else {
-        const int rh = show_line_span ? 58 : 60;
+        constexpr int rh = 54;
         stepper_row(y, rh, tr("字重"), "", weight_name(draft.font_weight),
                     FontWeightLess, FontWeightMore, !lightest_weight, draft.font_weight != "bold");
         y += rh;
