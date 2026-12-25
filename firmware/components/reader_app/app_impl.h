@@ -2567,6 +2567,7 @@ struct ReaderApp::Impl final : DisplayBackend {
         outline(box.x, box.y + 12, box.width, box.height - 24, 2);
         center(tr("图片无法显示"), box.x + 8, box.y + box.height / 2 - 14, box.width - 16, 28);
     }
+    void draw_reading_lines(graphics::Canvas& target, const graphics::Page& planned, const graphics::LayoutSpec& spec) const;
     bool draw_page_content(const graphics::Page& planned, const graphics::LayoutSpec& spec, bool progressive = false,
                            const graphics::AuthorFonts* fonts = nullptr);
     bool body_reusable(std::size_t start, const graphics::LayoutSpec& spec) const {
