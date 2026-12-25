@@ -11,6 +11,7 @@
 #include "pico_page/stage_timer.h"
 #include "pico_page/host_work_probe.h"
 #include "pico_page/app.h"
+#include "battery_history.h"
 #include "pico_page/document.h"
 #include "pico_page/provision.h"
 #include "pico_page/store.h"
@@ -134,6 +135,9 @@ enum Control {
     IntervalMore,
     IntervalSave,
     PowerSettings,
+    BatterySettings,
+    BatteryPowerOpen,
+    BatteryClearHistory,
     StorageSettings,
     InputSettings,
     LanguageSettings, LanguageSimplified, LanguageTraditional, LanguageEnglish,
@@ -995,6 +999,11 @@ struct ReaderApp::Impl final : DisplayBackend {
     std::optional<std::uint64_t> detail_statistics_ms;
     bool detail_statistics_due = false, detail_statistics_redraw = false;
     std::optional<int> battery_percent;
+    int battery_millivolts = 0;
+    bool battery_loaded = false, battery_dirty = false, battery_saved_charging = false, power_from_battery = false;
+    std::int64_t battery_saved_at = 0;
+    int battery_saved_percent = -1;
+    std::vector<battery_history::Sample> battery_samples;
     std::uint64_t ui_sequence = 0;
     bool book_scope = true, card_available = true, font_fallback = false, builtin_body = false, weight_unavailable = false,
          reset_overrides = false;
@@ -3926,6 +3935,12 @@ struct ReaderApp::Impl final : DisplayBackend {
     std::uint32_t collage_random_seed = 0;
     void draw_collage_sleep(const std::string &mode, const std::string &title, const std::string &style);
     void draw_sleep(const std::string &sync_state);
+    void load_battery_history();
+    void poll_battery(bool idle);
+    void flush_battery();
+    void draw_standing_battery(int x, int y, int width, int height, int percent, std::uint8_t ink);
+    void draw_battery();
+    void battery_control(int id);
     void entry_row(int id, const std::string &title, const std::string &subtitle, const std::string &value,
                    int y, int height) {
         const auto shown = value.empty() ? std::string("›") : value + " ›";

@@ -183,7 +183,11 @@ void ReaderApp::Impl::back() {
         status_bar_dropdown = 0;
         draw_status_bar_settings(); overlay(); return;
     }
-    if (view == View::Help || view == View::About || view == View::WifiSettings || view == View::PowerSettings || view == View::StorageSettings || view == View::InputSettings || view == View::LanguageSettings || view == View::ControlsSettings || view == View::StatusBarSettings ||
+    if (view == View::PowerSettings && power_from_battery) {
+        power_from_battery = false;
+        draw_battery(); overlay(); return;
+    }
+    if (view == View::Help || view == View::About || view == View::WifiSettings || view == View::PowerSettings || view == View::BatterySettings || view == View::StorageSettings || view == View::InputSettings || view == View::LanguageSettings || view == View::ControlsSettings || view == View::StatusBarSettings ||
         view == View::SyncSettings || (view == View::Import && import_from_settings) ||
         (view == View::Refresh && refresh_from_settings)) {
         draw_settings(); overlay(); return;
@@ -1201,6 +1205,14 @@ void ReaderApp::Impl::control(int id, PageTurnOrigin turn_origin) {
     }
     case IntervalSave:
         save_refresh(draft);
+        return;
+    case BatterySettings:
+        power_from_battery = false;
+        draw_battery();
+        break;
+    case BatteryPowerOpen:
+    case BatteryClearHistory:
+        battery_control(id);
         return;
     case PowerSettings:
         if (!begin_settings_edit(true)) return;

@@ -55,7 +55,8 @@ enum class View {
     FileExplorer,
     DownloadFonts,
     Statistics,
-    ScreenAlignment
+    ScreenAlignment,
+    BatterySettings
 };
 enum class PageEffect { Off, Ripple, Diagonal, TouchPosition };
 enum class PowerAction { None, Shutdown, Restart };
@@ -204,7 +205,7 @@ class ReaderApp {
     /** Updates the battery reading; nullopt means unknown. Call regularly on the owning task.
      * Set allow_refresh=false while input is pending or active; the snapshot still updates.
      * Charging is independent of percentage validity and permits installation below 20%. */
-    void set_battery(std::optional<int> percent, bool charging = false, bool allow_refresh = true);
+    void set_battery(std::optional<int> percent, bool charging = false, bool allow_refresh = true, int millivolts = 0);
     /**
      * Replaces the version that update decisions treat as the running firmware. Call before
      * initialize(); host previews and tests use it in place of the build's own version.

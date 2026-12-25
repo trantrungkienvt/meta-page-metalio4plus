@@ -144,6 +144,7 @@ bool ReaderApp::set_diagnostic_transfer(bool active) {
     if (active) {
         if (!impl_->statistics_worker_idle()) return false;
         impl_->pause_statistics();
+    impl_->flush_battery();
         invalidate_identity_cache();
         impl_->persist();
     }
@@ -194,11 +195,12 @@ bool ReaderApp::resume_last_book() {
     if (impl_->last_book.empty()) return false;
     return open_book(impl_->last_book);
 }
-void ReaderApp::set_battery(std::optional<int> percent, bool charging, bool allow_refresh) {
+void ReaderApp::set_battery(std::optional<int> percent, bool charging, bool allow_refresh, int millivolts) {
     const auto prev_percent = impl_->battery_percent;
     const bool prev_charging = impl_->battery_charging;
     impl_->battery_percent = percent && *percent >= 0 && *percent <= 100 ? percent : std::nullopt;
     impl_->battery_charging = charging;
+    if (millivolts > 0) impl_->battery_millivolts = millivolts;
     if (allow_refresh && !impl_->display.busy() && !impl_->content_loading && !impl_->image_viewing &&
         !impl_->sleep_wait_footer && !impl_->sleep_wait_restore_pending && !impl_->sleep_destination_captured) {
         if (impl_->view == View::Library &&
@@ -660,6 +662,7 @@ bool ReaderApp::prepare_portal(bool station) {
     impl_->release_counting();
     impl_->stop_counting_job();
     impl_->pause_statistics();
+    impl_->flush_battery();
     if (!impl_->portal_requested) ++impl_->portal_generation;
     impl_->portal_requested = false;
     impl_->portal_live = true;
@@ -745,6 +748,7 @@ bool ReaderApp::power_menu_pending() const { return impl_->power_menu_wait.has_v
 bool ReaderApp::show_power_menu() {
     if (impl_->counting_job && impl_->counting_job->request.statistics) {
         impl_->pause_statistics();
+    impl_->flush_battery();
         impl_->counting_job->cancel();
         impl_->power_menu_wait = impl_->view;
         return true;
@@ -854,6 +858,7 @@ bool ReaderApp::begin_sleep() {
     if (impl_->display.busy() || impl_->power_menu_wait || impl_->usb_prepared ||
         impl_->view == View::PowerMenu || impl_->view == View::PowerOff || update_busy()) return false;
     impl_->pause_statistics();
+    impl_->flush_battery();
     impl_->statistics_sleep_flushed = false;
     impl_->sleep_onboarding = impl_->view == View::Onboarding;
     impl_->sleep_origin = impl_->origin_for(impl_->view);
@@ -891,6 +896,7 @@ void ReaderApp::cancel_sleep() {
 bool ReaderApp::prepare_sleep() {
     if (impl_->power_menu_wait) return false;
     impl_->pause_statistics();
+    impl_->flush_battery();
     if (impl_->foreground_job && ContentJob::dictionary_kind(impl_->foreground_job->request.kind) &&
         impl_->foreground_job->started() && !impl_->foreground_job->done()) {
         impl_->foreground_job->cancel(); return false;
@@ -1021,6 +1027,7 @@ void ReaderApp::wake(bool slept) {
 void ReaderApp::card_unavailable(CardIssue issue) {
     const bool had_card = std::exchange(impl_->card_available, false);
     impl_->pause_statistics();
+    impl_->flush_battery();
     impl_->retire_statistics_mount();
     stop_wifi();
     impl_->power_return_canvas.reset(); impl_->power_request = {};
@@ -1146,6 +1153,7 @@ void ReaderApp::poll_background(bool cancel) {
     impl_->poll_covers(cancel);
     impl_->poll_save();
     impl_->poll_bookmark();
+    impl_->poll_battery(!cancel);
     if (!cancel) impl_->reclaim_caches();
     if (impl_->save_error_pending && impl_->view != View::PowerMenu && !impl_->display.busy() && !impl_->content_loading) {
         impl_->save_error_pending = false; impl_->error(impl_->message);

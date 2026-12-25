@@ -612,15 +612,16 @@ void ReaderApp::Impl::draw_collage_sleep(const std::string &mode, const std::str
             const int fx = kStartX + c * (kFrameW + kGapX);
             const int fy = kStartY + r * (kFrameH + kGapY);
 
-            // Film frame number in top rebate (pixel-drawn ▶ + ASCII frame code)
+            // Film frame number in top rebate (pixel-drawn ▶ vertically centered with ASCII frame code)
+            const int label_mid = fy - 12;
             for (int ty = 0; ty < 9; ++ty) {
                 const int half = ty <= 4 ? ty : 8 - ty;
                 for (int tx = 0; tx <= half; ++tx)
-                    canvas.pixel(fx + 4 + tx, fy - 19 + ty, 11);
+                    canvas.pixel(fx + 4 + tx, label_mid - 4 + ty, 11);
             }
             char fnum[16];
             std::snprintf(fnum, sizeof(fnum), "%02dA", i + 1);
-            text(ui, fnum, fx + 14, fy - 22, 16, 100, 11, false);
+            text(ui, fnum, fx + 14, top_for_middle(ui, 16, label_mid), 16, 100, 11, false);
 
             // Outer thin film frame border
             outline(fx, fy, kFrameW, kFrameH, 1, 9);

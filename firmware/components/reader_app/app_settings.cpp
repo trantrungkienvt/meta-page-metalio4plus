@@ -705,7 +705,7 @@ void ReaderApp::Impl::draw_settings() {
     std::uint64_t card_total = 0, card_free = 0;
     const bool measured = store.card_space(card_total, card_free);
     int y = 92;
-    const int row_pitch = 86;
+    const int row_pitch = 80;
     const auto row = [&](int id, const std::string& title, const std::string& value) {
         settings_row(id, title, value, y, 9, row_pitch);
         y += row_pitch;
@@ -737,17 +737,26 @@ void ReaderApp::Impl::draw_settings() {
     row(StorageSettings, tr("存储"), measured ? trf("可用 {size}", {{"size", file_size(card_free)}}) : tr("可用空间未知"));
     const auto minor = [&](int id, const std::string& title, const std::string& value, bool bold, int top) {
         const int value_width = std::min(260, text_width(bold ? ui_bold : ui, value, 22));
-        const int mid = top + 34;
+        const int mid = top + 32;
         text(ui, title, 24, top_for_middle(ui, 24, mid), 24, value.empty() ? 580 : 628 - value_width - 16 - 24, 1, false);
         if (!value.empty()) text(bold ? ui_bold : ui, value, 632 - value_width, top_for_middle(bold ? ui_bold : ui, 22, mid), 22, value_width, bold ? 1 : 3, false);
         text(ui, "›", 642, top_for_middle(ui, 28, mid), 28, 24, 1, false);
-        canvas.fill_rect(24, top + 66, 636, 2, 9);
-        hits.push_back({24, top, 636, 68, id});
+        canvas.fill_rect(24, top + 62, 636, 2, 9);
+        hits.push_back({24, top, 636, 64, id});
     };
+    const bool en_set = settings.language == i18n::Language::English;
+    std::string bat_summary = battery_percent ? (std::to_string(*battery_percent) + "%") : "--%";
+    if (battery_charging) bat_summary += en_set ? " · Charging" : " · 充电中";
+    else if (battery_millivolts > 0) {
+        const int h = (battery_millivolts + 5) / 10;
+        const int r = h % 100;
+        bat_summary += " · " + std::to_string(h / 100) + "." + (r < 10 ? "0" : "") + std::to_string(r) + "V";
+    }
+    minor(BatterySettings, en_set ? "Battery" : "电池管理", bat_summary, false, y + 4);
     const std::string dl_fonts_summary = settings.fallback_fonts.empty()
         ? "ZH · JA · KO"
         : std::to_string(settings.fallback_fonts.size()) + " fallback active";
-    minor(DownloadFontsOpen, "Download Fonts", dl_fonts_summary, false, y + 6);
+    minor(DownloadFontsOpen, "Download Fonts", dl_fonts_summary, false, y + 68);
     const auto offer = update_offer();
     const bool newer = offer == update::Offer::Newer || offer == update::Offer::NewerSchema;
     const auto status = !update_layout_supported ? std::string(tr("需要重装"))
@@ -755,9 +764,9 @@ void ReaderApp::Impl::draw_settings() {
         : !update_state.manifest ? std::string(tr("检查更新"))
         : offer == update::Offer::Current || offer == update::Offer::Skipped ? std::string(tr("已是最新"))
         : offer == update::Offer::Development ? std::string(tr("开发构建")) : tr("新版本 ") + update_state.manifest->version;
-    minor(UpdateOpen, tr("固件更新"), status, newer && update_check.stage == CheckStage::None, y + 74);
-    minor(Help, tr("使用说明"), "", false, y + 142);
-    minor(About, tr("关于"), "", false, y + 210);
+    minor(UpdateOpen, tr("固件更新"), status, newer && update_check.stage == CheckStage::None, y + 132);
+    minor(Help, tr("使用说明"), "", false, y + 196);
+    minor(About, tr("关于"), "", false, y + 260);
     if (session.needs_save()) {
         footer_bar(tr("进度尚未保存 · 点此重试"));
         hits.push_back({0, footer_zone, 684, 96, SaveRetry});

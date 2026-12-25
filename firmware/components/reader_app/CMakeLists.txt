@@ -17,6 +17,7 @@ set(app_private_includes "${CMAKE_CURRENT_BINARY_DIR}" ../reader_document/third_
 
 set(app_sources
     app.cpp
+    app_battery.cpp
     app_bookmarks.cpp
     app_content.cpp
     app_drawing.cpp

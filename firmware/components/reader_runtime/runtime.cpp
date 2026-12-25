@@ -835,7 +835,8 @@ void pico_page::runtime::run() {
         const auto battery = pico_page::platform::battery();
         app->set_battery(battery.valid ? std::optional<int>(battery.percent) : std::nullopt, battery.charging,
             !sleep_requested && !resume_input.active() && !physical_source &&
-            !pico_page::platform::input_waiting_before(std::numeric_limits<std::int64_t>::max()));
+            !pico_page::platform::input_waiting_before(std::numeric_limits<std::int64_t>::max()),
+            battery.millivolts);
         const auto presentation = present(*app);
         if (presentation == Presentation::Failed && sleep_requested) {
             app->cancel_sleep();

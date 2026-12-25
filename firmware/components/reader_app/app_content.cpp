@@ -230,7 +230,7 @@ ReaderApp::Impl::Origin ReaderApp::Impl::origin_for(View source) const {
         return help_from_settings ? Origin::Settings : Origin::Library;
     case View::Import: case View::UsbTransfer: case View::Portal: case View::FileExplorer:
         return import_from_settings ? Origin::Settings : Origin::Library;
-    case View::Settings: case View::WifiSettings: case View::PowerSettings: case View::StorageSettings:
+    case View::Settings: case View::WifiSettings: case View::PowerSettings: case View::BatterySettings: case View::StorageSettings:
     case View::LanguageSettings:
     case View::ControlsSettings:
     case View::StatusBarSettings:
