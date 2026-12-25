@@ -611,11 +611,14 @@ void ReaderApp::Impl::control(int id, PageTurnOrigin turn_origin) {
     if (id == UpdateOpen) { update_open(); return; }
     if (id == SleepCustom) { draft.sleep_screen = "custom"; draw_power(); overlay(); return; }
     if (id == SleepCollage) { draft.sleep_screen = "collage"; draw_power(); overlay(); return; }
+    if (id == SleepCollageStyleGrid) { draft.collage_style = "grid"; draw_power(); overlay(); return; }
+    if (id == SleepCollageStyleStack) { draft.collage_style = "stack"; draw_power(); overlay(); return; }
+    if (id == SleepCollageStyleFilm) { draft.collage_style = "film"; draw_power(); overlay(); return; }
     if (id == SleepCollageRecent) { draft.collage_mode = "recent"; draw_power(); overlay(); return; }
     if (id == SleepCollageRandom) { draft.collage_mode = "random"; draw_power(); overlay(); return; }
     if (id == SleepCollageTitle) { open_entry(TextEntry::Field::CollageTitle, draft.collage_title); return; }
     if (id == SleepCollagePreview) {
-        draw_collage_sleep(draft.collage_mode, draft.collage_title);
+        draw_collage_sleep(draft.collage_mode, draft.collage_title, draft.collage_style);
         view = View::LockScreenPreview;
         hits.clear();
         hits.push_back({0, 0, 684, 1216, Back});
@@ -1232,6 +1235,7 @@ void ReaderApp::Impl::control(int id, PageTurnOrigin turn_origin) {
         settings.sleep_image = draft.sleep_image;
         settings.sleep_overlay = draft.sleep_overlay;
         settings.collage_mode = draft.collage_mode;
+        settings.collage_style = draft.collage_style;
         settings.collage_title = draft.collage_title;
         custom_prepare_finished = custom_sleep_attempted = false; custom_prepare_attempts = 0;
         custom_notice.clear(); custom_notice_pending = false;

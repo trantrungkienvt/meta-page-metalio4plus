@@ -195,6 +195,7 @@ enum Control {
     WifiSavedBase = 50100, WifiModeBase = 50200, WifiNearbyBase = 50300,
     SleepCustom = 51000, SleepRotation, SleepChoose, SleepRefresh, SleepOverlay, SleepPreview,
     SleepCollage, SleepCollageRecent, SleepCollageRandom, SleepCollageTitle, SleepCollagePreview,
+    SleepCollageStyleGrid, SleepCollageStyleStack, SleepCollageStyleFilm,
     LockScreenBase = 52000,
     UpdateOpen = 53000, UpdateCheck, UpdateNotes, UpdateStart, UpdateConfirm, UpdateCancel,
     UpdateRetry, UpdateLater, UpdateRestart, UpdateDismiss, UpdateChannelStable, UpdateChannelBeta,
@@ -3923,7 +3924,7 @@ struct ReaderApp::Impl final : DisplayBackend {
         graphics::render_page(canvas, body, title_page);
     }
     std::uint32_t collage_random_seed = 0;
-    void draw_collage_sleep(const std::string &mode, const std::string &title);
+    void draw_collage_sleep(const std::string &mode, const std::string &title, const std::string &style);
     void draw_sleep(const std::string &sync_state);
     void entry_row(int id, const std::string &title, const std::string &subtitle, const std::string &value,
                    int y, int height) {

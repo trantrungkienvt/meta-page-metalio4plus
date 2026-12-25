@@ -214,14 +214,42 @@ void ReaderApp::Impl::draw_power(const std::string& preview_notice) {
 
     int timers_top = 384;
     if (draft.sleep_screen == "collage") {
-        constexpr int cy = 324, row_h = 74;
-        outline(24, cy, 636, row_h * 2, 2, 1);
+        constexpr int cy = 324, row_h = 66;
+        outline(24, cy, 636, row_h * 3, 2, 1);
         canvas.fill_rect(42, cy + row_h - 1, 600, 1, 9);
+        canvas.fill_rect(42, cy + row_h * 2 - 1, 600, 1, 9);
 
-        // Row 1: Cover order (Recent | Random)
-        const int mid1 = cy + row_h / 2;
+        // Row 1: Collage layout (Grid | Stack | 35mm)
+        const int mid0 = cy + row_h / 2;
+        text(ui, en ? "Layout" : "拼贴样式", 42, top_for_middle(ui, 22, mid0), 22, 220, 1, false);
+        constexpr int lsw = 330, lsh = 44, lsx = 642 - lsw, third = lsw / 3;
+        const int lsy = mid0 - lsh / 2;
+        const char* style_keys[3] = {"grid", "stack", "film"};
+        const char* style_lbls[3] = {
+            en ? "Grid" : "网格",
+            en ? "Stack" : "层叠",
+            en ? "35mm" : "胶片"
+        };
+        const int style_ids[3] = {SleepCollageStyleGrid, SleepCollageStyleStack, SleepCollageStyleFilm};
+        const std::string active_style = (draft.collage_style == "stack" || draft.collage_style == "film")
+            ? draft.collage_style : "grid";
+        for (int i = 0; i < 3; ++i) {
+            const int seg_x = lsx + i * third;
+            const int seg_w = (i == 2) ? (lsw - third * 2) : third;
+            const bool active = active_style == style_keys[i];
+            if (active) canvas.fill_rect(seg_x, lsy, seg_w, lsh, 1);
+            center_font(active ? ui_bold : ui, style_lbls[i], seg_x, top_for_middle(active ? ui_bold : ui, 19, mid0),
+                        seg_w, 19, active ? 15 : 1, false);
+            hits.push_back({seg_x, cy, seg_w, row_h, style_ids[i]});
+        }
+        outline(lsx, lsy, lsw, lsh, 2, 1);
+        canvas.fill_rect(lsx + third, lsy, 2, lsh, 1);
+        canvas.fill_rect(lsx + third * 2, lsy, 2, lsh, 1);
+
+        // Row 2: Cover order (Recent | Random)
+        const int mid1 = cy + row_h + row_h / 2;
         text(ui, en ? "Cover order" : "封面排序", 42, top_for_middle(ui, 22, mid1), 22, 300, 1, false);
-        constexpr int sw = 244, sh = 46, sx = 642 - sw, half = sw / 2;
+        constexpr int sw = 244, sh = 44, sx = 642 - sw, half = sw / 2;
         const int sy = mid1 - sh / 2;
         const bool is_random = draft.collage_mode == "random";
         if (!is_random) {
@@ -235,11 +263,11 @@ void ReaderApp::Impl::draw_power(const std::string& preview_notice) {
         }
         outline(sx, sy, sw, sh, 2, 1);
         canvas.fill_rect(sx + half, sy, 2, sh, 1);
-        hits.push_back({sx, cy, half, row_h, SleepCollageRecent});
-        hits.push_back({sx + half, cy, half, row_h, SleepCollageRandom});
+        hits.push_back({sx, cy + row_h, half, row_h, SleepCollageRecent});
+        hits.push_back({sx + half, cy + row_h, half, row_h, SleepCollageRandom});
 
-        // Row 2: Custom title (tap to edit)
-        const int mid2 = cy + row_h + row_h / 2;
+        // Row 3: Custom title (tap to edit)
+        const int mid2 = cy + row_h * 2 + row_h / 2;
         text(ui, en ? "Title" : "标题文字", 42, top_for_middle(ui, 22, mid2), 22, 200, 1, false);
         const std::string title_val = draft.collage_title.empty()
             ? (en ? "Hidden" : "隐藏")
@@ -248,10 +276,10 @@ void ReaderApp::Impl::draw_power(const std::string& preview_notice) {
         const int tw = std::min(text_width(ui_bold, shown_title, 21) + 4, 360);
         text(draft.collage_title.empty() ? ui : ui_bold, shown_title, 642 - tw, top_for_middle(ui_bold, 21, mid2),
              21, tw, draft.collage_title.empty() ? 3 : 1, false);
-        hits.push_back({24, cy + row_h, 636, row_h, SleepCollageTitle});
+        hits.push_back({24, cy + row_h * 2, 636, row_h, SleepCollageTitle});
 
-        button(SleepCollagePreview, en ? "Preview collage" : "预览书架拼贴", 24, cy + row_h * 2 + 12, 636, 56, false, 21, false);
-        timers_top = 564;
+        button(SleepCollagePreview, en ? "Preview collage" : "预览书架拼贴", 24, cy + row_h * 3 + 12, 636, 52, false, 21, false);
+        timers_top = 606;
     } else if (draft.sleep_screen == "custom") {
         button(SleepChoose, tr("选择图片 / 轮播"), 24, 324, 312, 58, false, 21, false);
         button(SleepPreview, tr("预览"), 348, 324, 312, 58, false, 21, false);
@@ -302,7 +330,7 @@ void ReaderApp::Impl::draw_power(const std::string& preview_notice) {
     button(PowerSave, tr("保存设置"), 350, 1072, 310, 82, true, 24, true);
 }
 
-void ReaderApp::Impl::draw_collage_sleep(const std::string &mode, const std::string &title) {
+void ReaderApp::Impl::draw_collage_sleep(const std::string &mode, const std::string &title, const std::string &style) {
     canvas.clear();
     std::unordered_map<std::string, std::size_t> recent_rank;
     std::string recent_err;
@@ -339,6 +367,275 @@ void ReaderApp::Impl::draw_collage_sleep(const std::string &mode, const std::str
         });
     }
 
+    // Shared helpers for Stack & 35mm Film styles
+    constexpr int kBayer4[4][4] = {
+        {0, 8, 2, 10}, {12, 4, 14, 6}, {3, 11, 1, 9}, {15, 7, 13, 5}
+    };
+    auto blit_cover_rect = [&](const std::vector<std::uint8_t>& pix, int src_w, int src_h,
+                               int dx, int dy, int dw, int dh) {
+        if (dw <= 0 || dh <= 0 || src_w <= 0 || src_h <= 0) return;
+        const int s_stride = (src_w + 1) / 2;
+        if (pix.size() < static_cast<std::size_t>(s_stride) * src_h) return;
+        const int x0 = std::max(0, dx), x1 = std::min(684, dx + dw);
+        const int y0 = std::max(0, dy), y1 = std::min(1216, dy + dh);
+        for (int py = y0; py < y1; ++py) {
+            const float sy = static_cast<float>(py - dy) * static_cast<float>(src_h - 1) / std::max(1, dh - 1);
+            const int iy = std::clamp(static_cast<int>(sy), 0, src_h - 1);
+            const int ny = std::min(iy + 1, src_h - 1);
+            const float fy = sy - static_cast<float>(iy);
+            for (int px = x0; px < x1; ++px) {
+                const float sx = static_cast<float>(px - dx) * static_cast<float>(src_w - 1) / std::max(1, dw - 1);
+                const int ix = std::clamp(static_cast<int>(sx), 0, src_w - 1);
+                const int nx = std::min(ix + 1, src_w - 1);
+                const float fx = sx - static_cast<float>(ix);
+                const float a = get_packed_px(pix, ix, iy, s_stride) * (1.f - fx) +
+                                get_packed_px(pix, nx, iy, s_stride) * fx;
+                const float b = get_packed_px(pix, ix, ny, s_stride) * (1.f - fx) +
+                                get_packed_px(pix, nx, ny, s_stride) * fx;
+                const int g = std::clamp(static_cast<int>(a * (1.f - fy) + b * fy + 0.5f), 0, 15);
+                canvas.pixel(px, py, static_cast<std::uint8_t>(g));
+            }
+        }
+    };
+    auto draw_rounded_fill = [&](int x, int y, int w, int h, int r, std::uint8_t color) {
+        const int x0 = std::max(0, x), x1 = std::min(684, x + w);
+        const int y0 = std::max(0, y), y1 = std::min(1216, y + h);
+        const float rf = static_cast<float>(r);
+        for (int py = y0; py < y1; ++py) {
+            const float v = static_cast<float>(py - y) + 0.5f;
+            const float cy = std::max(rf - v, v - (static_cast<float>(h) - rf));
+            for (int px = x0; px < x1; ++px) {
+                const float u = static_cast<float>(px - x) + 0.5f;
+                const float cx = std::max(rf - u, u - (static_cast<float>(w) - rf));
+                if (cx <= 0.f || cy <= 0.f || cx * cx + cy * cy <= rf * rf)
+                    canvas.pixel(px, py, color);
+            }
+        }
+    };
+    auto draw_rect_shadow = [&](int x, int y, int w, int h, int ox, int oy, int spread) {
+        const int sx = x + ox, sy = y + oy;
+        const int x0 = std::max(0, sx - spread), x1 = std::min(684, sx + w + spread);
+        const int y0 = std::max(0, sy - spread), y1 = std::min(1216, sy + h + spread);
+        const float sp = static_cast<float>(spread);
+        for (int py = y0; py < y1; ++py) {
+            const float dy = py < sy ? static_cast<float>(sy - py) : (py >= sy + h ? static_cast<float>(py - (sy + h - 1)) : 0.f);
+            for (int px = x0; px < x1; ++px) {
+                const float dx = px < sx ? static_cast<float>(sx - px) : (px >= sx + w ? static_cast<float>(px - (sx + w - 1)) : 0.f);
+                const float dist = std::sqrt(dx * dx + dy * dy);
+                if (dist >= sp) continue;
+                const float fade = dist <= 0.f ? 1.f : (sp - dist) / sp;
+                const float tone_f = 15.f - 4.5f * fade * fade;
+                const int lo = std::clamp(static_cast<int>(std::floor(tone_f)), 0, 15);
+                const float frac = tone_f - static_cast<float>(lo);
+                const std::uint8_t dithered = static_cast<std::uint8_t>(
+                    std::min(15, lo + (frac * 16.f > static_cast<float>(kBayer4[py & 3][px & 3]) ? 1 : 0)));
+                if (dithered < canvas_get_px(canvas, px, py)) canvas.pixel(px, py, dithered);
+            }
+        }
+    };
+    auto book_display_meta = [&](const std::string& rel_path) -> std::pair<std::string, std::string> {
+        std::string btitle, bauthor;
+        if (has_book() && rel_path == book_path) {
+            btitle = document.metadata().title;
+            bauthor = document.metadata().author;
+        }
+        if (btitle.empty()) {
+            const auto it = book_metadata.find(rel_path);
+            if (it != book_metadata.end()) {
+                btitle = it->second.title;
+                if (bauthor.empty()) bauthor = it->second.author;
+            }
+        }
+        if (btitle.empty()) {
+            const auto slash = rel_path.find_last_of('/');
+            btitle = slash == std::string::npos ? rel_path : rel_path.substr(slash + 1);
+            const auto dot = btitle.find_last_of('.');
+            if (dot != std::string::npos && dot > 0) btitle.resize(dot);
+        }
+        return {btitle, bauthor};
+    };
+    const bool hero_is_active = has_book() && books[0].rel_path == book_path;
+    const int hero_pct = hero_is_active ? std::clamp(book_percent_value(page.start, page.end), 0, 100) : -1;
+    const bool en = settings.language == i18n::Language::English;
+    const std::string brand = title.empty() ? "META PAGE" : title;
+
+    if (style == "stack") {
+        // Cascading Vinyl Sleeve / Book Stack Showcase (5 overlapping orthogonal layers)
+        constexpr std::size_t kStackLayers = 5;
+        const std::size_t count = std::min<std::size_t>(books.size(), kStackLayers);
+        constexpr int kFrontW = 480, kFrontH = 552, kFrontX = (684 - kFrontW) / 2, kFrontY = 308;
+        constexpr int kStepY = 54, kStepW = 44, kMat = 14;
+
+        // Draw back sleeves from furthest (count-1) to 1
+        for (int idx = static_cast<int>(count) - 1; idx >= 1; --idx) {
+            const int cw = kFrontW - idx * kStepW;
+            const int cx = (684 - cw) / 2;
+            const int cy = kFrontY - idx * kStepY;
+            const int ch = kStepY + 40; // only top peek strip is visible above next card
+            draw_rect_shadow(cx, cy, cw, ch, 0, 5, 10);
+            canvas.fill_rect(cx, cy, cw, ch, 15);
+            std::vector<std::uint8_t> pix;
+            if (!txt_name(books[idx].rel_path))
+                pix = cover_pixels(books[idx].rel_path, books[idx].info, kCollageThumbW, kCollageThumbH, true);
+            if (pix.size() != static_cast<std::size_t>((kCollageThumbW + 1) / 2) * kCollageThumbH)
+                pix = synth_editorial_cover(books[idx].rel_path);
+            // Draw upper portion of cover inside gallery mat
+            const int inner_w = cw - kMat * 2;
+            const int full_inner_h = inner_w * 4 / 3;
+            blit_cover_rect(pix, kCollageThumbW, kCollageThumbH, cx + kMat, cy + kMat, inner_w, full_inner_h);
+            // Mask below card bottom in case full_inner_h extended down, and outline card
+            outline(cx, cy, cw, ch, 2, 1);
+            outline(cx + kMat, cy + kMat, inner_w, std::max(8, ch - kMat), 1, 8);
+        }
+
+        // Draw front-most hero book card at higher resolution
+        draw_rect_shadow(kFrontX, kFrontY, kFrontW, kFrontH, 0, 10, 14);
+        canvas.fill_rect(kFrontX, kFrontY, kFrontW, kFrontH, 15);
+        constexpr int kHeroW = 336, kHeroH = 448;
+        std::vector<std::uint8_t> hero_pix;
+        if (!txt_name(books[0].rel_path))
+            hero_pix = cover_pixels(books[0].rel_path, books[0].info, kHeroW, kHeroH, true);
+        if (hero_pix.size() == static_cast<std::size_t>((kHeroW + 1) / 2) * kHeroH) {
+            blit_cover_rect(hero_pix, kHeroW, kHeroH, kFrontX + kMat, kFrontY + kMat,
+                            kFrontW - kMat * 2, kFrontH - kMat * 2);
+        } else {
+            auto fallback_pix = synth_editorial_cover(books[0].rel_path);
+            blit_cover_rect(fallback_pix, kCollageThumbW, kCollageThumbH, kFrontX + kMat, kFrontY + kMat,
+                            kFrontW - kMat * 2, kFrontH - kMat * 2);
+        }
+        outline(kFrontX, kFrontY, kFrontW, kFrontH, 2, 1);
+        outline(kFrontX + kMat, kFrontY + kMat, kFrontW - kMat * 2, kFrontH - kMat * 2, 1, 9);
+
+        // Bottom Swiss Gallery Typography Block
+        const auto [btitle, bauthor] = book_display_meta(books[0].rel_path);
+        int title_sz = 38;
+        while (title_sz > 24 && text_width(ui_bold, btitle, title_sz) > 580) title_sz -= 2;
+        center_font(ui_bold, btitle, 44, 898, 596, title_sz, 1, false);
+
+        if (!bauthor.empty()) {
+            center_font(ui, bauthor, 64, 956, 556, 21, 5, false);
+        }
+
+        // Minimalist horizontal progress bar
+        if (hero_pct >= 0) {
+            constexpr int bar_x = 96, bar_w = 420, bar_y = 1018;
+            canvas.fill_rect(bar_x, bar_y + 3, bar_w, 4, 11);
+            const int fill_w = std::max(10, bar_w * hero_pct / 100);
+            draw_rounded_fill(bar_x, bar_y, fill_w, 10, 5, 1);
+            const std::string pct_str = std::to_string(hero_pct) + "%";
+            text(ui_bold, pct_str, bar_x + bar_w + 18, bar_y - 7, 21, 72, 1, false);
+        } else {
+            canvas.fill_rect(192, 1022, 300, 2, 11);
+        }
+
+        // Pagination dots (● ○ ○ ○ ○)
+        const int dots = static_cast<int>(count);
+        constexpr int dot_step = 26, dot_r = 6;
+        const int dots_w = (dots - 1) * dot_step;
+        const int dot_start_x = (684 - dots_w) / 2;
+        constexpr int dot_y = 1076;
+        for (int i = 0; i < dots; ++i) {
+            const int cx = dot_start_x + i * dot_step;
+            for (int dy = -dot_r; dy <= dot_r; ++dy) {
+                for (int dx = -dot_r; dx <= dot_r; ++dx) {
+                    const int d2 = dx * dx + dy * dy;
+                    if (i == 0) {
+                        if (d2 <= dot_r * dot_r) canvas.pixel(cx + dx, dot_y + dy, 1);
+                    } else {
+                        if (d2 <= dot_r * dot_r && d2 >= (dot_r - 2) * (dot_r - 2))
+                            canvas.pixel(cx + dx, dot_y + dy, 3);
+                    }
+                }
+            }
+        }
+
+        const std::string footer_str = brand + "  ·  " + std::to_string(total_books) +
+            (en ? (total_books == 1 ? " BOOK" : " BOOKS") : " 本");
+        center_font(ui, footer_str, 40, 1134, 604, 19, 5, false);
+        return;
+    }
+
+    if (style == "film") {
+        // 35mm Film Contact Sheet (Dark-Mode E-Ink)
+        canvas.clear(0);
+
+        // Left & right white film sprocket holes
+        for (int k = 0; k < 14; ++k) {
+            const int sy = 22 + k * 84;
+            draw_rounded_fill(22, sy, 34, 22, 5, 15);
+            draw_rounded_fill(628, sy, 34, 22, 5, 15);
+        }
+
+        // Top film stock header marking
+        const std::string stock_hdr = brand + " 400   ·   ISO 16G   ·   35MM";
+        center_font(ui, stock_hdr, 76, 30, 532, 18, 12, false);
+
+        // 2x3 film contact grid (6 library book covers)
+        constexpr int kCols = 2, kRows = 3;
+        constexpr int kFrameW = 226, kFrameH = 308, kGapX = 24, kGapY = 36;
+        constexpr int kStartX = (684 - (kCols * kFrameW + kGapX)) / 2;
+        constexpr int kStartY = 98;
+        constexpr int kInset = 14;
+        const std::size_t count = std::min<std::size_t>(books.size(), static_cast<std::size_t>(kCols * kRows));
+
+        for (int i = 0; i < kCols * kRows; ++i) {
+            const int r = i / kCols, c = i % kCols;
+            const int fx = kStartX + c * (kFrameW + kGapX);
+            const int fy = kStartY + r * (kFrameH + kGapY);
+
+            // Film frame number in top rebate
+            char fnum[16];
+            std::snprintf(fnum, sizeof(fnum), "▸ %02dA", i + 1);
+            text(ui, fnum, fx + 4, fy - 22, 16, 100, 11, false);
+
+            // Outer thin film frame border
+            outline(fx, fy, kFrameW, kFrameH, 1, 9);
+
+            const std::size_t bidx = static_cast<std::size_t>(i) % count;
+            std::vector<std::uint8_t> pix;
+            if (!txt_name(books[bidx].rel_path))
+                pix = cover_pixels(books[bidx].rel_path, books[bidx].info, kCollageThumbW, kCollageThumbH, true);
+            if (pix.size() != static_cast<std::size_t>((kCollageThumbW + 1) / 2) * kCollageThumbH)
+                pix = synth_editorial_cover(books[bidx].rel_path);
+
+            const int ix = fx + kInset, iy = fy + kInset;
+            const int iw = kFrameW - kInset * 2, ih = kFrameH - kInset * 2;
+            canvas.fill_rect(ix - 3, iy - 3, iw + 6, ih + 6, 14);
+            blit_cover_rect(pix, kCollageThumbW, kCollageThumbH, ix, iy, iw, ih);
+
+            if (i == 0) {
+                // White 4-corner viewfinder crop brackets around featured book
+                constexpr int pad = 7, arm = 24, th = 3;
+                const int lx = fx - pad, rx = fx + kFrameW + pad;
+                const int ty = fy - pad, by = fy + kFrameH + pad;
+                canvas.fill_rect(lx, ty, arm, th, 15);
+                canvas.fill_rect(lx, ty, th, arm, 15);
+                canvas.fill_rect(rx - arm, ty, arm, th, 15);
+                canvas.fill_rect(rx - th, ty, th, arm, 15);
+                canvas.fill_rect(lx, by - th, arm, th, 15);
+                canvas.fill_rect(lx, by - arm, th, arm, 15);
+                canvas.fill_rect(rx - arm, by - th, arm, th, 15);
+                canvas.fill_rect(rx - th, by - arm, th, arm, 15);
+
+                // Inverted white pill badge at bottom of frame 0
+                const std::string pill = hero_pct >= 0
+                    ? (std::to_string(hero_pct) + "% · NOW READING")
+                    : (en ? "NOW READING" : "正在阅读");
+                const int pw = std::min(kFrameW - 12, std::max(140, text_width(ui_bold, pill, 15) + 22));
+                const int ph = 28;
+                const int px = fx + (kFrameW - pw) / 2;
+                const int py = fy + kFrameH - ph / 2 - 4;
+                draw_rounded_fill(px, py, pw, ph, 6, 15);
+                center_font(ui_bold, pill, px, top_for_middle(ui_bold, 15, py + ph / 2), pw, 15, 0, false);
+            }
+        }
+
+        const std::string roll_footer = "ROLL 01  ·  " + std::to_string(total_books) +
+            (en ? (total_books == 1 ? " BOOK  ·  SLEEPING" : " BOOKS  ·  SLEEPING") : " 本  ·  休眠中");
+        center_font(ui, roll_footer, 76, 1144, 532, 19, 13, false);
+        return;
+    }
+
     const std::size_t cover_count = std::min<std::size_t>(books.size(), kCollageMaxCovers);
     struct LoadedCover {
         std::vector<std::uint8_t> pixels;
@@ -362,9 +659,6 @@ void ReaderApp::Impl::draw_collage_sleep(const std::string &mode, const std::str
     constexpr float kCoverW = 224.f, kCoverH = 320.f, kGap = 18.f, kRadius = 14.f;
     constexpr float kCos = 0.9659258263f, kSin = 0.2588190451f;
     constexpr int kRows = 5, kCols = 5;
-    constexpr int kBayer4[4][4] = {
-        {0, 8, 2, 10}, {12, 4, 14, 6}, {3, 11, 1, 9}, {15, 7, 13, 5}
-    };
     const int thumb_stride = (kCollageThumbW + 1) / 2;
 
     struct Tile { float x, y; std::size_t idx; };
@@ -507,7 +801,7 @@ void ReaderApp::Impl::draw_sleep(const std::string &sync_state) {
     hits.clear();
     if (card_available) load_fonts();
     if (settings.sleep_screen == "collage") {
-        draw_collage_sleep(settings.collage_mode, settings.collage_title);
+        draw_collage_sleep(settings.collage_mode, settings.collage_title, settings.collage_style);
         view = View::Sleeping;
         return;
     }

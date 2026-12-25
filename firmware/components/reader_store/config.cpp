@@ -87,7 +87,7 @@ bool apply(toml_datum_t table, bool book, ReaderSettings& settings, ConfigDiagno
         !allowed_fields(toml_get(table, "onboarding"), {"done", "in_progress"}, "onboarding", diagnostic) ||
         !allowed_fields(toml_get(table, "statistics"), {"enabled", "minimum_seconds", "maximum_seconds", "language"}, "statistics", diagnostic) ||
         !allowed_fields(toml_get(table, "network"), {"wifi_enabled"}, "network", diagnostic) ||
-        !allowed_fields(toml_get(table, "power"), {"auto_sleep_minutes", "auto_power_off_minutes", "sleep_screen", "sleep_image", "sleep_overlay", "collage_mode", "collage_title"}, "power", diagnostic) ||
+        !allowed_fields(toml_get(table, "power"), {"auto_sleep_minutes", "auto_power_off_minutes", "sleep_screen", "sleep_image", "sleep_overlay", "collage_mode", "collage_style", "collage_title"}, "power", diagnostic) ||
      !allowed_fields(toml_get(table, "frontlight"), {"enabled", "brightness", "warmth"}, "frontlight", diagnostic) ||
      !allowed_fields(toml_get(table, "controls"), {"key_vol_up", "key_ai", "key_vol_down", "touch_orange", "touch_left", "touch_right", "touch_zones", "vibrate"}, "controls", diagnostic) ||
      !allowed_fields(toml_get(table, "status_bar"), {"header_mode", "header_clock", "footer_position", "footer_battery", "progress_bar", "progress_bar_thickness"}, "status_bar", diagnostic)) return false;
@@ -302,6 +302,13 @@ bool apply(toml_datum_t table, bool book, ReaderSettings& settings, ConfigDiagno
         diagnostic.detail = "expected recent or random";
         if (!string_value(value, settings.collage_mode) ||
             (settings.collage_mode != "recent" && settings.collage_mode != "random")) return false;
+    }
+    value = toml_seek(table, "power.collage_style");
+    if (value.type != TOML_UNKNOWN) {
+        diagnostic.field = "power.collage_style";
+        diagnostic.detail = "expected grid, stack or film";
+        if (!string_value(value, settings.collage_style) ||
+            (settings.collage_style != "grid" && settings.collage_style != "stack" && settings.collage_style != "film")) return false;
     }
     value = toml_seek(table, "power.collage_title");
     if (value.type != TOML_UNKNOWN) {
@@ -632,6 +639,7 @@ SettingValues setting_values(const ReaderSettings& values, bool global = false) 
         fields.emplace_back("power.sleep_image", quoted(values.sleep_image));
         fields.emplace_back("power.sleep_overlay", values.sleep_overlay ? "true" : "false");
         fields.emplace_back("power.collage_mode", quoted(values.collage_mode));
+        fields.emplace_back("power.collage_style", quoted(values.collage_style));
         fields.emplace_back("power.collage_title", quoted(values.collage_title));
         fields.emplace_back("frontlight.enabled", values.frontlight_enabled ? "true" : "false");
         fields.emplace_back("frontlight.brightness", std::to_string(values.frontlight_brightness));
@@ -852,7 +860,7 @@ StoreStatus save_settings(const std::string& root, const SettingsSnapshot& snaps
                        values.onboarding_done != effective.onboarding_done ||
                        values.onboarding_in_progress != effective.onboarding_in_progress ||
                        values.auto_sleep_minutes != effective.auto_sleep_minutes || values.auto_power_off_minutes != effective.auto_power_off_minutes || values.sleep_screen != effective.sleep_screen || values.sleep_image != effective.sleep_image ||
-                       values.sleep_overlay != effective.sleep_overlay || values.collage_mode != effective.collage_mode || values.collage_title != effective.collage_title))) {
+                       values.sleep_overlay != effective.sleep_overlay || values.collage_mode != effective.collage_mode || values.collage_style != effective.collage_style || values.collage_title != effective.collage_title))) {
         error = "library.roots is read-only; library.view, library.sort, library.folders, power, network, statistics and dictionary fields are global only";
         return StoreStatus::Invalid;
     }

@@ -132,6 +132,7 @@ struct ReaderSettings {
     std::string sleep_image;  // Global only; empty selects alphabetical rotation.
     bool sleep_overlay = false;  // Global only; composite transparent PNGs over the pre-sleep frame.
     std::string collage_mode = "recent";  // Global only: recent or random.
+    std::string collage_style = "grid";  // Global only: grid, stack or film.
     std::string collage_title = "Metalio";  // Global only; top-left sticker title (empty hides).
     bool frontlight_enabled = true;  // Global only; dual-channel frontlight switch (30% balanced on first flash).
     int frontlight_brightness = 30;  // Global only; 0..100.
