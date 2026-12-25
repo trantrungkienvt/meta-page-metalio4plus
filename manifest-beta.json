@@ -2,11 +2,11 @@
   "manifest": 2,
   "board": "metalio_e_ink4_plus",
   "layout": "ota7",
-  "version": "2.1.0-beta.16",
+  "version": "2.1.0-beta.17",
   "published_at": "2026-12-25",
-  "url": "https://raw.githubusercontent.com/trantrungkienvt/meta-page-metalio4plus/gh-pages/meta-page-2.1.0-beta.16-metalio_e_ink4_plus.bin",
-  "size": 3896336,
-  "sha256": "fdc56ef172200f04099eaf73901e7e72269bafc4bd0d9935d628c77e37dd5e2f",
+  "url": "https://raw.githubusercontent.com/trantrungkienvt/meta-page-metalio4plus/gh-pages/meta-page-2.1.0-beta.17-metalio_e_ink4_plus.bin",
+  "size": 3896880,
+  "sha256": "5f05deceafdd558ff171c166bd9271c7984de9054d369bdf979874ba03b2b210",
   "data_schema": {
     "progress": 2,
     "config": 1
