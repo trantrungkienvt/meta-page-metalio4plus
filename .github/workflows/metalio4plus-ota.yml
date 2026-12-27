@@ -102,6 +102,8 @@ jobs:
                           notes = body
               except Exception:
                   pass
+          if not notes and os.path.isfile("firmware/release_notes.md"):
+              notes = open("firmware/release_notes.md", encoding="utf-8").read().strip()
           if not notes:
               notes = "Firmware update for Metalio E-Ink4-Plus."
           open("/tmp/ota-notes.md", "w", encoding="utf-8").write(notes + "\n")
@@ -188,12 +190,19 @@ jobs:
                   raise
 
           is_pre = ("-beta" in version) or ("-rc" in version)
-          payload = json.dumps({
+          body_text = ""
+          if os.path.isfile("firmware/release_notes.md"):
+              body_text = open("firmware/release_notes.md", encoding="utf-8").read().strip()
+          rel_data = {
               "tag_name": tag,
               "name": f"Meta Page {version}",
               "prerelease": is_pre,
-              "generate_release_notes": True,
-          }).encode("utf-8")
+          }
+          if body_text:
+              rel_data["body"] = body_text
+          else:
+              rel_data["generate_release_notes"] = True
+          payload = json.dumps(rel_data).encode("utf-8")
           create_req = urllib.request.Request(
               f"https://api.github.com/repos/{repo}/releases",
               data=payload,
