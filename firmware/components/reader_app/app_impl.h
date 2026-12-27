@@ -12,6 +12,7 @@
 #include "pico_page/host_work_probe.h"
 #include "pico_page/app.h"
 #include "battery_history.h"
+#include "usage_history.h"
 #include "pico_page/document.h"
 #include "pico_page/provision.h"
 #include "pico_page/store.h"
@@ -232,7 +233,9 @@ enum Control {
     ScreenAlignOpen = 60420, ScreenAlignUp, ScreenAlignDown, ScreenAlignLeft, ScreenAlignRight,
     ScreenAlignReset, ScreenAlignSave, ScreenAlignCancel,
     LibraryJump = 60450, LibraryJumpClose, LibraryJumpPageBase = 60500,
-    StatusBarDropdownClose = 62000, StatusBarDropdownOptionBase = 62010
+    StatusBarDropdownClose = 62000, StatusBarDropdownOptionBase = 62010,
+    ControlsDropdownClose = 62020, ControlsDropdownOptionBase = 62025,
+    BatteryHourlyOpen = 62040, UsageDayPrev, UsageDayNext, UsageHourBase = 62050
 };
 static_assert(ContentsBookmarks < EntryBase);
 struct PageEffectChoice {
@@ -1002,9 +1005,13 @@ struct ReaderApp::Impl final : DisplayBackend {
     std::optional<int> battery_percent;
     int battery_millivolts = 0;
     bool battery_loaded = false, battery_dirty = false, battery_saved_charging = false, power_from_battery = false;
-    std::int64_t battery_saved_at = 0;
+    bool usage_loaded = false, usage_dirty = false;
+    std::int64_t battery_saved_at = 0, usage_saved_at = 0;
     int battery_saved_percent = -1;
     std::vector<battery_history::Sample> battery_samples;
+    std::vector<usage_history::Day> usage_days;
+    usage_history::Tracker usage_tracker;
+    int usage_day_back = 0, usage_hour = -1;
     std::uint64_t ui_sequence = 0;
     bool book_scope = true, card_available = true, font_fallback = false, builtin_body = false, weight_unavailable = false,
          reset_overrides = false;
@@ -3537,6 +3544,7 @@ struct ReaderApp::Impl final : DisplayBackend {
     }
     void draw_settings();
     void draw_language_settings();
+    int controls_dropdown = 0;
     void draw_controls_settings();
     bool save_controls_settings(const ReaderSettings& values);
     int status_bar_dropdown = 0;
@@ -3545,6 +3553,7 @@ struct ReaderApp::Impl final : DisplayBackend {
     void draw_reading_header_bar();
     void draw_progress_bar(int x, int y, int width, int height, double fraction);
     void execute_reading_action(const std::string& action, PageTurnOrigin origin) {
+        if (action == "none") return;
         if (action == "frontlight") {
             if (frontlight_supported) {
                 settings.frontlight_enabled = !settings.frontlight_enabled;
@@ -3940,12 +3949,15 @@ struct ReaderApp::Impl final : DisplayBackend {
     std::uint32_t collage_random_seed = 0;
     void draw_collage_sleep(const std::string &mode, const std::string &title, const std::string &style);
     void draw_sleep(const std::string &sync_state);
-    void load_battery_history();
+    void load_battery_caches();
     void poll_battery(bool idle);
+    void flush_battery_and_usage(bool record_now);
     void flush_battery();
     void draw_standing_battery(int x, int y, int width, int height, int percent, std::uint8_t ink);
     void draw_battery();
     void battery_control(int id);
+    void draw_battery_hourly();
+    void battery_hourly_control(int id);
     void entry_row(int id, const std::string &title, const std::string &subtitle, const std::string &value,
                    int y, int height) {
         const auto shown = value.empty() ? std::string("›") : value + " ›";

@@ -183,6 +183,13 @@ void ReaderApp::Impl::back() {
         status_bar_dropdown = 0;
         draw_status_bar_settings(); overlay(); return;
     }
+    if (view == View::ControlsSettings && controls_dropdown != 0) {
+        controls_dropdown = 0;
+        draw_controls_settings(); overlay(); return;
+    }
+    if (view == View::BatteryHourly) {
+        draw_battery(); overlay(); return;
+    }
     if (view == View::PowerSettings && power_from_battery) {
         power_from_battery = false;
         draw_battery(); overlay(); return;
@@ -823,6 +830,44 @@ void ReaderApp::Impl::control(int id, PageTurnOrigin turn_origin) {
         overlay();
         return;
     }
+    if (view == View::ControlsSettings && id == ControlsDropdownClose) {
+        controls_dropdown = 0;
+        draw_controls_settings();
+        overlay();
+        return;
+    }
+    if (view == View::ControlsSettings && id >= ControlsDropdownOptionBase && id < ControlsDropdownOptionBase + 8) {
+        const int idx = id - ControlsDropdownOptionBase;
+        ReaderSettings next = settings;
+        static const char* kAiOpts[] = {"next", "prev", "refresh", "tools", "frontlight", "none"};
+        static const char* kOrangeOpts[] = {"refresh", "library", "tools", "next", "prev", "none"};
+        static const char* kStdOpts[] = {"next", "prev", "refresh", "tools", "none"};
+        if (controls_dropdown == ControlKeyAi && idx < 6) next.key_ai = kAiOpts[idx];
+        else if (controls_dropdown == ControlKeyVolUp && idx < 5) next.key_vol_up = kStdOpts[idx];
+        else if (controls_dropdown == ControlKeyVolDown && idx < 5) next.key_vol_down = kStdOpts[idx];
+        else if (controls_dropdown == ControlTouchOrange && idx < 6) next.touch_orange = kOrangeOpts[idx];
+        else if (controls_dropdown == ControlTouchLeft && idx < 5) next.touch_left = kStdOpts[idx];
+        else if (controls_dropdown == ControlTouchRight && idx < 5) next.touch_right = kStdOpts[idx];
+        else if (controls_dropdown >= ControlTouchZone0 && controls_dropdown <= ControlTouchZone8 &&
+                 controls_dropdown != ControlTouchZone1 && idx < 5) {
+            next.touch_zones[static_cast<std::size_t>(controls_dropdown - ControlTouchZone0)] = kStdOpts[idx];
+        }
+        next.touch_zones[1] = "tools";
+        controls_dropdown = 0;
+        message.clear();
+        save_controls_settings(next);
+        draw_controls_settings();
+        overlay();
+        return;
+    }
+    if (id == BatteryHourlyOpen) {
+        battery_control(id);
+        return;
+    }
+    if (id == UsageDayPrev || id == UsageDayNext || (id >= UsageHourBase && id < UsageHourBase + 24)) {
+        battery_hourly_control(id);
+        return;
+    }
     if (id >= DownloadFontsOpen) {
         if (id == DownloadFontsOpen) { open_download_fonts(); return; }
         if (id == DownloadFontsRefresh) { start_font_catalog_fetch(); return; }
@@ -1280,6 +1325,7 @@ void ReaderApp::Impl::control(int id, PageTurnOrigin turn_origin) {
         return;
     case ControlsSettings:
         message.clear();
+        controls_dropdown = 0;
         draw_controls_settings();
         break;
     case ControlKeyVolUp:
@@ -1289,40 +1335,14 @@ void ReaderApp::Impl::control(int id, PageTurnOrigin turn_origin) {
     case ControlTouchLeft:
     case ControlTouchRight: {
         if (view != View::ControlsSettings) return;
-        const auto cycle_btn = [](const std::string& cur) -> std::string {
-            if (cur == "next") return "prev";
-            if (cur == "prev") return "refresh";
-            if (cur == "refresh") return "tools";
-            return "next";
-        };
-        const auto cycle_orange = [](const std::string& cur) -> std::string {
-            if (cur == "refresh") return "library";
-            if (cur == "library") return "tools";
-            if (cur == "tools") return "next";
-            if (cur == "next") return "prev";
-            return "refresh";
-        };
-        const auto cycle_ai = [](const std::string& cur) -> std::string {
-            if (cur == "next") return "prev";
-            if (cur == "prev") return "refresh";
-            if (cur == "refresh") return "tools";
-            if (cur == "tools") return "frontlight";
-            return "next";
-        };
-        ReaderSettings next = settings;
-        if (id == ControlKeyVolUp) next.key_vol_up = cycle_btn(next.key_vol_up);
-        else if (id == ControlKeyAi) next.key_ai = cycle_ai(next.key_ai);
-        else if (id == ControlKeyVolDown) next.key_vol_down = cycle_btn(next.key_vol_down);
-        else if (id == ControlTouchOrange) next.touch_orange = cycle_orange(next.touch_orange);
-        else if (id == ControlTouchLeft) next.touch_left = cycle_btn(next.touch_left);
-        else next.touch_right = cycle_btn(next.touch_right);
+        controls_dropdown = id;
         message.clear();
-        save_controls_settings(next);
         draw_controls_settings();
         break;
     }
     case ControlVibrateToggle: {
         if (view != View::ControlsSettings) return;
+        controls_dropdown = 0;
         ReaderSettings next = settings;
         next.vibrate_enabled = !settings.vibrate_enabled;
         message = next.vibrate_enabled ? "Vibrate: ON" : "Vibrate: OFF";
@@ -1332,6 +1352,7 @@ void ReaderApp::Impl::control(int id, PageTurnOrigin turn_origin) {
     }
     case ControlResetDefaults: {
         if (view != View::ControlsSettings) return;
+        controls_dropdown = 0;
         ReaderSettings next = settings;
         next.key_vol_up = "prev";
         next.key_ai = "refresh";
@@ -1356,27 +1377,14 @@ void ReaderApp::Impl::control(int id, PageTurnOrigin turn_origin) {
     case ControlTouchZone7:
     case ControlTouchZone8: {
         if (view != View::ControlsSettings) return;
-        const auto idx = static_cast<std::size_t>(id - ControlTouchZone0);
-        const auto cycle_zone = [](const std::string& cur) -> std::string {
-            if (cur == "next") return "prev";
-            if (cur == "prev") return "refresh";
-            if (cur == "refresh") return "tools";
-            return "next";
-        };
-        ReaderSettings next = settings;
-        const std::string candidate = cycle_zone(next.touch_zones[idx]);
-        if (next.touch_zones[idx] == "tools" && candidate != "tools") {
-            int tools_count = 0;
-            for (const auto& z : next.touch_zones) if (z == "tools") ++tools_count;
-            if (tools_count <= 1) {
-                message = "Keep at least one Tools zone.";
-                draw_controls_settings();
-                break;
-            }
+        if (id == ControlTouchZone1) {
+            controls_dropdown = 0;
+            message = "Top-Mid is fixed to Tools.";
+            draw_controls_settings();
+            break;
         }
-        next.touch_zones[idx] = candidate;
+        controls_dropdown = id;
         message.clear();
-        save_controls_settings(next);
         draw_controls_settings();
         break;
     }

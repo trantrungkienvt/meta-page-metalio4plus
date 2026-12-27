@@ -381,49 +381,49 @@ bool apply(toml_datum_t table, bool book, ReaderSettings& settings, ConfigDiagno
         settings.frontlight_warmth = static_cast<int>(value.u.int64);
     }
     const auto valid_zone_action = [](const std::string& a) {
-        return a == "next" || a == "prev" || a == "refresh" || a == "tools";
+        return a == "next" || a == "prev" || a == "refresh" || a == "tools" || a == "none";
     };
     value = toml_seek(table, "controls.key_vol_up");
     if (value.type != TOML_UNKNOWN) {
         diagnostic.field = "controls.key_vol_up";
-        diagnostic.detail = "expected next, prev, refresh or tools";
+        diagnostic.detail = "expected next, prev, refresh, tools or none";
         if (!string_value(value, settings.key_vol_up) || !valid_zone_action(settings.key_vol_up)) return false;
     }
     value = toml_seek(table, "controls.key_ai");
     if (value.type != TOML_UNKNOWN) {
         diagnostic.field = "controls.key_ai";
-        diagnostic.detail = "expected next, prev, refresh, tools or frontlight";
+        diagnostic.detail = "expected next, prev, refresh, tools, frontlight or none";
         if (!string_value(value, settings.key_ai) || (!valid_zone_action(settings.key_ai) && settings.key_ai != "frontlight")) return false;
     }
     value = toml_seek(table, "controls.key_vol_down");
     if (value.type != TOML_UNKNOWN) {
         diagnostic.field = "controls.key_vol_down";
-        diagnostic.detail = "expected next, prev, refresh or tools";
+        diagnostic.detail = "expected next, prev, refresh, tools or none";
         if (!string_value(value, settings.key_vol_down) || !valid_zone_action(settings.key_vol_down)) return false;
     }
     value = toml_seek(table, "controls.touch_orange");
     if (value.type != TOML_UNKNOWN) {
         diagnostic.field = "controls.touch_orange";
-        diagnostic.detail = "expected next, prev, refresh, tools or library";
+        diagnostic.detail = "expected next, prev, refresh, tools, library or none";
         if (!string_value(value, settings.touch_orange) ||
             (!valid_zone_action(settings.touch_orange) && settings.touch_orange != "library")) return false;
     }
     value = toml_seek(table, "controls.touch_left");
     if (value.type != TOML_UNKNOWN) {
         diagnostic.field = "controls.touch_left";
-        diagnostic.detail = "expected next, prev, refresh or tools";
+        diagnostic.detail = "expected next, prev, refresh, tools or none";
         if (!string_value(value, settings.touch_left) || !valid_zone_action(settings.touch_left)) return false;
     }
     value = toml_seek(table, "controls.touch_right");
     if (value.type != TOML_UNKNOWN) {
         diagnostic.field = "controls.touch_right";
-        diagnostic.detail = "expected next, prev, refresh or tools";
+        diagnostic.detail = "expected next, prev, refresh, tools or none";
         if (!string_value(value, settings.touch_right) || !valid_zone_action(settings.touch_right)) return false;
     }
     value = toml_seek(table, "controls.touch_zones");
     if (value.type != TOML_UNKNOWN) {
         diagnostic.field = "controls.touch_zones";
-        diagnostic.detail = "expected 9 comma-separated actions (next, prev, refresh, tools)";
+        diagnostic.detail = "expected 9 comma-separated actions (next, prev, refresh, tools, none)";
         std::string raw;
         if (!string_value(value, raw)) return false;
         std::array<std::string, 9> parsed{};

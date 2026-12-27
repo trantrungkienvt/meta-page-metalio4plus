@@ -56,7 +56,8 @@ enum class View {
     DownloadFonts,
     Statistics,
     ScreenAlignment,
-    BatterySettings
+    BatterySettings,
+    BatteryHourly
 };
 enum class PageEffect { Off, Ripple, Diagonal, TouchPosition };
 enum class PowerAction { None, Shutdown, Restart };

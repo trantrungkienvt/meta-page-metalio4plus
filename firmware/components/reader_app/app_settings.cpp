@@ -387,7 +387,7 @@ void ReaderApp::Impl::draw_typography(bool prepare_images) {
         stepper_row(y, 62, tr("页边距"), "", std::to_string(draft.margin_x_px) + " px",
                     MarginLess, MarginMore, draft.margin_x_px > 0, draft.margin_x_px < 52);
         y += 62;
-        toggle_row(y, 62, en ? "Status Bar" : "页眉与页脚", "On", "Off", draft.fullscreen_reading, FullscreenToggle);
+        toggle_row(y, 62, en ? "Header & Footer" : "页眉与页脚", "On", "Off", draft.fullscreen_reading, FullscreenToggle);
         y += 62;
         reading_line_row(y, 62);
         y += 62;
@@ -419,7 +419,7 @@ void ReaderApp::Impl::draw_typography(bool prepare_images) {
         y += rh;
         toggle_row(y, rh, tr("对齐"), tr("左对齐"), tr("两端对齐"), draft.justify, AlignmentToggle);
         y += rh;
-        toggle_row(y, rh, en ? "Status Bar" : "页眉与页脚", "On", "Off", draft.fullscreen_reading, FullscreenToggle);
+        toggle_row(y, rh, en ? "Header & Footer" : "页眉与页脚", "On", "Off", draft.fullscreen_reading, FullscreenToggle);
         y += rh;
         reading_line_row(y, rh);
         y += rh;
@@ -891,14 +891,17 @@ void ReaderApp::Impl::draw_controls_settings() {
         if (a == "tools") return "Tools";
         if (a == "library") return "Library";
         if (a == "frontlight") return "Frontlight";
+        if (a == "none") return "None";
         return "Next";
     };
     const auto key_card = [&](int id, const char* name, const std::string& act, int x, int y, int w, int h) {
         const bool is_tools = act == "tools";
+        const bool is_none = act == "none";
         if (is_tools) canvas.fill_rect(x, y, w, h, 13);
         outline(x, y, w, h, 2, 1);
         center_font(ui, name, x, top_for_middle(ui, 19, y + 24), w, 19, 3, false);
-        center_font(ui_bold, action_label(act), x, top_for_middle(ui_bold, 24, y + 54), w, 24, 1, false);
+        const std::string lbl = std::string(action_label(act)) + " ›";
+        center_font(is_none ? ui : ui_bold, lbl, x, top_for_middle(is_none ? ui : ui_bold, 23, y + 54), w, 23, is_none ? 4 : 1, false);
         hits.push_back({x, y, w, h, id});
     };
 
@@ -912,7 +915,7 @@ void ReaderApp::Impl::draw_controls_settings() {
     key_card(ControlTouchLeft,   "Left Pill",  settings.touch_left,   240, 258, 204, 80);
     key_card(ControlTouchRight,  "Right Pill", settings.touch_right,  456, 258, 204, 80);
 
-    text(ui, "READING TAP ZONES · TAP ANY CELL TO CYCLE", 24, 358, 19, 636, 3, false);
+    text(ui, "READING TAP ZONES · TAP ANY CELL TO CHOOSE", 24, 358, 19, 636, 3, false);
     constexpr int gx = 24, gy = 388, gw = 636, gh = 396;
     static constexpr const char* kZoneNames[9] = {
         "TOP-LEFT", "TOP-MID", "TOP-RIGHT",
@@ -926,11 +929,14 @@ void ReaderApp::Impl::draw_controls_settings() {
             const int cy = gy + gh * r / 3;
             const int cw = gw * (c + 1) / 3 - gw * c / 3;
             const int ch = gh * (r + 1) / 3 - gh * r / 3;
-            const auto& act = settings.touch_zones[static_cast<std::size_t>(idx)];
+            const bool fixed_top_mid = (idx == 1);
+            const std::string act = fixed_top_mid ? std::string("tools") : settings.touch_zones[static_cast<std::size_t>(idx)];
             const bool is_tools = act == "tools";
+            const bool is_none = act == "none";
             if (is_tools) canvas.fill_rect(cx + 2, cy + 2, cw - 3, ch - 3, 13);
             center_font(ui, kZoneNames[idx], cx, top_for_middle(ui, 16, cy + ch / 2 - 18), cw, 16, 4, false);
-            center_font(ui_bold, action_label(act), cx, top_for_middle(ui_bold, 24, cy + ch / 2 + 12), cw, 24, 1, false);
+            const std::string lbl = fixed_top_mid ? std::string("Tools") : (std::string(action_label(act)) + " ›");
+            center_font(is_none ? ui : ui_bold, lbl, cx, top_for_middle(is_none ? ui : ui_bold, 23, cy + ch / 2 + 12), cw, 23, is_none ? 4 : 1, false);
             hits.push_back({cx, cy, cw, ch, ControlTouchZone0 + idx});
         }
     }
@@ -959,6 +965,71 @@ void ReaderApp::Impl::draw_controls_settings() {
 
     button(ControlResetDefaults, "Reset Controls to Defaults", 24, 920, 636, 72, false, 24, false);
     if (!message.empty()) footer_bar(message);
+
+    if (controls_dropdown != 0) {
+        struct DropOpt { const char* val; const char* lbl; };
+        std::vector<DropOpt> opts;
+        const char* title = "";
+        std::string cur;
+        if (controls_dropdown == ControlKeyAi) {
+            title = "AI (Top)"; cur = settings.key_ai;
+            opts = {{"next", "Next"}, {"prev", "Prev"}, {"refresh", "Refresh"}, {"tools", "Tools"}, {"frontlight", "Frontlight"}, {"none", "None"}};
+        } else if (controls_dropdown == ControlKeyVolUp) {
+            title = "Vol+"; cur = settings.key_vol_up;
+            opts = {{"next", "Next"}, {"prev", "Prev"}, {"refresh", "Refresh"}, {"tools", "Tools"}, {"none", "None"}};
+        } else if (controls_dropdown == ControlKeyVolDown) {
+            title = "Vol-"; cur = settings.key_vol_down;
+            opts = {{"next", "Next"}, {"prev", "Prev"}, {"refresh", "Refresh"}, {"tools", "Tools"}, {"none", "None"}};
+        } else if (controls_dropdown == ControlTouchOrange) {
+            title = "Orange Dot"; cur = settings.touch_orange;
+            opts = {{"refresh", "Refresh"}, {"library", "Library"}, {"tools", "Tools"}, {"next", "Next"}, {"prev", "Prev"}, {"none", "None"}};
+        } else if (controls_dropdown == ControlTouchLeft) {
+            title = "Left Pill"; cur = settings.touch_left;
+            opts = {{"next", "Next"}, {"prev", "Prev"}, {"refresh", "Refresh"}, {"tools", "Tools"}, {"none", "None"}};
+        } else if (controls_dropdown == ControlTouchRight) {
+            title = "Right Pill"; cur = settings.touch_right;
+            opts = {{"next", "Next"}, {"prev", "Prev"}, {"refresh", "Refresh"}, {"tools", "Tools"}, {"none", "None"}};
+        } else if (controls_dropdown >= ControlTouchZone0 && controls_dropdown <= ControlTouchZone8 && controls_dropdown != ControlTouchZone1) {
+            const int idx = controls_dropdown - ControlTouchZone0;
+            title = kZoneNames[idx];
+            cur = settings.touch_zones[static_cast<std::size_t>(idx)];
+            opts = {{"next", "Next"}, {"prev", "Prev"}, {"refresh", "Refresh"}, {"tools", "Tools"}, {"none", "None"}};
+        }
+        if (!opts.empty()) {
+            hits.clear();
+            constexpr int mx = 62, mw = 560, hdr_h = 74, opt_h = 72, pad_b = 14;
+            const int mh = hdr_h + static_cast<int>(opts.size()) * opt_h + pad_b;
+            const int my = std::max(120, (1216 - mh) / 2);
+            canvas.fill_rect(mx, my, mw, mh, 15);
+            outline(mx, my, mw, mh, 3, 1);
+            text(ui_bold, title, mx + 24, top_for_middle(ui_bold, 25, my + hdr_h / 2), 25, mw - 96, 1, false);
+            const int xcx = mx + mw - 36, xcy = my + hdr_h / 2;
+            canvas.line(xcx - 9, xcy - 9, xcx + 9, xcy + 9, 1, 2);
+            canvas.line(xcx - 9, xcy + 9, xcx + 9, xcy - 9, 1, 2);
+            hits.push_back({mx + mw - 72, my, 72, hdr_h, ControlsDropdownClose});
+            canvas.fill_rect(mx, my + hdr_h - 2, mw, 2, 1);
+            int oy = my + hdr_h;
+            for (std::size_t i = 0; i < opts.size(); ++i) {
+                const bool active = cur == opts[i].val;
+                if (active) canvas.fill_rect(mx + 12, oy + 6, mw - 24, opt_h - 12, 1);
+                text(active ? ui_bold : ui, opts[i].lbl, mx + 28,
+                     top_for_middle(active ? ui_bold : ui, 23, oy + opt_h / 2),
+                     23, mw - 96, active ? 15 : 1, false);
+                if (active) {
+                    const int ckx = mx + mw - 42, cky = oy + opt_h / 2;
+                    canvas.line(ckx - 8, cky, ckx - 2, cky + 6, 15, 3);
+                    canvas.line(ckx - 2, cky + 6, ckx + 10, cky - 7, 15, 3);
+                }
+                if (!active && i + 1 < opts.size()) canvas.fill_rect(mx + 20, oy + opt_h - 1, mw - 40, 1, 9);
+                hits.push_back({mx, oy, mw, opt_h, ControlsDropdownOptionBase + static_cast<int>(i)});
+                oy += opt_h;
+            }
+            hits.push_back({0, 0, 684, my, ControlsDropdownClose});
+            hits.push_back({0, my + mh, 684, 1216 - (my + mh), ControlsDropdownClose});
+            hits.push_back({0, my, mx, mh, ControlsDropdownClose});
+            hits.push_back({mx + mw, my, 684 - (mx + mw), mh, ControlsDropdownClose});
+        }
+    }
 }
 
 bool ReaderApp::Impl::save_status_bar_settings(const ReaderSettings& values) {
