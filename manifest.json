@@ -1,16 +1,15 @@
 {
-    "manifest": 2,
-    "board": "metalio_e_ink4_plus",
-    "layout": "ota7",
-    "version": "2.0.1",
-    "published_at": "2026-12-21",
-    "url": "https://raw.githubusercontent.com/trantrungkienvt/meta-page-metalio4plus/gh-pages/meta-page-2.0.1-metalio_e_ink4_plus.bin",
-    "size": 3657168,
-    "sha256": "91dc7ef702b207da3842f3903b6f43336f919fdd659b54df4eb993bc4d5d7ddf",
-    "data_schema": {
-        "progress": 2,
-        "config": 1
-    },
-    "notes": "• Added Stable / Beta OTA update channel toggle in Settings -> Firmware Update (identical to 2.0.0 otherwise).",
-    "notes_vi": "• Thêm công tắc kênh cập nhật OTA Stable / Beta trong Settings -> Firmware Update (giữ nguyên toàn bộ 2.0.0)."
+  "manifest": 2,
+  "board": "metalio_e_ink4_plus",
+  "layout": "ota7",
+  "version": "2.1.0",
+  "published_at": "2026-12-27",
+  "url": "https://raw.githubusercontent.com/trantrungkienvt/meta-page-metalio4plus/gh-pages/meta-page-2.1.0-metalio_e_ink4_plus.bin",
+  "size": 3897120,
+  "sha256": "88899622834f6499c206eb5bb72ea58df3e0f044a2e009a5d7c728a9058c833c",
+  "data_schema": {
+    "progress": 2,
+    "config": 1
+  },
+  "notes": "## Meta Page 2.1.0\n\n- **Lật trang & Hiển thị:** Tối ưu Balanced GL16 32 phase kèm `leading_skip` và lật trang gối đầu nhanh hơn; nâng chất lượng ảnh EPUB (Box-Average, Bilinear, tương phản E-Ink & Bayer dithering); sửa drop-cap/raised-cap EPUB.\n- **Đường kẻ dẫn dòng (Reading Line):** Thêm tùy chọn `Off / Dash / Dot` và `Text / Full` trong Layout (cả Publisher & Uniform), tự né drop-cap, căn sát chân chữ và đồng bộ cả trang prefetch.\n- **Màn hình khóa Bookshelf Collage:** Thêm 2 kiểu mới **Stack** (hiển thị tên sách, tác giả, chương & %) và **35mm Film**.\n- **Quản lý Pin:** Thêm màn hình thống kê pin 7 ngày trong *Settings → Battery*, gom mẫu trên RAM giúp giảm ghi thẻ SD.\n- **Wi-Fi & Hệ thống:** Nâng cấp truyền file qua Wi-Fi (IP trực tiếp, quản lý thẻ SD, cắt ảnh nền 684×1216); đổi tên Hotspot sang `MetaPage-XXXX`; thêm căn chỉnh màn hình, đọc VCOM và kênh cập nhật Beta OTA."
 }
