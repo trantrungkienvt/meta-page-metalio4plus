@@ -940,6 +940,7 @@ struct AuthorLayoutState {
             defaults.italic = inherited.italic;
             defaults.hidden = inherited.hidden;
             defaults.hyphens = inherited.hyphens;
+            defaults.text_transform = inherited.text_transform;
         } else context.root_font_px = context.initial_font_px;
         defaults.display = block ? css::Display::Block : css::Display::Inline;
         if (heading || tag == "small") {
@@ -949,7 +950,9 @@ struct AuthorLayoutState {
         if (heading || tag == "b" || tag == "strong") defaults.bold = true;
         if (tag == "em" || tag == "i") defaults.italic = true;
         if (tag == "u") defaults.underline = true;
+        if (tag == "s" || tag == "del" || tag == "strike") defaults.line_through = true;
         if (tag == "sup") defaults.superscript = true;
+        if (tag == "sub") defaults.subscript = true;
         const auto inline_style = attr_view(attrs, "style");
         const bool has_id = !id.empty();
         const bool cacheable = parent && inline_style.empty() &&
@@ -1004,9 +1007,11 @@ struct AuthorLayoutState {
             if (parent->last_child_classes_len) std::memcpy(parent->last_child_classes.data(), classes.data(), parent->last_child_classes_len);
         }
         if (parent && parent->style.underline) current.style.underline = true;
+        if (parent && parent->style.line_through) current.style.line_through = true;
         if (parent && parent->style.display == css::Display::None) current.style.display = css::Display::None;
         if (parent && parent->style.float_left) current.style.float_left = true;
         if (parent && parent->style.superscript) current.style.superscript = true;
+        if (parent && parent->style.subscript) current.style.subscript = true;
         if (!parent) context.root_font_px = current.style.font_px;
         return true;
     }

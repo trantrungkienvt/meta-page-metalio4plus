@@ -1,5 +1,4 @@
-## Meta Page 2.1.1-beta.1
+## Meta Page 2.1.1-beta.2
 
-- **Battery:** Đồng bộ giao diện & tính năng quản lý pin giống Pico Page (ước tính thời lượng còn lại theo cửa sổ 48h + trung bình `%/day`, biểu đồ pin 7 ngày, thêm màn hình **Hourly Usage & Drain** theo 24 giờ).
-- **Layout:** Đổi nhãn **Status Bar** thành **Header & Footer** cho cả Publisher và Uniform.
-- **Controls & Touch:** Chuyển toàn bộ phím cứng & vùng chạm sang **danh sách chọn nhanh (drop-down)**, bổ sung tùy chọn **None** (giữ nguyên **Top-Mid** cố định là `Tools`).
+- **CSS EPUB (Gói 1):** Hỗ trợ `text-transform` (`uppercase` / `lowercase` / `capitalize` / `none`) đủ dấu tiếng Việt, đơn vị `vh`/`vw`, `text-align: justified`, gạch ngang `line-through` (`<s>`, `<del>`, `<strike>`), và chỉ số dưới `vertical-align: sub` (`<sub>`).
+- **Anti-aliasing (Khử răng cưa):** Thêm nút bật/tắt `On / Off` trong cả **Settings > Reading** và **Mode** trong trình đọc; khi tắt ở chế độ Balanced/Fast sẽ dùng chế độ 1-bit `MODE_DU` nhanh gấp ~2 lần trên trang chữ thuần.

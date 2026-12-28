@@ -140,6 +140,7 @@ struct ReaderSettings {
     int frontlight_brightness = 30;  // Global only; 0..100.
     int frontlight_warmth = 50;  // Global only; 0 (cool) .. 100 (warm).
     bool dark_mode = false;  // Global only; inverted dark reading/UI mode.
+    bool anti_aliasing = true;  // Global only; true = smooth 16-gray text, false = crisp 1-bit fast MODE_DU for text pages.
     int panel_vcom_mv = 0;     // Global only; 0 = factory/readback VCOM, or 1000..3000 mV manual override (step 50).
     int screen_offset_x = 0;   // Global only; horizontal screen alignment offset in px (-24..24).
     int screen_offset_y = 0;   // Global only; vertical screen alignment offset in px (-24..24).

@@ -484,31 +484,53 @@ void ReaderApp::Impl::draw_reading_settings() {
     canvas.fill_rect(236, 130, 2, 60, 1);
     canvas.fill_rect(448, 130, 2, 60, 1);
 
-    // Refresh Interval & Page Effects card [24, 208, 636, 164]
-    outline(24, 208, 636, 164, 2, 1);
-    canvas.fill_rect(42, 289, 600, 2, 9);
-    const auto card_row = [&](int id, const std::string& title, const std::string& sub, const std::string& val, int ry) {
-        const int mid = ry + 41;
-        text(ui, title, 42, top_for_middle(ui, 23, sub.empty() ? mid : mid - 13), 23, 350, 1, false);
-        if (!sub.empty()) text(ui, sub, 42, top_for_middle(ui, 18, mid + 15), 18, 350, 3, false);
+    // Refresh Interval, Page Effects & Anti-aliasing card [24, 204, 636, 228]
+    outline(24, 204, 636, 228, 2, 1);
+    canvas.fill_rect(42, 279, 600, 2, 9);
+    canvas.fill_rect(42, 355, 600, 2, 9);
+    const auto card_row = [&](int id, const std::string& title, const std::string& sub, const std::string& val, int ry, int rh = 76) {
+        const int mid = ry + rh / 2;
+        text(ui, title, 42, top_for_middle(ui, 23, sub.empty() ? mid : mid - 12), 23, 350, 1, false);
+        if (!sub.empty()) text(ui, sub, 42, top_for_middle(ui, 17, mid + 14), 17, 390, 3, false);
         const std::string shown = id ? (val + " ›") : val;
         const int vw = std::min(text_width(ui_bold, shown, 22), 240);
         text(ui_bold, shown, 640 - vw, top_for_middle(ui_bold, 22, mid), 22, vw + 2, 1, false);
-        if (id) hits.push_back({24, ry, 636, 82, id});
+        if (id) hits.push_back({24, ry, 636, rh, id});
     };
     if (values.refresh_preset == "clear")
-        card_row(0, tr("自动全刷间隔"), en ? "Pages before full GC16 clear" : "", tr("每页"), 208);
+        card_row(0, tr("自动全刷间隔"), en ? "Pages before full GC16 clear" : "", tr("每页"), 204, 76);
     else
-        card_row(RefreshInterval, tr("自动全刷间隔"), en ? "Pages before full GC16 clear" : "", refresh_interval_label(values), 208);
+        card_row(RefreshInterval, tr("自动全刷间隔"), en ? "Pages before full GC16 clear" : "", refresh_interval_label(values), 204, 76);
     for (const auto& option : page_effect_choices) {
         if (option.effect == page_effect)
-            card_row(PageEffects, tr("翻页效果"), en ? "Off, Ripple, Diagonal, Touch" : "", tr(option.title), 290);
+            card_row(PageEffects, tr("翻页效果"), en ? "Off, Ripple, Diagonal, Touch" : "", tr(option.title), 280, 76);
+    }
+    {
+        constexpr int ry = 356, rh = 76;
+        const int mid = ry + rh / 2;
+        text(ui, en ? "Anti-aliasing" : "字体抗锯齿", 42, top_for_middle(ui, 23, mid - 12), 23, 350, 1, false);
+        text(ui, en ? "Off = 1-bit fast DU (~2x faster)" : "关闭 = 1-bit 快速 DU (翻页快约 2 倍)",
+             42, top_for_middle(ui, 17, mid + 14), 17, 420, 3, false);
+        constexpr int tx = 492, ty = ry + 16, tw = 148, th = 44, hw = tw / 2;
+        const bool aa = settings.anti_aliasing;
+        if (aa) {
+            canvas.fill_rect(tx, ty, hw, th, 1);
+            center_font(ui_bold, en ? "On" : "开", tx, top_for_middle(ui_bold, 20, ty + th / 2), hw, 20, 15, false);
+            center_font(ui, en ? "Off" : "关", tx + hw, top_for_middle(ui, 20, ty + th / 2), hw, 20, 1, false);
+        } else {
+            center_font(ui, en ? "On" : "开", tx, top_for_middle(ui, 20, ty + th / 2), hw, 20, 1, false);
+            canvas.fill_rect(tx + hw, ty, hw, th, 1);
+            center_font(ui_bold, en ? "Off" : "关", tx + hw, top_for_middle(ui_bold, 20, ty + th / 2), hw, 20, 15, false);
+        }
+        outline(tx, ty, tw, th, 2, 1);
+        canvas.fill_rect(tx + hw, ty, 2, th, 1);
+        hits.push_back({24, ry, 636, rh, AntiAliasingToggle});
     }
 
-    // Panel VCOM Calibration card [24, 422, 636, 196]
-    text(ui, en ? "PANEL VCOM CALIBRATION" : "PANEL VCOM", 24, 392, 19, 636, 3, false);
+    // Panel VCOM Calibration card [24, 480, 636, 192]
+    text(ui, en ? "PANEL VCOM CALIBRATION" : "PANEL VCOM", 24, 452, 19, 636, 3, false);
     {
-        constexpr int cy = 422, ch = 196;
+        constexpr int cy = 480, ch = 192;
         outline(24, cy, 636, ch, 2, 1);
         const int vcom = effective_panel_vcom_mv();
         const bool is_custom = settings.panel_vcom_mv > 0;
@@ -527,7 +549,7 @@ void ReaderApp::Impl::draw_reading_settings() {
             center_font(ui, "Auto", 536, top_for_middle(ui, 20, cy + 36), 104, 20, 6, false);
         }
 
-        constexpr int slider_x = 112, slider_y = cy + 78, slider_w = 460, slider_h = 54;
+        constexpr int slider_x = 112, slider_y = cy + 76, slider_w = 460, slider_h = 52;
         if (vcom > 1000) button(VcomDown, "−", 42, slider_y, 58, slider_h, false, 28, true);
         else { outline(42, slider_y, 58, slider_h, 2, 9); center_font(ui, "−", 42, top_for_middle(ui, 28, slider_y + slider_h / 2), 58, 28, 6, false); }
 
@@ -544,26 +566,26 @@ void ReaderApp::Impl::draw_reading_settings() {
         if (vcom < 3000) button(VcomUp, "+", 584, slider_y, 58, slider_h, false, 28, true);
         else { outline(584, slider_y, 58, slider_h, 2, 9); center_font(ui, "+", 584, top_for_middle(ui, 28, slider_y + slider_h / 2), 58, 28, 6, false); }
 
-        text(ui, en ? "-1000 mV (Lighter)" : "-1000 mV (浅)", 42, top_for_middle(ui, 18, cy + 164), 18, 210, 3, false);
+        text(ui, en ? "-1000 mV (Lighter)" : "-1000 mV (浅)", 42, top_for_middle(ui, 18, cy + 160), 18, 210, 3, false);
         if (panel_vcom_read) {
-            button(VcomRead, en ? "Read VCOM" : "读取 VCOM", 264, cy + 145, 156, 38, false, 18, false);
+            button(VcomRead, en ? "Read VCOM" : "读取 VCOM", 264, cy + 141, 156, 38, false, 18, false);
         }
         const std::string dark_lbl = en ? "-3000 mV (Darker)" : "-3000 mV (深)";
         const int dw = text_width(ui, dark_lbl, 18);
-        text(ui, dark_lbl, 642 - dw, top_for_middle(ui, 18, cy + 164), 18, dw + 2, 3, false);
+        text(ui, dark_lbl, 642 - dw, top_for_middle(ui, 18, cy + 160), 18, dw + 2, 3, false);
     }
 
-    // Typography Defaults & Offline Dictionaries card [24, 672, 636, 172]
-    text(ui, en ? "TYPOGRAPHY & DICTIONARIES" : tr("排版"), 24, 642, 19, 636, 3, false);
-    outline(24, 672, 636, 172, 2, 1);
-    canvas.fill_rect(42, 757, 600, 2, 9);
+    // Typography Defaults & Offline Dictionaries card [24, 720, 636, 156]
+    text(ui, en ? "TYPOGRAPHY & DICTIONARIES" : tr("排版"), 24, 692, 19, 636, 3, false);
+    outline(24, 720, 636, 156, 2, 1);
+    canvas.fill_rect(42, 797, 600, 2, 9);
     {
-        const int mid = 672 + 43;
-        text(ui_bold, tr("默认排版"), 42, top_for_middle(ui_bold, 24, mid - 14), 24, 380, 1, false);
-        text(ui, typography_summary(values), 42, top_for_middle(ui, 19, mid + 16), 19, 440, 3, false);
+        const int mid = 720 + 39;
+        text(ui_bold, tr("默认排版"), 42, top_for_middle(ui_bold, 24, mid - 13), 24, 380, 1, false);
+        text(ui, typography_summary(values), 42, top_for_middle(ui, 18, mid + 15), 18, 440, 3, false);
         if (has_book()) {
             text(ui, "›", 632, top_for_middle(ui, 28, mid), 28, 24, 1, false);
-            hits.push_back({24, 672, 636, 86, Typography});
+            hits.push_back({24, 720, 636, 78, Typography});
         } else {
             const std::string hint = tr("打开书后可调整");
             const int hw = std::min(text_width(ui, hint, 19), 200);
@@ -571,11 +593,11 @@ void ReaderApp::Impl::draw_reading_settings() {
         }
     }
     card_row(DictionaryOpen, tr("离线词典"), en ? "StarDict lookup while reading" : "",
-             trf("已启用 {count} 套", {{"count", std::to_string(settings.dictionary_enabled.size())}}), 758);
+             trf("已启用 {count} 套", {{"count", std::to_string(settings.dictionary_enabled.size())}}), 798, 78);
 
-    // Display Alignment card [24, 904, 636, 86]
-    text(ui, en ? "DISPLAY ALIGNMENT" : "屏幕对齐", 24, 874, 19, 636, 3, false);
-    outline(24, 904, 636, 86, 2, 1);
+    // Display Alignment card [24, 924, 636, 80]
+    text(ui, en ? "DISPLAY ALIGNMENT" : "屏幕对齐", 24, 896, 19, 636, 3, false);
+    outline(24, 924, 636, 80, 2, 1);
     {
         const int ox = std::clamp(settings.screen_offset_x, -24, 24);
         const int oy = std::clamp(settings.screen_offset_y, -24, 24);
@@ -589,7 +611,7 @@ void ReaderApp::Impl::draw_reading_settings() {
         }
         card_row(ScreenAlignOpen, en ? "Screen alignment" : "屏幕边缘校准",
                  en ? "Shift display to match glass bezel" : "微调画面位置以对齐玻璃边框",
-                 align_val, 906);
+                 align_val, 924, 80);
     }
 
     button(FullRefresh, tr("立即全刷"), 24, 1080, 636, 82, false, 26, false);

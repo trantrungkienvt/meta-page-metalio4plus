@@ -15,7 +15,7 @@ namespace pico_page {
 namespace {
 constexpr std::size_t limit = 2U * 1024 * 1024;
 constexpr char version[] = "content-reading-v6";
-constexpr char original_version[] = "content-original-v9";
+constexpr char original_version[] = "content-original-v10";
 const char* revision(bool original) { return original ? original_version : version; }
 bool room(std::size_t bytes) {
     const bool admitted = bytes <= limit && chapter_memory_available(bytes + 64);
@@ -150,9 +150,9 @@ void encode_author(Writer& w, const Chapter& chapter, const std::function<bool()
         w.word(static_cast<unsigned>(style.display)); w.word(static_cast<unsigned>(style.align));
         w.word(static_cast<unsigned>(style.break_before)); w.word(static_cast<unsigned>(style.break_after));
         w.word(static_cast<unsigned>(style.break_inside));
-        w.word(static_cast<unsigned>(style.hyphens)); w.word(static_cast<unsigned>(style.language));
-        w.word(style.bold); w.word(style.italic); w.word(style.underline); w.word(style.hidden);
-        w.word(style.align_declared); w.word(style.float_left); w.word(style.superscript);
+        w.word(static_cast<unsigned>(style.hyphens)); w.word(static_cast<unsigned>(style.text_transform)); w.word(static_cast<unsigned>(style.language));
+        w.word(style.bold); w.word(style.italic); w.word(style.underline); w.word(style.line_through); w.word(style.hidden);
+        w.word(style.align_declared); w.word(style.float_left); w.word(style.superscript); w.word(style.subscript);
     }
 }
 bool decode_author(Reader& r, Chapter& chapter, const std::function<bool()>& stop) {
@@ -184,9 +184,10 @@ bool decode_author(Reader& r, Chapter& chapter, const std::function<bool()>& sto
         style.break_after = static_cast<css::Break>(r.bounded(static_cast<unsigned>(css::Break::Avoid)));
         style.break_inside = static_cast<css::Break>(r.bounded(static_cast<unsigned>(css::Break::Avoid)));
         style.hyphens = static_cast<css::Hyphens>(r.bounded(static_cast<unsigned>(css::Hyphens::Auto)));
+        style.text_transform = static_cast<css::TextTransform>(r.bounded(static_cast<unsigned>(css::TextTransform::Capitalize)));
         style.language = static_cast<css::TextLanguage>(r.bounded(static_cast<unsigned>(css::TextLanguage::EnglishGB)));
-        style.bold = r.flag(); style.italic = r.flag(); style.underline = r.flag(); style.hidden = r.flag();
-        style.align_declared = r.flag(); style.float_left = r.flag(); style.superscript = r.flag();
+        style.bold = r.flag(); style.italic = r.flag(); style.underline = r.flag(); style.line_through = r.flag(); style.hidden = r.flag();
+        style.align_declared = r.flag(); style.float_left = r.flag(); style.superscript = r.flag(); style.subscript = r.flag();
         if (!r.okay || style.font_px < 6 || style.font_px > 192 || style.line_height_px < 0) return false;
         chapter.author_styles.push_back(style);
     }

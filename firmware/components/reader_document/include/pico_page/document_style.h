@@ -8,6 +8,7 @@ enum class Display : uint8_t { Inline, Block, None };
 enum class Align : uint8_t { Start, Left, Right, Center, Justify };
 enum class Break : uint8_t { Auto, Always, Avoid };
 enum class Hyphens : uint8_t { None, Manual, Auto };
+enum class TextTransform : uint8_t { None, Uppercase, Lowercase, Capitalize };
 enum class TextLanguage : uint8_t { Unknown, Other, EnglishUS, EnglishGB };
 inline constexpr std::size_t kEmbeddedFontCount = 4;
 /** Resolved lengths use CSS px. A negative line_height_factor denotes an absolute inherited height. */
@@ -25,9 +26,10 @@ struct ComputedStyle {
     uint8_t margin_auto = 0;
     uint8_t bleed = 0;  // Image sides extended to the screen edge, in margin side bit order.
     Hyphens hyphens = Hyphens::Manual;
+    TextTransform text_transform = TextTransform::None;
     TextLanguage language = TextLanguage::Unknown;
-    constexpr ComputedStyle() : bold(false), italic(false), underline(false), hidden(false), align_declared(false), float_left(false), superscript(false) {}
+    constexpr ComputedStyle() : bold(false), italic(false), underline(false), line_through(false), hidden(false), align_declared(false), float_left(false), superscript(false), subscript(false) {}
     bool operator==(const ComputedStyle& other) const;
-    bool bold : 1, italic : 1, underline : 1, hidden : 1, align_declared : 1, float_left : 1, superscript : 1;
+    bool bold : 1, italic : 1, underline : 1, line_through : 1, hidden : 1, align_declared : 1, float_left : 1, superscript : 1, subscript : 1;
 };
 }

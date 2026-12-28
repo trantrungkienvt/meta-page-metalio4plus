@@ -253,6 +253,7 @@ class ReaderApp {
     const std::optional<ReadingRecord> &saved_record() const;
     /** True when the fast refresh preset selects the shorter page-update waveform. */
     bool fast_page_updates() const;
+    bool mono_du_page_update() const;
     bool has_reading_footer() const;
     /** Volatile experimental selection; shared by the UI and diagnostic console. */
     PageEffect page_effect() const;

@@ -1405,7 +1405,8 @@ bool present(const std::uint8_t* packed, std::size_t size, bool full_clean,
 
     EpdDrawError draw_result = EPD_DRAW_SUCCESS;
     epd_set_leading_skip(!clear && (page_waveform == PageWaveform::Gray16 ||
-                                    page_waveform == PageWaveform::Gray8));
+                                    page_waveform == PageWaveform::Gray8 ||
+                                    page_waveform == PageWaveform::MonoDu));
     if (clear) {
         epd_hl_waveform(&display, &MY_WAVEFORM);
         epd_clear();
@@ -1415,7 +1416,8 @@ bool present(const std::uint8_t* packed, std::size_t size, bool full_clean,
         // Fast (Gray8): 14-frame DU for ultra-responsive page turns.
         const EpdWaveform* wf = my_waveform_fast() ? my_waveform_fast() : &MY_WAVEFORM;
         EpdDrawMode base_mode = MODE_GL16;
-        if (page_waveform == PageWaveform::Gray8 && my_waveform_fast_du() != nullptr) {
+        if ((page_waveform == PageWaveform::Gray8 || page_waveform == PageWaveform::MonoDu) &&
+            my_waveform_fast_du() != nullptr) {
             wf = my_waveform_fast_du();
             base_mode = MODE_DU;
         }

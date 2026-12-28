@@ -54,6 +54,7 @@ void cancel_display();
 enum class PageWaveform {
     Gray16,
     Gray8,
+    MonoDu,
     Ripple,
     Diagonal,
     TouchPosition,

@@ -39,7 +39,7 @@ struct Element {
     bool first_of_type = false;
 };
 struct Context {
-    float initial_font_px = 16, root_font_px = 16, containing_width_px = 600;
+    float initial_font_px = 16, root_font_px = 16, containing_width_px = 600, containing_height_px = 1080;
     float minimum_font_px = 6, maximum_font_px = 192;
     bool defer_box_percentages = false;
 };

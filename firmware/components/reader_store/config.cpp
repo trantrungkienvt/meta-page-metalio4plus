@@ -80,7 +80,7 @@ bool apply(toml_datum_t table, bool book, ReaderSettings& settings, ConfigDiagno
     if (!(book ? allowed_fields(table, {"schema_version", "reader", "display"}, "", diagnostic)
                : allowed_fields(table, {"schema_version", "reader", "display", "library", "power", "frontlight", "controls", "status_bar", "network", "dictionary", "onboarding", "system", "statistics"}, "", diagnostic)) ||
         !allowed_fields(toml_get(table, "reader"), {"font", "font_weight", "original_weight_adjustment", "font_size_px", "line_height", "margin_x_px", "paragraph_gap_lines", "indent_chars", "justify", "fullscreen_reading", "original_epub", "embedded_fonts", "reading_line", "reading_line_full", "txt_reflow", "fallback_fonts"}, "reader", diagnostic) ||
-        !allowed_fields(toml_get(table, "display"), {"refresh_preset", "balanced_full_refresh_pages", "fast_full_refresh_pages", "dark_mode", "vcom_mv", "offset_x", "offset_y"}, "display", diagnostic) ||
+        !allowed_fields(toml_get(table, "display"), {"refresh_preset", "balanced_full_refresh_pages", "fast_full_refresh_pages", "dark_mode", "anti_aliasing", "vcom_mv", "offset_x", "offset_y"}, "display", diagnostic) ||
         !allowed_fields(toml_get(table, "library"), {"roots", "view", "sort", "folders"}, "library", diagnostic) ||
         !allowed_fields(toml_get(table, "dictionary"), {"enabled"}, "dictionary", diagnostic) ||
         !allowed_fields(toml_get(table, "system"), {"language", "update_channel"}, "system", diagnostic) ||
@@ -226,6 +226,19 @@ bool apply(toml_datum_t table, bool book, ReaderSettings& settings, ConfigDiagno
         diagnostic.detail = "expected boolean";
         if (value.type != TOML_BOOLEAN) return false;
         settings.dark_mode = value.u.boolean;
+    }
+    value = toml_seek(table, "display.anti_aliasing");
+    if (value.type != TOML_UNKNOWN) {
+        diagnostic.field = "display.anti_aliasing";
+        diagnostic.detail = "expected boolean";
+        if (value.type == TOML_BOOLEAN) {
+            settings.anti_aliasing = value.u.boolean;
+        } else {
+            std::string legacy_aa;
+            if (!string_value(value, legacy_aa) ||
+                (legacy_aa != "off" && legacy_aa != "medium" && legacy_aa != "high")) return false;
+            settings.anti_aliasing = (legacy_aa != "off");
+        }
     }
     value = toml_seek(table, "display.vcom_mv");
     if (value.type != TOML_UNKNOWN) {
@@ -661,6 +674,7 @@ SettingValues setting_values(const ReaderSettings& values, bool global = false) 
         fields.emplace_back("frontlight.brightness", std::to_string(values.frontlight_brightness));
         fields.emplace_back("frontlight.warmth", std::to_string(values.frontlight_warmth));
         fields.emplace_back("display.dark_mode", values.dark_mode ? "true" : "false");
+        fields.emplace_back("display.anti_aliasing", values.anti_aliasing ? "true" : "false");
         fields.emplace_back("display.vcom_mv", std::to_string(values.panel_vcom_mv));
         fields.emplace_back("display.offset_x", std::to_string(values.screen_offset_x));
         fields.emplace_back("display.offset_y", std::to_string(values.screen_offset_y));

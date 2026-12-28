@@ -299,12 +299,13 @@ template<class T> struct Pool {
 enum class Property : uint8_t {
     FontSize, LineHeight, Indent, MarginTop, MarginRight, MarginBottom, MarginLeft,
     PaddingTop, PaddingRight, PaddingBottom, PaddingLeft, Weight, FontStyle, Align, Hyphens,
-    Display, Float, VerticalAlign, Visibility, Decoration, BreakBefore, BreakAfter, BreakInside, Width, MaxWidth, FontFamily, Bleed, Count
+    Display, Float, VerticalAlign, Visibility, Decoration, TextTransform, BreakBefore, BreakAfter, BreakInside, Width, MaxWidth, FontFamily, Bleed, Count
 };
 constexpr size_t property_count = static_cast<size_t>(Property::Count);
-enum class Unit : uint8_t { Number, Px, Em, Rem, Percent, Pt, Keyword };
+enum class Unit : uint8_t { Number, Px, Em, Rem, Percent, Pt, Vh, Vw, Keyword };
 enum class Word : uint8_t { None, Initial, Inherit, Unset, Normal, Auto, Bold, Italic,
-    Start, Left, Right, Center, Justify, Inline, Block, Hidden, Visible, Underline, Always, Avoid, Manual, Super };
+    Start, Left, Right, Center, Justify, Inline, Block, Hidden, Visible, Underline, LineThrough, Always, Avoid, Manual, Super, Sub,
+    Uppercase, Lowercase, Capitalize };
 struct Value { float number = 0; Unit unit = Unit::Number; Word word = Word::None; };
 struct Declaration { Value value; Property property = Property::FontSize; bool important = false; };
 struct Atom { uint16_t offset = 0, bytes = 0; char kind = 0; };
@@ -452,11 +453,12 @@ Value bleed_value(const Token* tokens, std::size_t count) {
 constexpr std::string_view property_names[] = {
     "font-size", "line-height", "text-indent", "margin-top", "margin-right", "margin-bottom", "margin-left",
     "padding-top", "padding-right", "padding-bottom", "padding-left", "font-weight", "font-style", "text-align", "hyphens",
-    "display", "float", "vertical-align", "visibility", "text-decoration", "page-break-before", "page-break-after", "page-break-inside", "width", "max-width", "font-family"
+    "display", "float", "vertical-align", "visibility", "text-decoration", "text-transform", "page-break-before", "page-break-after", "page-break-inside", "width", "max-width", "font-family"
 };
 constexpr std::string_view word_names[] = {
     "none", "initial", "inherit", "unset", "normal", "auto", "bold", "italic", "start", "left", "right",
-    "center", "justify", "inline", "block", "hidden", "visible", "underline", "always", "avoid", "manual", "super"
+    "center", "justify", "inline", "block", "hidden", "visible", "underline", "line-through", "always", "avoid", "manual", "super", "sub",
+    "uppercase", "lowercase", "capitalize"
 };
 bool length_value(const Token& token, Value& value) {
     value.number = token.number;
@@ -465,9 +467,9 @@ bool length_value(const Token& token, Value& value) {
     if (token.kind == Kind::Percent) { value.unit = Unit::Percent; return true; }
     if (token.kind != Kind::Dimension) return false;
     Token unit; unit.kind = Kind::Ident; unit.raw = token.unit;
-    constexpr std::string_view units[] = {"px", "em", "rem", "pt"};
-    constexpr Unit values[] = {Unit::Px, Unit::Em, Unit::Rem, Unit::Pt};
-    for (size_t i = 0; i < 4; ++i) if (keyword(unit, units[i])) { value.unit = values[i]; return true; }
+    constexpr std::string_view units[] = {"px", "em", "rem", "pt", "vh", "vw"};
+    constexpr Unit values[] = {Unit::Px, Unit::Em, Unit::Rem, Unit::Pt, Unit::Vh, Unit::Vw};
+    for (size_t i = 0; i < 6; ++i) if (keyword(unit, units[i])) { value.unit = values[i]; return true; }
     return false;
 }
 bool property_value(Property property, const Token& token, Value& value) {
@@ -484,9 +486,10 @@ bool property_value(Property property, const Token& token, Value& value) {
             case Property::Hyphens: return value.word == Word::None || value.word == Word::Manual || value.word == Word::Auto;
             case Property::Display: return value.word == Word::None || value.word == Word::Inline || value.word == Word::Block;
             case Property::Float: return value.word == Word::None || value.word == Word::Left || value.word == Word::Right;
-            case Property::VerticalAlign: return value.word == Word::Super || value.word == Word::Normal;
+            case Property::VerticalAlign: return value.word == Word::Super || value.word == Word::Sub || value.word == Word::Normal;
             case Property::Visibility: return value.word == Word::Hidden || value.word == Word::Visible;
-            case Property::Decoration: return value.word == Word::None || value.word == Word::Underline;
+            case Property::Decoration: return value.word == Word::None || value.word == Word::Underline || value.word == Word::LineThrough;
+            case Property::TextTransform: return value.word == Word::None || value.word == Word::Uppercase || value.word == Word::Lowercase || value.word == Word::Capitalize;
             case Property::BreakBefore: case Property::BreakAfter:
                 return value.word == Word::Auto || value.word == Word::Always || value.word == Word::Avoid;
             case Property::BreakInside: return value.word == Word::Auto || value.word == Word::Avoid;
@@ -538,6 +541,10 @@ size_t declarations(TokenList& list, std::array<Declaration, 4>& output, const F
         return 4;
     }
     if (count != 3) return 0;
+    if (keyword(tokens[0], "text-align") && keyword(tokens[2], "justified")) {
+        output[0] = {{0, Unit::Keyword, Word::Justify}, Property::Align, important};
+        return 1;
+    }
     if (keyword(tokens[0], "display")) {
         if (keyword(tokens[2], "inline-block")) {
             output[0] = {{0, Unit::Keyword, Word::Inline}, Property::Display, important};
@@ -578,7 +585,7 @@ bool inherited(Property property) {
     return property == Property::FontSize || property == Property::LineHeight || property == Property::Indent ||
         property == Property::Weight || property == Property::FontStyle || property == Property::Align ||
         property == Property::Visibility || property == Property::FontFamily || property == Property::Bleed ||
-        property == Property::Hyphens;
+        property == Property::Hyphens || property == Property::TextTransform;
 }
 ComputedStyle base_style(const ComputedStyle* parent, const Context& context) {
     ComputedStyle result;
@@ -591,18 +598,21 @@ ComputedStyle base_style(const ComputedStyle* parent, const Context& context) {
         result.bold = parent->bold; result.italic = parent->italic; result.align = parent->align; result.hidden = parent->hidden;
         result.align_declared = parent->align_declared;
         result.hyphens = parent->hyphens;
+        result.text_transform = parent->text_transform;
         result.language = parent->language;
     }
     result.font_px = std::clamp(result.font_px, context.minimum_font_px, context.maximum_font_px);
     if (result.line_height_factor >= 0) result.line_height_px = result.font_px * result.line_height_factor;
     return result;
 }
-float pixels(Value value, float em, float root, float percent) {
+float pixels(Value value, float em, float root, float percent, float vw = 600.0f, float vh = 1080.0f) {
     switch (value.unit) {
     case Unit::Em: return value.number * em;
     case Unit::Rem: return value.number * root;
     case Unit::Percent: return value.number * percent / 100;
     case Unit::Pt: return value.number * (96.0f / 72.0f);
+    case Unit::Vh: return value.number * vh / 100.0f;
+    case Unit::Vw: return value.number * vw / 100.0f;
     default: return value.number;
     }
 }
@@ -643,9 +653,12 @@ Value computed_value(Property property, const ComputedStyle& style) {
     case Property::Hyphens: word = style.hyphens == Hyphens::None ? Word::None : style.hyphens == Hyphens::Auto ? Word::Auto : Word::Manual; break;
     case Property::Display: word = style.display == Display::None ? Word::None : style.display == Display::Block ? Word::Block : Word::Inline; break;
     case Property::Float: word = style.float_left ? Word::Left : Word::None; break;
-    case Property::VerticalAlign: word = style.superscript ? Word::Super : Word::Normal; break;
+    case Property::VerticalAlign: word = style.superscript ? Word::Super : style.subscript ? Word::Sub : Word::Normal; break;
     case Property::Visibility: word = style.hidden ? Word::Hidden : Word::Visible; break;
-    case Property::Decoration: word = style.underline ? Word::Underline : Word::None; break;
+    case Property::Decoration: word = style.underline ? Word::Underline : style.line_through ? Word::LineThrough : Word::None; break;
+    case Property::TextTransform: word = style.text_transform == TextTransform::Uppercase ? Word::Uppercase :
+        style.text_transform == TextTransform::Lowercase ? Word::Lowercase :
+        style.text_transform == TextTransform::Capitalize ? Word::Capitalize : Word::None; break;
     case Property::BreakBefore: case Property::BreakAfter: case Property::BreakInside: {
         const auto rule = property == Property::BreakBefore ? style.break_before : property == Property::BreakAfter ? style.break_after : style.break_inside;
         word = rule == Break::Always ? Word::Always : rule == Break::Avoid ? Word::Avoid : Word::Auto;
@@ -663,7 +676,7 @@ void resolve(const std::array<Winner, property_count>& winners, const ComputedSt
             result.box_percentages |= bit;
             return value.number;
         }
-        return pixels(value, result.font_px, context.root_font_px, context.containing_width_px);
+        return pixels(value, result.font_px, context.root_font_px, context.containing_width_px, context.containing_width_px, context.containing_height_px);
     };
     for (size_t i = 0; i < property_count; ++i) {
         if (!winners[i].set) continue;
@@ -679,13 +692,14 @@ void resolve(const std::array<Winner, property_count>& winners, const ComputedSt
         }
         if (property == Property::FontSize) {
             result.font_px = std::clamp(pixels(value, parent ? parent->font_px : context.initial_font_px,
-                                              context.root_font_px, parent ? parent->font_px : context.initial_font_px),
+                                              context.root_font_px, parent ? parent->font_px : context.initial_font_px,
+                                              context.containing_width_px, context.containing_height_px),
                                        context.minimum_font_px, context.maximum_font_px);
             if (result.line_height_factor >= 0) result.line_height_px = result.font_px * result.line_height_factor;
         } else if (property == Property::LineHeight) {
             result.line_height_factor = value.unit == Unit::Number ? value.number : value.unit == Unit::Keyword ? 1.2f : -1;
             result.line_height_px = result.line_height_factor >= 0 ? result.font_px * result.line_height_factor :
-                pixels(value, result.font_px, context.root_font_px, result.font_px);
+                pixels(value, result.font_px, context.root_font_px, result.font_px, context.containing_width_px, context.containing_height_px);
         } else if (property == Property::Indent) result.indent_px = box_length(value, ComputedStyle::indent_percent);
         else if (property == Property::Width) result.width_px = value.unit == Unit::Keyword ? -1 : box_length(value, ComputedStyle::width_percent);
         else if (property == Property::MaxWidth) result.max_width_px = value.unit == Unit::Keyword ? -1 : box_length(value, ComputedStyle::max_width_percent);
@@ -706,9 +720,12 @@ void resolve(const std::array<Winner, property_count>& winners, const ComputedSt
             case Property::Hyphens: result.hyphens = value.word == Word::None ? Hyphens::None : value.word == Word::Auto ? Hyphens::Auto : Hyphens::Manual; break;
             case Property::Display: result.display = value.word == Word::None ? Display::None : value.word == Word::Block ? Display::Block : Display::Inline; break;
             case Property::Float: result.float_left = value.word == Word::Left; break;
-            case Property::VerticalAlign: result.superscript = value.word == Word::Super; break;
+            case Property::VerticalAlign: result.superscript = value.word == Word::Super; result.subscript = value.word == Word::Sub; break;
             case Property::Visibility: result.hidden = value.word == Word::Hidden; break;
-            case Property::Decoration: result.underline = value.word == Word::Underline; break;
+            case Property::Decoration: result.underline = value.word == Word::Underline; result.line_through = value.word == Word::LineThrough; break;
+            case Property::TextTransform: result.text_transform = value.word == Word::Uppercase ? TextTransform::Uppercase :
+                value.word == Word::Lowercase ? TextTransform::Lowercase :
+                value.word == Word::Capitalize ? TextTransform::Capitalize : TextTransform::None; break;
             case Property::BreakBefore: case Property::BreakAfter: case Property::BreakInside: {
                 const auto rule = value.word == Word::Always ? Break::Always : value.word == Word::Avoid ? Break::Avoid : Break::Auto;
                 if (property == Property::BreakBefore) result.break_before = rule;
@@ -968,11 +985,11 @@ bool ComputedStyle::operator==(const ComputedStyle& other) const {
         return std::tie(style.font_px, style.line_height_px, style.line_height_factor, style.indent_px,
             style.margin_px, style.padding_px, style.width_px, style.max_width_px, style.box_percentages, style.display, style.align, style.break_before,
             style.break_after, style.break_inside, style.margin_auto, style.font_families, style.bleed,
-            style.hyphens, style.language);
+            style.hyphens, style.text_transform, style.language);
     };
     return bold == other.bold && italic == other.italic && underline == other.underline &&
-        hidden == other.hidden && align_declared == other.align_declared &&
-        float_left == other.float_left && superscript == other.superscript && fields(*this) == fields(other);
+        line_through == other.line_through && hidden == other.hidden && align_declared == other.align_declared &&
+        float_left == other.float_left && superscript == other.superscript && subscript == other.subscript && fields(*this) == fields(other);
 }
 
 StyleSheet::StyleSheet(Limits limits) : impl_(new(std::nothrow) Impl(limits)) {}

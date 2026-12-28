@@ -181,16 +181,20 @@ graphics::Page plan_author_content(graphics::Font& font, const Chapter& source, 
                             (selected.box_percentages & (css::ComputedStyle::padding_percent << idx) ? part.width / 100.f : scale);
                         return css_pixels(m + p, 1, lo, hi);
                     };
+                    const auto tt = selected.text_transform == css::TextTransform::Uppercase ? graphics::TextTransform::Uppercase :
+                        selected.text_transform == css::TextTransform::Lowercase ? graphics::TextTransform::Lowercase :
+                        selected.text_transform == css::TextTransform::Capitalize ? graphics::TextTransform::Capitalize :
+                        graphics::TextTransform::None;
                     return graphics::GlyphStyle{
                         css_pixels(selected.font_px, scale, 8, maximum_font),
                         css_pixels(selected.line_height_px, scale * line_scale, 1, 320),
-                        selected.bold, selected.italic, selected.underline,
+                        selected.bold, selected.italic, selected.underline, selected.line_through,
                         selected.hidden, selected.display == css::Display::None, selected.font_families, hyphens, english,
                         selected.float_left,
                         selected.float_left ? sel_margin(1, 0, part.width / 8) : 0,
                         selected.float_left ? sel_margin(3, 0, part.width / 4) : 0,
                         selected.float_left ? sel_margin(0, -part.width / 4, part.width / 4) : 0,
-                        selected.superscript};
+                        selected.superscript, selected.subscript, tt};
                 }};
             auto section = graphics::layout_page(font, std::u32string_view(source.text).substr(0, block->end),
                                                  cursor, part, collect, stop, &format, fonts);

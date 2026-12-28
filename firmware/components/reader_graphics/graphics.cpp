@@ -1139,11 +1139,45 @@ constexpr VietnameseVowels vietnamese_vowels[] = {
 bool has_same_glyph_style(const GlyphStyle& first, const GlyphStyle& next) {
     const auto fields = [](const GlyphStyle& style) {
         return std::tie(style.font_px, style.line_height, style.bold, style.italic,
-                        style.underline, style.hidden, style.omitted, style.font_families,
+                        style.underline, style.line_through, style.hidden, style.omitted, style.font_families,
                         style.hyphenation, style.english, style.float_left, style.float_gap_px,
-                        style.float_left_px, style.float_top_px, style.superscript);
+                        style.float_left_px, style.float_top_px, style.superscript, style.subscript,
+                        style.text_transform);
     };
     return fields(first) == fields(next);
+}
+
+char32_t to_upper_vi(char32_t c) {
+    if (c >= U'a' && c <= U'z') return c - 32;
+    if ((c >= 0x00E0 && c <= 0x00F6) || (c >= 0x00F8 && c <= 0x00FE)) return c - 0x20;
+    if (c >= 0x1EA0 && c <= 0x1EF9) return c & ~1U;
+    if ((c >= 0x0100 && c <= 0x0137) || (c >= 0x014A && c <= 0x0177)) return (c & 1U) ? c - 1 : c;
+    if (c == 0x01A1) return 0x01A0;
+    if (c == 0x01B0) return 0x01AF;
+    return c;
+}
+
+char32_t to_lower_vi(char32_t c) {
+    if (c >= U'A' && c <= U'Z') return c + 32;
+    if ((c >= 0x00C0 && c <= 0x00D6) || (c >= 0x00D8 && c <= 0x00DE)) return c + 0x20;
+    if (c >= 0x1EA0 && c <= 0x1EF9) return c | 1U;
+    if ((c >= 0x0100 && c <= 0x0137) || (c >= 0x014A && c <= 0x0177)) return (c & 1U) ? c : c + 1;
+    if (c == 0x01A0) return 0x01A1;
+    if (c == 0x01AF) return 0x01B0;
+    return c;
+}
+
+bool is_word_sep_vi(char32_t c) {
+    return c == 0 || c == U' ' || c == U'\t' || c == U'\n' || c == U'\r' || c == 0x00A0 ||
+           c == U'-' || c == U'–' || c == U'—' || c == U'/' || c == U'(' || c == U'[' ||
+           c == U'"' || c == U'\'' || c == 0x201C || c == 0x2018 || c == U'·' || c == U':';
+}
+
+char32_t apply_text_transform(char32_t c, TextTransform tt, char32_t prev) {
+    if (tt == TextTransform::Uppercase) return to_upper_vi(c);
+    if (tt == TextTransform::Lowercase) return to_lower_vi(c);
+    if (tt == TextTransform::Capitalize) return is_word_sep_vi(prev) ? to_upper_vi(c) : c;
+    return c;
 }
 
 LayoutGlyph compose_vietnamese_vowel(std::u32string_view text) {
@@ -1355,7 +1389,7 @@ Page layout_page(Font& font, std::u32string_view text, std::size_t start, const 
         if (candidate.line.width + advance - spec.width > compression) return false;
         candidate.line.include(scalar, source, advance, face, style, false, 0, inspect_script);
         candidate.hyphen = PositionedGlyph{scalar, source, 0, 0, style.font_px, advance, style.bold,
-                                         style.italic, style.underline, slot, true};
+                                         style.italic, style.underline, style.line_through, slot, true};
         return true;
     };
     const auto automatic_break = [&](std::size_t word_start, std::size_t overflow, const MeasuredLine& before_word,
@@ -1476,7 +1510,7 @@ Page layout_page(Font& font, std::u32string_view text, std::size_t start, const 
                         const int base = d.font_px * 3 < drop_max_px * 2 ? (drop_cap_top + d.ascender) : drop_baseline;
                         if (!d.hidden)
                             page.glyphs.push_back({d.scalar, d.index, dx, base, d.font_px, d.advance, d.bold,
-                                                  d.italic, d.underline, d.slot});
+                                                  d.italic, d.underline, false, d.slot});
                         dx += d.advance;
                     }
                 }
@@ -1535,7 +1569,7 @@ Page layout_page(Font& font, std::u32string_view text, std::size_t start, const 
                 glyph = composed_glyph(end, text.size(), source_scalar, format);
                 line_has_composed_vowel = line_has_composed_vowel || glyph.source_scalars > 1;
             }
-            const auto scalar = glyph.scalar;
+            const auto scalar = apply_text_transform(glyph.scalar, format.text_transform, previous == none ? U' ' : prior);
             const auto next = end + glyph.source_scalars;
             const bool legal_break = previous != none && break_after(prior, scalar);
             if (legal_break) {
@@ -1635,7 +1669,7 @@ Page layout_page(Font& font, std::u32string_view text, std::size_t start, const 
             if (line_control(source_scalar)) { previous = i; prior = source_scalar; continue; }
             const auto glyph = line_has_composed_vowel && has_vietnamese_mark(i, end, source_scalar) ?
                 composed_glyph(i, end, source_scalar, format) : LayoutGlyph{source_scalar};
-            const auto scalar = glyph.scalar;
+            const auto scalar = apply_text_transform(glyph.scalar, format.text_transform, previous == none ? U' ' : prior);
             const auto slot = select_slot(format.font_families, scalar);
             auto& face = font_for_slot(font, fonts, slot);
             if (!prepare_size(face, format.font_px)) break;
@@ -1654,9 +1688,10 @@ Page layout_page(Font& font, std::u32string_view text, std::size_t start, const 
             previous = i;
             prior = scalar;
             if (!format.hidden) {
-                const int glyph_baseline = format.superscript ? baseline - std::max(4, metrics.ascender / 3) : baseline;
+                const int glyph_baseline = format.superscript ? baseline - std::max(4, metrics.ascender / 3)
+                    : (format.subscript ? baseline + std::max(3, metrics.descender / 2 + 2) : baseline);
                 page.glyphs.push_back({scalar, i, x, glyph_baseline, format.font_px, advance, format.bold,
-                                      format.italic, format.underline, slot, false, glyph.source_scalars});
+                                      format.italic, format.underline, format.line_through, slot, false, glyph.source_scalars});
             }
             x += advance;
             i += glyph.source_scalars - 1;
@@ -1754,6 +1789,9 @@ bool render_page(Canvas& canvas, Font& font, const Page& page, std::uint8_t gray
             !face.draw(canvas, glyph.scalar, glyph.x, glyph.baseline, gray, glyph.bold, glyph.italic, page.weight_adjustment)) return false;
         if (glyph.underline && glyph.advance > 0)
             canvas.fill_rect(glyph.x, glyph.baseline + 2, glyph.advance, 1, gray);
+        if (glyph.line_through && glyph.advance > 0)
+            canvas.fill_rect(glyph.x, glyph.baseline - std::max(4, glyph.font_px * 3 / 10),
+                             glyph.advance, std::max(1, glyph.font_px / 18), gray);
     }
     const bool rendered = font.pixel_size() == page.font_px || font.set_pixel_size(page.font_px);
 #ifdef CONFIG_PICO_PAGE_LEGACY_PERF_LOG

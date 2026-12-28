@@ -210,7 +210,7 @@ struct PositionedGlyph {
     int baseline;
     int font_px;
     int advance = 0;
-    bool bold = false, italic = false, underline = false;
+    bool bold = false, italic = false, underline = false, line_through = false;
     std::uint8_t font_slot = 0;
     bool generated = false;  // The glyph shares a source index and cannot be selected independently.
     std::uint8_t source_scalars = 1;
@@ -255,9 +255,10 @@ std::optional<std::size_t> text_hit(const Page& page, int x, int y, bool nearest
 std::vector<SelectionBox> selection_boxes(const Page& page, std::size_t begin, std::size_t end);
 
 enum class TextAlign { Start, Left, Right, Center, Justify };
+enum class TextTransform : std::uint8_t { None, Uppercase, Lowercase, Capitalize };
 struct GlyphStyle {
     int font_px, line_height;
-    bool bold = false, italic = false, underline = false, hidden = false, omitted = false;
+    bool bold = false, italic = false, underline = false, line_through = false, hidden = false, omitted = false;
     std::uint16_t font_families = 0;
     Hyphenation hyphenation = Hyphenation::Manual;
     EnglishHyphenation english = EnglishHyphenation::None;
@@ -266,6 +267,8 @@ struct GlyphStyle {
     int float_left_px = 0;
     int float_top_px = 0;
     bool superscript = false;
+    bool subscript = false;
+    TextTransform text_transform = TextTransform::None;
 };
 struct StyledLayout {
     std::size_t block_start;
