@@ -138,6 +138,9 @@ jobs:
             echo "gh-pages ${TARGET_MANIFEST} already published for version $VERSION, skipping overwrite."
             exit 0
           fi
+          if [ "$IS_PRE" = "1" ]; then
+            rm -f /tmp/ota-pages/meta-page-*-beta*-metalio_e_ink4_plus.bin
+          fi
           cp build/ota-release/manifest.json "/tmp/ota-pages/${TARGET_MANIFEST}"
           cp build/ota-release/meta-page-*-metalio_e_ink4_plus.bin /tmp/ota-pages/
           cp build/metalio4plus/bootloader/bootloader.bin /tmp/ota-pages/flash/bootloader.bin
