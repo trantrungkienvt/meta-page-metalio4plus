@@ -146,6 +146,53 @@ jobs:
           cp build/metalio4plus/bootloader/bootloader.bin /tmp/ota-pages/flash/bootloader.bin
           cp build/metalio4plus/partition_table/partition-table.bin /tmp/ota-pages/flash/partition-table.bin
           cp build/metalio4plus/ota_data_initial.bin /tmp/ota-pages/flash/ota_data_initial.bin
+          python3 - <<'PY'
+          import json, os, re
+          root = "/tmp/ota-pages"
+          def clean_notes(raw):
+              lines = []
+              for ln in (raw or "").splitlines():
+                  s = ln.strip()
+                  if not s or s.startswith("##"):
+                      continue
+                  s = re.sub(r"^[-*•]\s*", "", s).replace("**", "")
+                  lines.append("• " + s)
+              return "\n".join(lines)
+          releases = []
+          latest = ""
+          for fname, is_beta in (("manifest.json", False), ("manifest-beta.json", True)):
+              p = os.path.join(root, fname)
+              if not os.path.isfile(p):
+                  continue
+              m = json.load(open(p, encoding="utf-8"))
+              ver = m.get("version", "")
+              if not ver:
+                  continue
+              if not is_beta:
+                  latest = ver
+              entry = {
+                  "version": ver,
+                  "published_at": m.get("published_at", ""),
+                  "file": f"meta-page-{ver}-metalio_e_ink4_plus.bin",
+                  "size": m.get("size", 0),
+                  "sha256": m.get("sha256", ""),
+                  "notes": clean_notes(m.get("notes", "")),
+                  "notes_vi": clean_notes(m.get("notes", "")),
+              }
+              if is_beta:
+                  entry["channel"] = "beta"
+              releases.append(entry)
+          if releases:
+              out = {
+                  "board": "metalio_e_ink4_plus",
+                  "layout": "ota7",
+                  "latest": latest or releases[0]["version"],
+                  "releases": releases,
+              }
+              with open(os.path.join(root, "releases.json"), "w", encoding="utf-8") as f:
+                  json.dump(out, f, ensure_ascii=False, indent=4)
+                  f.write("\n")
+          PY
           cd /tmp/ota-pages
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
