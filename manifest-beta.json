@@ -2,14 +2,14 @@
   "manifest": 2,
   "board": "metalio_e_ink4_plus",
   "layout": "ota7",
-  "version": "2.2.0-beta.6",
+  "version": "2.2.0-beta.7",
   "published_at": "2026-12-29",
-  "url": "https://raw.githubusercontent.com/trantrungkienvt/meta-page-metalio4plus/gh-pages/meta-page-2.2.0-beta.6-metalio_e_ink4_plus.bin",
+  "url": "https://raw.githubusercontent.com/trantrungkienvt/meta-page-metalio4plus/gh-pages/meta-page-2.2.0-beta.7-metalio_e_ink4_plus.bin",
   "size": 3924352,
-  "sha256": "f0162e880f6d9ee22bb68eeef4b0419f3599a16ee6d83388445b71584cbec567",
+  "sha256": "fadd577c219b1e017db902942b783c236f4d0fe4a3ec6ca393e05375475c8729",
   "data_schema": {
     "progress": 2,
     "config": 1
   },
-  "notes": "## Meta Page 2.2.0-beta.6\n\n- **Cử chỉ chuyển động lật trang:** Tối ưu Double-Tap mặt lưng cho cả máy trần & máy gắn ốp TPU (cửa sổ đa tỷ lệ 15 ms @ 400 Hz FIFO, Quiet Valley thích ứng & ngưỡng Tap #2 mượt hơn) + Lắc cổ tay (Wrist Flick).\n- **Trang kết sách toàn màn hình:** Hiển thị bìa lớn, thống kê đọc & mở nhanh tập tiếp theo."
+  "notes": "## Meta Page 2.2.0-beta.7\n\n- **Cử chỉ chuyển động lật trang:** Nâng cấp **Double-Tap mặt lưng v3** (khóa baseline trọng lực khi có xung, lọc cao tần không bóng ma, chỉ bắt cạnh lên & kiểm tra cùng chiều lực đẩy Z cho máy trần + ốp TPU) và giữ nguyên **Lắc cổ tay (Wrist Flick)** đang hoạt động tốt.\n- **Trang kết sách toàn màn hình:** Hiển thị bìa lớn, thống kê đọc & mở nhanh tập tiếp theo."
 }
