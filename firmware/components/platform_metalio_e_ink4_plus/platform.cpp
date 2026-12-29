@@ -1678,20 +1678,31 @@ bool present(const std::uint8_t* packed, std::size_t size, bool full_clean,
     EpdDrawError draw_result = EPD_DRAW_SUCCESS;
     epd_set_leading_skip(!clear && (page_waveform == PageWaveform::Gray16 ||
                                     page_waveform == PageWaveform::Gray8 ||
-                                    page_waveform == PageWaveform::MonoDu));
+                                    page_waveform == PageWaveform::Gray4 ||
+                                    page_waveform == PageWaveform::MonoDu ||
+                                    page_waveform == PageWaveform::MonoShortDu));
     if (clear) {
         epd_hl_waveform(&display, &MY_WAVEFORM);
         epd_clear();
         draw_result = epd_hl_update_screen_from_white(&display, MODE_GC16, temperature);
     } else {
-        // Balanced (Gray16): original Meta Page trimmed 16-gray GL16 (full black/white saturation).
-        // Fast (Gray8): 14-frame DU for ultra-responsive page turns.
+        // Balanced + AA ON (Gray16) / image pages (Gray8): trimmed 32-phase GL16 (preserve black + clean erasure).
+        // Fast + AA ON (Gray4): 22-phase 4-gray anti-aliased text waveform (~32% faster than GL32).
+        // Balanced + AA OFF (MonoDu): 17-phase DU14 + 3 white-maintenance tail (keeps paper bright).
+        // Fast + AA OFF (MonoShortDu): 8-phase short_du (maximum physical turn speed).
         const EpdWaveform* wf = my_waveform_fast() ? my_waveform_fast() : &MY_WAVEFORM;
         EpdDrawMode base_mode = MODE_GL16;
-        if ((page_waveform == PageWaveform::Gray8 || page_waveform == PageWaveform::MonoDu) &&
-            my_waveform_fast_du() != nullptr) {
-            wf = my_waveform_fast_du();
+        bool allow_skip_unchanged = changed_pixels_only;
+        if (page_waveform == PageWaveform::Gray4 && my_waveform_text4() != nullptr) {
+            wf = my_waveform_text4();
+            base_mode = MODE_GL16;
+        } else if (page_waveform == PageWaveform::MonoShortDu && my_waveform_short_du() != nullptr) {
+            wf = my_waveform_short_du();
             base_mode = MODE_DU;
+        } else if (page_waveform == PageWaveform::MonoDu && my_waveform_fast_du_clean() != nullptr) {
+            wf = my_waveform_fast_du_clean();
+            base_mode = MODE_DU;
+            allow_skip_unchanged = false;  // let the 3 white-maintenance tail phases refresh white background
         }
         epd_hl_waveform(&display, wf);
         const bool dark_frame = !region && size >= static_cast<std::size_t>(width / 2) * height &&
@@ -1699,7 +1710,7 @@ bool present(const std::uint8_t* packed, std::size_t size, bool full_clean,
             packed[size - width / 2] == 0x00u && packed[size - 1] == 0x00u;
         const auto mode = static_cast<EpdDrawMode>(
             base_mode |
-            (dark_frame ? MODE_EQUALIZE_BLACK : (changed_pixels_only ? MODE_SKIP_UNCHANGED : 0)));
+            (dark_frame ? MODE_EQUALIZE_BLACK : (allow_skip_unchanged ? MODE_SKIP_UNCHANGED : 0)));
         if (effective_region) {
             // Portrait {x, y, w, h} -> Native Landscape {xP=y, yP=width-x-w, wP=h, hP=w}.
             const EpdRect area{

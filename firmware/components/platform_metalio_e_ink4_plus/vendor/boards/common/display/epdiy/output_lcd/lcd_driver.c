@@ -49,6 +49,9 @@ int __DECLARE_RCC_ATOMIC_ENV __attribute__((unused));
 #include <esp_lcd_panel_rgb.h>
 #include <esp_private/gdma.h>
 #include <esp_timer.h>
+#if defined(CONFIG_IDF_TARGET_ESP32S31)
+#include <esp_ipc.h>
+#endif
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
 #include <freertos/task.h>
@@ -868,6 +871,17 @@ static void free_lcd_buffers() {
     }
 }
 
+static void install_lcd_interrupt(void* arg) {
+    esp_err_t* result = (esp_err_t*)arg;
+    const int flags = ESP_INTR_FLAG_IRAM | ESP_INTR_FLAG_INTRDISABLED | ESP_INTR_FLAG_SHARED
+                      | ESP_INTR_FLAG_LOWMED;
+    const uint32_t status = (uint32_t)lcd_ll_get_interrupt_status_reg(lcd.hal.dev);
+    *result = esp_intr_alloc_intrstatus(
+        LCD_PERIPH_PANEL.irq_id, flags, status, LCD_LL_EVENT_VSYNC_END | LCD_LL_EVENT_TRANS_DONE,
+        lcd_isr, NULL, &lcd.lcd_intr
+    );
+}
+
 /**
  * Initialize the LCD peripheral itself and install interrupts.
  */
@@ -909,18 +923,14 @@ static esp_err_t init_lcd_peripheral() {
 #endif
     ESP_RETURN_ON_ERROR(ret, TAG, "set source clock failed");
 
-    // Install one handler for the shared LCD source.  Registering VSYNC and
-    // TRANS_DONE separately let the first handler clear the second event before
-    // its shared handler observed it.
-    int flags = ESP_INTR_FLAG_IRAM | ESP_INTR_FLAG_INTRDISABLED | ESP_INTR_FLAG_SHARED
-                | ESP_INTR_FLAG_LOWMED;
-
-    int source = LCD_PERIPH_PANEL.irq_id;
-    uint32_t status = (uint32_t)lcd_ll_get_interrupt_status_reg(lcd.hal.dev);
-    ret = esp_intr_alloc_intrstatus(
-        source, flags, status, LCD_LL_EVENT_VSYNC_END | LCD_LL_EVENT_TRANS_DONE,
-        lcd_isr, NULL, &lcd.lcd_intr
-    );
+    #if defined(CONFIG_IDF_TARGET_ESP32S31)
+    // Core 0 PHY periodic tracking enters long critical sections; bind LCD & DMA ISRs to Core 1.
+    lcd.irq_core = portNUM_PROCESSORS - 1;
+    ESP_RETURN_ON_ERROR(esp_ipc_call_blocking(lcd.irq_core, install_lcd_interrupt, &ret),
+                        TAG, "install LCD interrupt IPC failed");
+    #else
+    install_lcd_interrupt(&ret);
+    #endif
     ESP_RETURN_ON_ERROR(ret, TAG, "install interrupt failed");
     #if defined(CONFIG_IDF_TARGET_ESP32S31)
     lcd.irq_core = esp_intr_get_cpu(lcd.lcd_intr);

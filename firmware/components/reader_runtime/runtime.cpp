@@ -593,7 +593,9 @@ Presentation present(pico_page::ReaderApp &app) {
         const bool use_effect = app.pending_frame()->purpose == pico_page::FramePurpose::Body &&
                                 selected != PageWaveform::Gray16;
         pico_page::platform::set_page_waveform(use_effect ? selected :
+            app.mono_short_du_page_update() ? PageWaveform::MonoShortDu :
             app.mono_du_page_update() ? PageWaveform::MonoDu :
+            app.gray4_page_update() ? PageWaveform::Gray4 :
             app.fast_page_updates() ? PageWaveform::Gray8 : PageWaveform::Gray16,
             app.pending_frame()->reverse_page_effect, app.pending_frame()->page_turn_origin);
         PP_DIAGNOSTIC(const auto frame_wait_started = esp_timer_get_time();)

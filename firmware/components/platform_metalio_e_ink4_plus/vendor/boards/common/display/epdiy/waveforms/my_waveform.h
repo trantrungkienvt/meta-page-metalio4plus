@@ -21,6 +21,12 @@ const EpdWaveform* my_waveform_short_du(void);
 /** @brief 获取快速档普通局刷使用的十四相 DU 波形 */
 const EpdWaveform* my_waveform_fast_du(void);
 
+/** @brief 获取带 3 相白底维护尾部的 17 相 DU 波形（均衡+关闭抗锯齿，防连翻发灰） */
+const EpdWaveform* my_waveform_fast_du_clean(void);
+
+/** @brief 获取 22 相 4 级灰抗锯齿文字波形（快速+开启抗锯齿，参考 KiikoRead 0.6.0） */
+const EpdWaveform* my_waveform_text4(void);
+
 /** @brief 获取黑白切页的条带擦白与重绘波形 */
 const EpdWaveform* my_waveform_wipe_reveal(void);
 

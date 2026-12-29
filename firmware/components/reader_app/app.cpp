@@ -322,6 +322,18 @@ const graphics::Canvas &ReaderApp::canvas() const {
         }
         return impl_->dark_canvas;
     }
+    if (gray4_page_update()) {
+        static constexpr std::uint8_t kQ4[16] = {0, 0, 0, 5, 5, 5, 5, 5, 10, 10, 10, 10, 10, 15, 15, 15};
+        impl_->dark_canvas = impl_->canvas;
+        auto* p = impl_->dark_canvas.data();
+        const auto n = impl_->dark_canvas.pixels().size();
+        for (std::size_t i = 0; i < n; ++i) {
+            const std::uint8_t lo = kQ4[p[i] & 0x0Fu];
+            const std::uint8_t hi = kQ4[p[i] >> 4];
+            p[i] = static_cast<std::uint8_t>(lo | (hi << 4));
+        }
+        return impl_->dark_canvas;
+    }
     if (!impl_->dark_canvas.pixels().empty()) impl_->dark_canvas = graphics::Canvas(0, 0);
     return impl_->canvas;
 }
@@ -438,6 +450,16 @@ bool ReaderApp::mono_du_page_update() const {
     if (impl_->pending->refresh == RefreshIntent::FullClean) return false;
     if (impl_->settings.anti_aliasing || impl_->settings.dark_mode) return false;
     if (impl_->settings.refresh_preset != "balanced" && impl_->settings.refresh_preset != "fast") return false;
+    return impl_->page.images.empty();
+}
+bool ReaderApp::mono_short_du_page_update() const {
+    return mono_du_page_update() && impl_->settings.refresh_preset == "fast";
+}
+bool ReaderApp::gray4_page_update() const {
+    if (!impl_->pending || impl_->pending->purpose != FramePurpose::Body) return false;
+    if (impl_->pending->refresh == RefreshIntent::FullClean) return false;
+    if (!impl_->settings.anti_aliasing || impl_->settings.dark_mode) return false;
+    if (impl_->settings.refresh_preset != "fast") return false;
     return impl_->page.images.empty();
 }
 bool ReaderApp::has_reading_footer() const { return !impl_->settings.fullscreen_reading; }
