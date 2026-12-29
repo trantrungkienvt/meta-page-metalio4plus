@@ -1,10 +1,6 @@
-## Meta Page 2.3.0-beta.2
+## Meta Page 2.3.0-beta.3
 
-- **Tối ưu tốc độ lật trang toàn diện (Gói A — giảm ~120–190 ms tổng độ trễ, giữ nguyên 100% chất lượng chữ & an toàn nắng):**
-  - **Nhấn-là-lật (Trigger-on-Press):** Phím cứng `Vol+`/`Vol-` và 2 phím cảm ứng viền dưới khi đang đọc sách kích hoạt lật trang ngay lúc nhấn xuống (không chờ nhả tay, tiết kiệm ~70–110 ms), giảm debounce nút cứng xuống 15 ms.
-  - **Chạy song song nạp nguồn TPS65185 (Overlap):** Khởi động mạch nâng áp HV ngầm trong lúc CPU xoay ảnh & tính diff, ẩn ~15–22 ms chờ nguồn; vẫn ngắt cao áp ở 0 ms khi dừng đọc ngoài nắng.
-  - **Gộp xoay ảnh + LUT 1-Pass:** Xóa bỏ bước sao chép `dark_canvas` 415 KB và quét `region_unchanged` thừa trên nền sáng (tiết kiệm ~12–20 ms & 415 KB PSRAM).
-  - **Bỏ quét `leading_skip` 831 KB thừa** trên `Gray4`, `DU17`, `short_du` (tiết kiệm ~10–15 ms).
-  - **Cache nhiệt độ màn hình 60 giây** (bỏ poll ADC I²C trên từng trang, tiết kiệm ~5–15 ms).
-  - **Hạ `prefill` xuống 64 dòng** + cắt I²C `probe/REVID` lặp lại & hạ `WAKEUP_DELAY` xuống 2 ms (tiết kiệm ~6–10 ms).
-  - **Giữ nguồn HV khi lật liên tiếp:** Chỉ giữ qua trang kế khi đã có lệnh lật trang xếp hàng sẵn (~30 ms nhanh hơn khi lật nhanh nhiều trang); tự ngắt ngay khi rảnh.
+- **Xung lật trang Direct Zero-Blink (hết nháy trắng, chữ mới hiện ngay từ Frame 0):**
+  - **Balanced + Anti-aliasing ON (`Text16` 19 phase ≈ 223 ms, giảm 41% từ 376 ms):** Xóa chữ cũ (`18W`) và vẽ chữ mới (`14B`) chạy **đồng thời ngay từ `t = 0 ms`** (xóa sổ hoàn toàn khoảng trắng ~153 ms gây nháy ở `GL32`), mọi mức xám khử răng cưa đi thẳng 1 chiều (bỏ chớp đen `10..14→15` và bỏ đảo cực viền chữ), giữ nền giấy `15→15 = 0` tuyệt đối. Trang có ảnh minh họa vẫn tự động dùng `GL32` đầy đủ.
+  - **Fast + Anti-aliasing ON (`Text4` 15 phase ≈ 176 ms, giảm từ 259 ms):** Nâng cấp sang bảng 4 mức xám `{0, 5, 10, 15}` đẩy thẳng 1 chiều hoàn toàn từ `t = 0 ms`, cực nhanh và không nháy.
+- **Bắt cả sườn lên khi nhấc tay cảm ứng (`TOUCH_INT_PIN ANYEDGE`):** Giảm thêm 5–10 ms độ trễ phản hồi chạm màn hình.

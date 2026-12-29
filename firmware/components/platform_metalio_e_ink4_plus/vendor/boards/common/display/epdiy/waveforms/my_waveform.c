@@ -285,12 +285,12 @@ static const EpdWaveform s_fast_du_clean_waveform = {
 };
 const EpdWaveform* my_waveform_fast_du_clean(void) { return &s_fast_du_clean_waveform; }
 
-// 22-phase 4-gray anti-aliased text waveform ({0, 5, 10, 15}), inspired by KiikoRead 0.6.0:
-// ~32% faster than 32-phase GL16 while preserving smooth anti-aliased text edges and
-// full 18-phase black/white endpoint drive; all equal pairs (including 15->15) hold (zero flicker).
-static uint8_t s_text4_data[22][16][4];
+// 15-phase Direct Zero-Blink 4-gray anti-aliased text waveform ({0, 5, 10, 15}):
+// Simultaneous erase/draw from frame 0, strictly monotonic 1-way gray transitions
+// (no black pre-flash, no overshoot reversal, zero background 15->15 flicker, ~176 ms).
+static uint8_t s_text4_data[15][16][4];
 static const EpdWaveformPhases s_text4_phases = {
-    .phases=22, .phase_times=NULL, .luts=(const uint8_t*)s_text4_data,
+    .phases=15, .phase_times=NULL, .luts=(const uint8_t*)s_text4_data,
 };
 static const EpdWaveformPhases* s_text4_ranges[] = { &s_text4_phases };
 static const EpdWaveformMode s_text4_mode = {
@@ -302,6 +302,25 @@ static const EpdWaveform s_text4_waveform = {
     .mode_data=s_text4_modes, .temp_intervals=my_waveform_intervals,
 };
 const EpdWaveform* my_waveform_text4(void) { return &s_text4_waveform; }
+
+// 19-phase Direct Zero-Blink 16-gray anti-aliased text waveform (Balanced + AA ON):
+// Eliminates GL32's 153 ms blank-white gap (0->15 and 15->0 start together at frame 0),
+// removes 10..14->15 black pre-flash & 15->gray black overshoot, and keeps paper (15->15)
+// completely untouched (~223 ms total; new text reaches full black by ~165 ms).
+static uint8_t s_text16_data[19][16][4];
+static const EpdWaveformPhases s_text16_phases = {
+    .phases=19, .phase_times=NULL, .luts=(const uint8_t*)s_text16_data,
+};
+static const EpdWaveformPhases* s_text16_ranges[] = { &s_text16_phases };
+static const EpdWaveformMode s_text16_mode = {
+    .type=5, .temp_ranges=1, .range_data=s_text16_ranges,
+};
+static const EpdWaveformMode* s_text16_modes[] = { &s_text16_mode };
+static const EpdWaveform s_text16_waveform = {
+    .num_modes=1, .num_temp_ranges=1,
+    .mode_data=s_text16_modes, .temp_intervals=my_waveform_intervals,
+};
+const EpdWaveform* my_waveform_text16(void) { return &s_text16_waveform; }
 // Binary page navigation: each band starts one phase later. The target nibble
 // holds the band, and the source nibble holds old/new binary flags. Index 15
 // keeps existing white pixels and the border undriven.
@@ -405,29 +424,74 @@ static void short_du_build(void) {
         memset(s_fast_du_clean_data[f][15], 0xAA, 4);  // push all white targets (including 15->15)
     }
 
-    // Build 22-phase 4-gray text waveform ({0, 5, 10, 15}): 18 active + 4 settle holds
+    // Calibrated E0470A14-AF monotonic direct curves (derived from factory GL16 tail W & short_du 7B / DU14 13B):
+    // kDarkFromWhite[to]: direct B pulses from white (15 -> to) with zero black overshoot.
+    // kLightFromBlack[to]: direct W pulses from black (0 -> to) matching factory GL16 tail counts.
+    static const int kDarkFromWhite[16]  = {14, 11, 9, 7, 6, 5, 4, 4, 3, 3, 2, 2, 2, 1, 1, 0};
+    static const int kLightFromBlack[16] = { 0,  1, 2, 2, 3, 3, 3, 4, 4, 5, 5, 6, 7, 8, 10, 18};
+
+    // 1) 19-phase Direct Zero-Blink 16-gray text waveform (Balanced + AA ON):
+    //    18 active + 1 settle hold. 0->15 (18W) and 15->0 (14B) launch together at frame 0.
+    memset(s_text16_data, 0, sizeof(s_text16_data));
+    for (int from = 0; from < 16; ++from) {
+        for (int to = 0; to < 16; ++to) {
+            if (to == from) continue;  // hold all equal pairs (zero white background twitch)
+            if (to == 15) {
+                int w = 18 - (from * 10) / 14;
+                if (w < 8) w = 8;
+                if (w > 18) w = 18;
+                for (int f = 0; f < w; ++f) lut_or(s_text16_data, f, to, from, 2);
+            } else if (to == 0) {
+                int b = 14 - ((15 - from) * 10) / 15;
+                if (b < 4) b = 4;
+                if (b > 14) b = 14;
+                for (int f = 0; f < b; ++f) lut_or(s_text16_data, f, to, from, 1);
+            } else if (to < from) {
+                int b = kDarkFromWhite[to] - kDarkFromWhite[from];
+                if (b < 1) b = 1;
+                if (b > 12) b = 12;
+                for (int f = 0; f < b; ++f) lut_or(s_text16_data, f, to, from, 1);
+            } else {
+                int w = kLightFromBlack[to] - kLightFromBlack[from];
+                if (w < 1) w = 1;
+                if (w > 12) w = 12;
+                for (int f = 0; f < w; ++f) lut_or(s_text16_data, f, to, from, 2);
+            }
+        }
+    }
+    // Gentle black-on-black reinforce (3 phases near end of black window, zero white erase)
+    for (int f = 11; f < 14; ++f) lut_or(s_text16_data, f, 0, 0, 1);
+
+    // 2) 15-phase Direct Zero-Blink 4-gray text waveform ({0, 5, 10, 15}) for Fast + AA ON:
+    //    14 active + 1 settle hold (~176 ms). Strictly monotonic 1-way drive from frame 0.
     memset(s_text4_data, 0, sizeof(s_text4_data));
     static const int kTargets[4] = {0, 5, 10, 15};
     for (int from = 0; from < 16; ++from) {
         for (int ti = 0; ti < 4; ++ti) {
             const int to = kTargets[ti];
-            if (to == from) continue;  // hold all equal pairs (zero background flicker)
-            if (to == 0) {
-                for (int f = 0; f < 18; ++f) lut_or(s_text4_data, f, to, from, 1);
-            } else if (to == 15) {
-                for (int f = 0; f < 18; ++f) lut_or(s_text4_data, f, to, from, 2);
-            } else if (from == 15) {
-                // Smooth anti-aliased edge on white paper: short black push (6 for dark gray 5, 3 for light gray 10)
-                const int push_n = (to == 5) ? 6 : 3;
-                for (int f = 0; f < push_n; ++f) lut_or(s_text4_data, f, to, from, 1);
+            if (to == from) continue;
+            if (to == 15) {
+                int w = 14 - (from * 7) / 14;
+                if (w < 7) w = 7;
+                if (w > 14) w = 14;
+                for (int f = 0; f < w; ++f) lut_or(s_text4_data, f, to, from, 2);
+            } else if (to == 0) {
+                int b = 12 - ((15 - from) * 8) / 15;
+                if (b < 4) b = 4;
+                if (b > 12) b = 12;
+                for (int f = 0; f < b; ++f) lut_or(s_text4_data, f, to, from, 1);
+            } else if (to < from) {
+                int b = kDarkFromWhite[to] - kDarkFromWhite[from];
+                if (b < 1) b = 1;
+                if (b > 10) b = 10;
+                for (int f = 0; f < b; ++f) lut_or(s_text4_data, f, to, from, 1);
             } else {
-                // Mid-gray from dark/other gray: 12 black reset + short white settle (3 for gray 5, 5 for gray 10)
-                const int w_n = (to == 5) ? 3 : 5;
-                for (int f = 0; f < 12; ++f) lut_or(s_text4_data, f, to, from, 1);
-                for (int f = 12; f < 12 + w_n; ++f) lut_or(s_text4_data, f, to, from, 2);
+                int w = kLightFromBlack[to] - kLightFromBlack[from];
+                if (w < 1) w = 1;
+                if (w > 10) w = 10;
+                for (int f = 0; f < w; ++f) lut_or(s_text4_data, f, to, from, 2);
             }
         }
     }
-    // Gentle black-on-black reinforce (4 phases at end of active window, no white erase)
-    for (int f = 14; f < 18; ++f) lut_or(s_text4_data, f, 0, 0, 1);
+    for (int f = 9; f < 12; ++f) lut_or(s_text4_data, f, 0, 0, 1);
 }

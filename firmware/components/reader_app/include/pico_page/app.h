@@ -260,6 +260,7 @@ class ReaderApp {
     bool mono_du_page_update() const;
     bool mono_short_du_page_update() const;
     bool gray4_page_update() const;
+    bool text16_page_update() const;
     bool has_reading_footer() const;
     /** Volatile experimental selection; shared by the UI and diagnostic console. */
     PageEffect page_effect() const;

@@ -468,6 +468,13 @@ bool ReaderApp::gray4_page_update() const {
     if (impl_->settings.refresh_preset != "fast") return false;
     return impl_->page.images.empty();
 }
+bool ReaderApp::text16_page_update() const {
+    if (!impl_->pending || impl_->pending->purpose != FramePurpose::Body) return false;
+    if (impl_->pending->refresh == RefreshIntent::FullClean) return false;
+    if (!impl_->settings.anti_aliasing || impl_->settings.dark_mode) return false;
+    if (impl_->settings.refresh_preset != "balanced") return false;
+    return impl_->page.images.empty();
+}
 bool ReaderApp::has_reading_footer() const { return !impl_->settings.fullscreen_reading; }
 PageEffect ReaderApp::page_effect() const { return impl_->page_effect; }
 void ReaderApp::set_page_effect(PageEffect effect) {

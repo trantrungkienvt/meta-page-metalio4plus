@@ -596,6 +596,7 @@ Presentation present(pico_page::ReaderApp &app) {
             app.mono_short_du_page_update() ? PageWaveform::MonoShortDu :
             app.mono_du_page_update() ? PageWaveform::MonoDu :
             app.gray4_page_update() ? PageWaveform::Gray4 :
+            app.text16_page_update() ? PageWaveform::Text16 :
             app.fast_page_updates() ? PageWaveform::Gray8 : PageWaveform::Gray16,
             app.pending_frame()->reverse_page_effect, app.pending_frame()->page_turn_origin,
             app.dark_canvas_active());

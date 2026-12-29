@@ -1496,7 +1496,7 @@ bool initialize(std::string& error) {
     tp_int_cfg.pin_bit_mask = 1ULL << static_cast<unsigned>(TOUCH_INT_PIN);
     tp_int_cfg.mode = GPIO_MODE_INPUT;
     tp_int_cfg.pull_up_en = GPIO_PULLUP_ENABLE;
-    tp_int_cfg.intr_type = GPIO_INTR_NEGEDGE;
+    tp_int_cfg.intr_type = GPIO_INTR_ANYEDGE;
     gpio_config(&tp_int_cfg);
 
     input_events = xQueueCreate(16, sizeof(Event));
@@ -1754,14 +1754,18 @@ bool present(const std::uint8_t* packed, std::size_t size, bool full_clean,
         epd_clear();
         draw_result = epd_hl_update_screen_from_white(&display, MODE_GC16, temperature);
     } else {
-        // Balanced + AA ON (Gray16) / image pages (Gray8): trimmed 32-phase GL16 (preserve black + clean erasure).
-        // Fast + AA ON (Gray4): 22-phase 4-gray anti-aliased text waveform (~32% faster than GL32).
+        // Balanced + AA ON (Text16): 19-phase Direct Zero-Blink 16-gray text (simultaneous erase/draw from frame 0, ~223 ms).
+        // Fast + AA ON (Gray4): 15-phase Direct Zero-Blink 4-gray text (strictly monotonic 1-way, ~176 ms).
+        // Image pages / UI / Dark Mode (Gray16/Gray8): trimmed 32-phase GL16.
         // Balanced + AA OFF (MonoDu): 17-phase DU14 + 3 white-maintenance tail (keeps paper bright).
         // Fast + AA OFF (MonoShortDu): 8-phase short_du (maximum physical turn speed).
         const EpdWaveform* wf = my_waveform_fast() ? my_waveform_fast() : &MY_WAVEFORM;
         EpdDrawMode base_mode = MODE_GL16;
         bool allow_skip_unchanged = changed_pixels_only;
-        if (page_waveform == PageWaveform::Gray4 && my_waveform_text4() != nullptr) {
+        if (page_waveform == PageWaveform::Text16 && my_waveform_text16() != nullptr) {
+            wf = my_waveform_text16();
+            base_mode = MODE_GL16;
+        } else if (page_waveform == PageWaveform::Gray4 && my_waveform_text4() != nullptr) {
             wf = my_waveform_text4();
             base_mode = MODE_GL16;
         } else if (page_waveform == PageWaveform::MonoShortDu && my_waveform_short_du() != nullptr) {
