@@ -2,14 +2,14 @@
   "manifest": 2,
   "board": "metalio_e_ink4_plus",
   "layout": "ota7",
-  "version": "2.2.0",
+  "version": "2.3.0-beta.1",
   "published_at": "2026-12-29",
-  "url": "https://raw.githubusercontent.com/trantrungkienvt/meta-page-metalio4plus/gh-pages/meta-page-2.2.0-metalio_e_ink4_plus.bin",
-  "size": 3924352,
-  "sha256": "c48632a3c7844fc26054486df2d912d861db8ed9b4feee62bedabf3b7575725e",
+  "url": "https://raw.githubusercontent.com/trantrungkienvt/meta-page-metalio4plus/gh-pages/meta-page-2.3.0-beta.1-metalio_e_ink4_plus.bin",
+  "size": 3925728,
+  "sha256": "5c9dc5d1f91280955e3d33451867ca965f6ef4568b3e63857b892070b094b690",
   "data_schema": {
     "progress": 2,
     "config": 1
   },
-  "notes": "## Meta Page 2.2.0\n\n- **Cử chỉ chuyển động lật trang (SC7A20H):** Double-Tap mặt lưng v3 (400 Hz FIFO tối ưu cho cả máy trần & ốp TPU) và Lắc cổ tay (Wrist Flick) tùy chỉnh trong **Controls & Touch**.\n- **Trang kết sách toàn màn hình (Book Finished):** Bìa lớn, thống kê thời gian đọc / số trang / 100% và nút mở nhanh **Next Book** (`Title - Author`).\n- **Khử răng cưa (Anti-aliasing On/Off):** Bật/tắt trong **Settings → Reading** và **Mode** trong trình đọc; khi tắt ở Balanced/Fast dùng 1-bit `MODE_DU` nhanh ~2x trên trang chữ thuần.\n- **CSS EPUB nâng cao:** Hỗ trợ `text-transform` đủ dấu tiếng Việt (`uppercase` / `lowercase` / `capitalize`), đơn vị `vh`/`vw`, `text-align: justified`, gạch ngang `line-through` và chỉ số dưới `sub`.\n- **Pin & Giao diện:** Thống kê **Battery & Hourly Usage (24h)**, đổi nhãn **Header & Footer**, **Controls & Touch** dạng drop-list (thêm `None`, Orange Dot mặc định `Library`), Library mặc định `Grid` và canh giữa `%` màn khóa Stack."
+  "notes": "## Meta Page 2.3.0-beta.1\n\n- **Nâng cấp toàn diện 4 chế độ lật trang E-Ink (tổng hợp KiikoRead 0.6.0 & CloudZao v2.0.93):**\n  - **Balanced + Anti-aliasing ON:** Giữ 32 phase `GL16` mượt, thêm bỏ tẩy `0→0` giúp chữ đen sâu không nhấp nháy.\n  - **Fast + Anti-aliasing ON:** Bảng mới **4-Gray 22 phase** (~260 ms, nhanh hơn Balanced ~32% mà vẫn có khử răng cưa mịn; trang có ảnh tự động về 16 mức xám).\n  - **Balanced + Anti-aliasing OFF:** Nâng lên **17 phase (`DU14` + 3 phase đẩy trắng nền)** giúp nền giấy trắng bền hơn khi lật liên tục nhiều trang.\n  - **Fast + Anti-aliasing OFF:** Dùng **`short_du` 8 phase** (~100 ms) đạt tốc độ lật trang cực đại.\n- **Tách ngắt LCD + DMA sang Core 1 (ESP32-S31):** Quét màn hình đều nhịp hơn, giảm khựng khi Wi-Fi/PHY hoạt động trên Core 0 (vẫn ngắt cao áp TPS65185 ở 0 ms chống xạm ngoài nắng)."
 }
