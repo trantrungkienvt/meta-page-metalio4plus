@@ -37,7 +37,6 @@ static constexpr uint8_t kAoi1CfgVal = 0x2A;  // OR：XHIE|YHIE|ZHIE
 static constexpr uint8_t kAoi1ThsVal = 0x10;  // ±2g 约 16mg/LSB → ~256mg
 static constexpr uint8_t kAoi1DurVal = 0x00;
 static constexpr uint8_t kAoi1IaMask = 0x40;  // AOI1_SRC.IA
-static constexpr float kMgPerLsb = 1.0f;
 static constexpr int kI2cTimeoutMs = 100;
 static constexpr int kProbeTimeoutMs = 100;
 static constexpr uint8_t kWhoAmIKnown[] = {0x11, 0x33, 0x32, 0x44};
@@ -96,9 +95,9 @@ bool Sc7a20h::ReadAccelMg(int& ax, int& ay, int& az) {
     const int16_t rx = static_cast<int16_t>((buf[1] << 8) | buf[0]);
     const int16_t ry = static_cast<int16_t>((buf[3] << 8) | buf[2]);
     const int16_t rz = static_cast<int16_t>((buf[5] << 8) | buf[4]);
-    ax = static_cast<int>((rx >> 4) * kMgPerLsb);
-    ay = static_cast<int>((ry >> 4) * kMgPerLsb);
-    az = static_cast<int>((rz >> 4) * kMgPerLsb);
+    ax = static_cast<int>(rx >> 4);
+    ay = static_cast<int>(ry >> 4);
+    az = static_cast<int>(rz >> 4);
     return true;
 }
 
@@ -142,17 +141,28 @@ int Sc7a20h::ReadFifoSamples(SampleMg* out, int max_count) {
     if (count == 0) {
         return 0;
     }
-    // If FIFO has more samples than caller buffer, drain oldest overflow samples first
-    while (count > max_count) {
-        int dx = 0, dy = 0, dz = 0;
-        if (!ReadAccelMg(dx, dy, dz)) break;
+    // Pop 6 bytes (0x28..0x2D) per FIFO entry: Silan SC7A20H requires separate 6-byte reads
+    // (multi-sample >6B burst can increment into 0x2E/0x2F on some SC7A20H silicon revisions).
+    uint8_t raw[6];
+    int discard = count > max_count ? (count - max_count) : 0;
+    while (discard > 0) {
+        if (!ReadRegs(static_cast<uint8_t>(kRegOutXL | kAutoIncMask), raw, sizeof(raw))) {
+            return 0;
+        }
+        --discard;
         --count;
     }
     int n = 0;
     for (int i = 0; i < count && n < max_count; ++i) {
-        if (!ReadAccelMg(out[n].ax, out[n].ay, out[n].az)) {
+        if (!ReadRegs(static_cast<uint8_t>(kRegOutXL | kAutoIncMask), raw, sizeof(raw))) {
             break;
         }
+        const int16_t rx = static_cast<int16_t>((raw[1] << 8) | raw[0]);
+        const int16_t ry = static_cast<int16_t>((raw[3] << 8) | raw[2]);
+        const int16_t rz = static_cast<int16_t>((raw[5] << 8) | raw[4]);
+        out[n].ax = static_cast<int>(rx >> 4);
+        out[n].ay = static_cast<int>(ry >> 4);
+        out[n].az = static_cast<int>(rz >> 4);
         ++n;
     }
     return n;

@@ -346,23 +346,22 @@ constexpr TickType_t kMotionSamplePeriod = pdMS_TO_TICKS(10);
 constexpr TickType_t kIdleSamplePeriod = pdMS_TO_TICKS(40);
 constexpr int kSettleSamples = 30;
 
-// SC7A20H Motion Gesture state (Double-Tap Back v2 + Wrist Flick)
+// SC7A20H Motion Gesture state (Double-Tap Back v3 @ 400Hz + Wrist Flick v2 @ 200Hz)
 std::atomic<int> motion_mode{0};         // 0=off, 1=double-tap back, 2=wrist flick
 std::atomic<int> motion_sensitivity{2};  // 1=soft, 2=normal, 3=firm
+std::uint64_t motion_sample_idx = 0;     // Exact crystal-paced FIFO sample clock (zero RTOS jitter)
 enum class TapState { Idle, Peak1, Valley, Armed2 };
 TapState tap_state = TapState::Idle;
-std::int64_t tap_first_us = 0;
-std::int64_t tap_rearm_us = 0;
-std::int64_t motion_lockout_until = 0;
+std::uint64_t tap_first_idx = 0;
+std::uint64_t tap_rearm_idx = 0;
+std::uint64_t motion_lockout_idx = 0;
 std::int64_t last_touch_us = 0;
 int valley_quiet_samples = 0;
 int tap1_peak_z = 0;
+int tap1_sign = 0;  // +1 or -1 initial Z push direction
 int acc_hist_count = 0;
-constexpr int kRawHistSize = 6;  // 15ms raw history at 400Hz (catches both 3ms bare & 15ms TPU-damped taps)
-int acc_raw_x[kRawHistSize]{};
-int acc_raw_y[kRawHistSize]{};
-int acc_raw_z[kRawHistSize]{};
-int acc_raw_idx = 0;
+int hz_prev1 = 0, hz_prev2 = 0, hz_prev3 = 0;
+int hx_prev1 = 0, hy_prev1 = 0;
 int acc_bx = 0, acc_by = 0, acc_bz = 0;
 constexpr int kAccRingSize = 80;  // 200ms history at 400Hz
 int acc_ring_bx[kAccRingSize]{};
@@ -370,6 +369,7 @@ int acc_ring_by[kAccRingSize]{};
 int acc_ring_bz[kAccRingSize]{};
 int acc_ring_idx = 0;
 int tap1_bx = 0, tap1_by = 0, tap1_bz = 0;
+// Wrist Flick (proven v1 @ 200Hz)
 enum class FlickState { Idle, Tilted };
 FlickState flick_state = FlickState::Idle;
 bool flick_init = false;
@@ -845,7 +845,8 @@ void sample_inputs(void*) {
                     fast = kSettleSamples;
                     last_touch_us = now;
                     tap_state = TapState::Idle;
-                    tap_first_us = 0;
+                    tap_first_idx = 0;
+                    tap1_peak_z = 0;
                     valley_quiet_samples = 0;
                     flick_state = FlickState::Idle;
                 }
@@ -889,19 +890,30 @@ void sample_inputs(void*) {
             }
         }
 
-        // 1b. Drain SC7A20H 32-slot hardware Stream FIFO (400Hz for Double-Tap, 200Hz for Wrist Flick).
+        // 1b. Drain SC7A20H 32-slot hardware Stream FIFO (400Hz for Double-Tap v3, 200Hz for Wrist Flick v2).
         const int m_mode = motion_mode.load(std::memory_order_relaxed);
         const int dt_lvl = motion_sensitivity.load(std::memory_order_relaxed);
-        if (m_mode > 0 && Sc7a20h::GetInstance().IsPresent() && !touched_now && active.kind == EventKind::None) {
-            Sc7a20h::SampleMg fifo_buf[32];
+        if (m_mode > 0 && Sc7a20h::GetInstance().IsPresent()) {
+            static Sc7a20h::SampleMg fifo_buf[32];  // static saves 384B of input task stack
             const int count = Sc7a20h::GetInstance().ReadFifoSamples(fifo_buf, 32);
-            const std::int64_t step_us = (m_mode == 1) ? 2500LL : 5000LL;
+            const bool suppress_motion = touched_now || active.kind != EventKind::None ||
+                                         (now - last_touch_us < 200'000);
+            if (count >= 28) {
+                // FIFO overflowed (e.g. long flash write / stall): reset transient state cleanly
+                tap_state = TapState::Idle;
+                tap_first_idx = 0;
+                tap1_peak_z = 0;
+                valley_quiet_samples = 0;
+                flick_state = FlickState::Idle;
+            }
             for (int si = 0; si < count; ++si) {
                 const int ax = fifo_buf[si].ax;
                 const int ay = fifo_buf[si].ay;
                 const int az = fifo_buf[si].az;
-                const std::int64_t s_now = now - static_cast<std::int64_t>(count - 1 - si) * step_us;
+                const std::uint64_t idx = ++motion_sample_idx;
+
                 if (m_mode == 1) {
+                    // Double-Tap Back v3 @ 400Hz (1 sample = exactly 2.5ms, zero RTOS jitter)
                     if (acc_hist_count == 0) {
                         acc_bx = ax; acc_by = ay; acc_bz = az;
                         for (int i = 0; i < kAccRingSize; ++i) {
@@ -909,118 +921,143 @@ void sample_inputs(void*) {
                             acc_ring_by[i] = acc_by;
                             acc_ring_bz[i] = acc_bz;
                         }
-                        for (int i = 0; i < kRawHistSize; ++i) {
-                            acc_raw_x[i] = ax;
-                            acc_raw_y[i] = ay;
-                            acc_raw_z[i] = az;
-                        }
                         acc_ring_idx = 0;
-                        acc_raw_idx = 0;
+                        hz_prev1 = hz_prev2 = hz_prev3 = 0;
+                        hx_prev1 = hy_prev1 = 0;
                         ++acc_hist_count;
-                    } else {
-                        // Tight slew-clamped gravity baseline at 400Hz: tracks posture without chasing tap spikes
-                        acc_bx += std::clamp((ax - acc_bx) / 16, -6, 6);
-                        acc_by += std::clamp((ay - acc_by) / 16, -6, 6);
-                        acc_bz += std::clamp((az - acc_bz) / 16, -6, 6);
-                        const int old_bx = acc_ring_bx[acc_ring_idx];
-                        const int old_by = acc_ring_by[acc_ring_idx];
-                        const int old_bz = acc_ring_bz[acc_ring_idx];
-                        acc_ring_bx[acc_ring_idx] = acc_bx;
-                        acc_ring_by[acc_ring_idx] = acc_by;
-                        acc_ring_bz[acc_ring_idx] = acc_bz;
-                        acc_ring_idx = (acc_ring_idx + 1) % kAccRingSize;
+                        continue;
+                    }
+                    // True high-pass signal relative to frozen-during-impulse DC gravity baseline
+                    const int hx = ax - acc_bx;
+                    const int hy = ay - acc_by;
+                    const int hz = az - acc_bz;
+                    const int total_dev = std::abs(hx) + std::abs(hy) + std::abs(hz);
+                    if (total_dev < 130) {
+                        // Calm posture: track gravity cleanly (~2Hz IIR)
+                        acc_bx += (hx + (hx >= 0 ? 15 : -15)) / 32;
+                        acc_by += (hy + (hy >= 0 ? 15 : -15)) / 32;
+                        acc_bz += (hz + (hz >= 0 ? 15 : -15)) / 32;
+                    } else if (total_dev >= 280) {
+                        // Large sustained tilt (e.g. rotating / setting on table): allow bounded tracking
+                        acc_bx += std::clamp(hx / 24, -5, 5);
+                        acc_by += std::clamp(hy / 24, -5, 5);
+                        acc_bz += std::clamp(hz / 24, -5, 5);
+                    }
+                    // 200ms gravity shift check (80 samples @ 400Hz)
+                    const int old_bx = acc_ring_bx[acc_ring_idx];
+                    const int old_by = acc_ring_by[acc_ring_idx];
+                    const int old_bz = acc_ring_bz[acc_ring_idx];
+                    acc_ring_bx[acc_ring_idx] = acc_bx;
+                    acc_ring_by[acc_ring_idx] = acc_by;
+                    acc_ring_bz[acc_ring_idx] = acc_bz;
+                    acc_ring_idx = (acc_ring_idx + 1) % kAccRingSize;
 
-                        // Only lock out on major orientation/table-placement motion (>= 380mg),
-                        // never on gentle single-hand recoil from Tap #1 (~80-220mg).
-                        const int pre_motion = std::abs(acc_bx - old_bx) +
-                                               std::abs(acc_by - old_by) +
-                                               std::abs(acc_bz - old_bz);
-                        if (pre_motion >= 380) {
-                            motion_lockout_until = s_now + 220'000;
+                    if (suppress_motion) {
+                        tap_state = TapState::Idle;
+                        tap_first_idx = 0;
+                        tap1_peak_z = 0;
+                        valley_quiet_samples = 0;
+                        hz_prev3 = hz_prev2; hz_prev2 = hz_prev1; hz_prev1 = hz;
+                        hx_prev1 = hx; hy_prev1 = hy;
+                        continue;
+                    }
+
+                    const int pre_motion = std::abs(acc_bx - old_bx) +
+                                           std::abs(acc_by - old_by) +
+                                           std::abs(acc_bz - old_bz);
+                    if (pre_motion >= 360) {
+                        motion_lockout_idx = idx + 88;  // 220ms lockout (rejects table-set / big shake)
+                        tap_state = TapState::Idle;
+                        tap_first_idx = 0;
+                        tap1_peak_z = 0;
+                        valley_quiet_samples = 0;
+                    }
+
+                    if (acc_hist_count >= 4) {
+                        // Zero-echo 5ms matched boxcar filters single-sample noise while preserving 100% of 3-15ms tap energy
+                        const int hx_s = (hx + hx_prev1) / 2;
+                        const int hy_s = (hy + hy_prev1) / 2;
+                        const int hz_s = (hz + hz_prev1) / 2;
+                        const int dz = std::max(std::abs(hz), std::abs(hz_s));
+                        const int lat = std::abs(hx_s) + std::abs(hy_s);
+                        // Rising-edge only (zero falling-edge ghost echo): checks local 2.5ms & 7.5ms surge
+                        const bool rising = std::abs(hz) >= std::abs(hz_prev1);
+                        const int z_rise = rising
+                            ? std::max(std::abs(hz - hz_prev1), std::abs(hz - hz_prev3))
+                            : 0;
+                        const int base_ths = dt_lvl == 1 ? 95 : (dt_lvl == 3 ? 280 : 170);
+
+                        // Expire Tap #1 after 560ms (224 samples)
+                        if (tap_state != TapState::Idle && (idx - tap_first_idx) > 224) {
                             tap_state = TapState::Idle;
-                            tap_first_us = 0;
+                            tap_first_idx = 0;
                             tap1_peak_z = 0;
                             valley_quiet_samples = 0;
                         }
 
-                        if (acc_hist_count >= kRawHistSize) {
-                            const int base_ths = dt_lvl == 1 ? 100 : (dt_lvl == 3 ? 290 : 180);
-                            // 15ms multi-scale window (2.5ms, 7.5ms, 15ms) at 400Hz:
-                            // catches both razor-sharp 3ms bare taps AND broader 10-15ms TPU-case taps
-                            const int idx_3 = (acc_raw_idx + kRawHistSize - 3) % kRawHistSize;
-                            const int idx_6 = acc_raw_idx;  // oldest = 6 samples (15ms) ago
-                            const int idx_1 = (acc_raw_idx + kRawHistSize - 1) % kRawHistSize;
-                            const int dx = std::max({std::abs(ax - acc_bx), std::abs(ax - acc_raw_x[idx_3]), std::abs(ax - acc_raw_x[idx_6])});
-                            const int dy = std::max({std::abs(ay - acc_by), std::abs(ay - acc_raw_y[idx_3]), std::abs(ay - acc_raw_y[idx_6])});
-                            const int dz = std::max({std::abs(az - acc_bz), std::abs(az - acc_raw_z[idx_3]), std::abs(az - acc_raw_z[idx_6])});
-                            const int z_rise = std::max({std::abs(az - acc_raw_z[idx_1]), std::abs(az - acc_raw_z[idx_3]), std::abs(az - acc_raw_z[idx_6])});
-                            const int lateral_dev = std::abs(ax - acc_bx) + std::abs(ay - acc_by);
-
-                            if (tap_state != TapState::Idle && (s_now - tap_first_us) > 560'000) {
-                                tap_state = TapState::Idle;
-                                tap_first_us = 0;
-                                tap1_peak_z = 0;
+                        if (tap_state == TapState::Peak1) {
+                            tap1_peak_z = std::max(tap1_peak_z, dz);
+                            const std::uint64_t age = idx - tap_first_idx;
+                            // Exit Peak1 after 25ms (10 samples), or early at 15ms (6 samples) once energy halves
+                            if (age >= 10 || (age >= 6 && dz < tap1_peak_z / 2)) {
+                                tap_state = TapState::Valley;
                                 valley_quiet_samples = 0;
                             }
-
-                            if (tap_state == TapState::Peak1) {
-                                tap1_peak_z = std::max(tap1_peak_z, dz);
-                                if (s_now - tap_first_us >= 30'000) {
-                                    tap_state = TapState::Valley;
-                                    valley_quiet_samples = 0;
+                        } else if (tap_state == TapState::Valley) {
+                            const int quiet_tol = std::max(75, tap1_peak_z * 45 / 100);
+                            if (dz < quiet_tol) {
+                                if (++valley_quiet_samples >= 3) {  // 7.5ms quiet valley
+                                    tap_state = TapState::Armed2;
                                 }
-                            } else if (tap_state == TapState::Valley) {
-                                // Adaptive valley tolerance (40% of Tap #1 peak, floor 85mg) for 3 samples (7.5ms):
-                                // clears TPU case rebound smoothly without stalling fast double-taps
-                                const int quiet_tol = std::max(85, tap1_peak_z * 2 / 5);
-                                if (std::abs(az - acc_bz) < quiet_tol) {
-                                    if (++valley_quiet_samples >= 3) {
-                                        tap_state = TapState::Armed2;
-                                    }
-                                } else {
-                                    valley_quiet_samples = 0;
-                                }
+                            } else {
+                                valley_quiet_samples = 0;
                             }
-
-                            if (s_now >= motion_lockout_until && s_now >= tap_rearm_us &&
-                                s_now - last_touch_us >= 200'000 &&
-                                lateral_dev < std::max(340, dz * 3 / 2) && dz < 1800) {
-                                if (tap_state == TapState::Idle) {
-                                    if (dz >= base_ths && z_rise >= (base_ths * 2 / 5) &&
-                                        dz * 2 >= (dx + dy)) {
-                                        tap_state = TapState::Peak1;
-                                        tap_first_us = s_now;
-                                        tap1_peak_z = dz;
-                                        tap1_bx = acc_bx; tap1_by = acc_by; tap1_bz = acc_bz;
-                                        valley_quiet_samples = 0;
-                                    }
-                                } else if (tap_state == TapState::Armed2) {
-                                    const int tap2_ths = std::max(65, base_ths * 6 / 10);
-                                    const int orient_shift = std::abs(acc_bx - tap1_bx) +
-                                                             std::abs(acc_by - tap1_by) +
-                                                             std::abs(acc_bz - tap1_bz);
-                                    if (orient_shift < 280 && dz >= tap2_ths &&
-                                        z_rise >= (tap2_ths * 2 / 5) && dz * 2 >= (dx + dy)) {
-                                        tap_state = TapState::Idle;
-                                        tap_first_us = 0;
-                                        tap1_peak_z = 0;
-                                        valley_quiet_samples = 0;
-                                        tap_rearm_us = s_now + 220'000;
-                                        enqueue_event({EventKind::DoubleTap, EventPhase::End, ++sequence, 0, 0, s_now}, s_now);
-                                    }
-                                }
-                            }
-                        } else {
-                            ++acc_hist_count;
                         }
+
+                        if (idx >= motion_lockout_idx && idx >= tap_rearm_idx &&
+                            lat < std::max(340, dz * 3 / 2) && dz < 1800) {
+                            if (tap_state == TapState::Idle) {
+                                if (dz >= base_ths && z_rise >= (base_ths * 2 / 5) &&
+                                    dz * 2 >= lat) {
+                                    tap_state = TapState::Peak1;
+                                    tap_first_idx = idx;
+                                    tap1_peak_z = dz;
+                                    tap1_sign = hz >= 0 ? 1 : -1;
+                                    tap1_bx = acc_bx; tap1_by = acc_by; tap1_bz = acc_bz;
+                                    valley_quiet_samples = 0;
+                                }
+                            } else if (tap_state == TapState::Armed2) {
+                                const int tap2_sign = hz >= 0 ? 1 : -1;
+                                int tap2_ths = std::max(55, base_ths * 58 / 100);
+                                // Same Z-push polarity gets full sensitivity; opposite polarity requires 1.25x
+                                if (tap2_sign != tap1_sign) tap2_ths = tap2_ths * 5 / 4;
+                                const int orient_shift = std::abs(acc_bx - tap1_bx) +
+                                                         std::abs(acc_by - tap1_by) +
+                                                         std::abs(acc_bz - tap1_bz);
+                                if (orient_shift < 280 && dz >= tap2_ths &&
+                                    z_rise >= (tap2_ths * 2 / 5) && dz * 2 >= lat) {
+                                    tap_state = TapState::Idle;
+                                    tap_first_idx = 0;
+                                    tap1_peak_z = 0;
+                                    valley_quiet_samples = 0;
+                                    tap_rearm_idx = idx + 92;  // 230ms cooldown
+                                    enqueue_event({EventKind::DoubleTap, EventPhase::End, ++sequence, 0, 0, now}, now);
+                                }
+                            }
+                        }
+                    } else {
+                        ++acc_hist_count;
                     }
-                    acc_raw_x[acc_raw_idx] = ax;
-                    acc_raw_y[acc_raw_idx] = ay;
-                    acc_raw_z[acc_raw_idx] = az;
-                    acc_raw_idx = (acc_raw_idx + 1) % kRawHistSize;
+                    hz_prev3 = hz_prev2; hz_prev2 = hz_prev1; hz_prev1 = hz;
+                    hx_prev1 = hx; hy_prev1 = hy;
                 } else if (m_mode == 2) {
                     // Metalio 4 Plus PCB orientation (from CloudZao book_reader_orient.cc):
                     // Portrait horizontal (Left/Right) = -Y, vertical (Up/Down pitch) = X.
+                    if (suppress_motion) {
+                        flick_state = FlickState::Idle;
+                        continue;
+                    }
+                    const std::int64_t s_now = now - static_cast<std::int64_t>(count - 1 - si) * 5000LL;
                     const int screen_x = -ay;
                     const int screen_y = ax;
                     if (!flick_init) {
@@ -1796,22 +1833,25 @@ void set_motion_gesture_mode(int mode, int sensitivity) {
     motion_sensitivity.store(next_sens, std::memory_order_relaxed);
     if (next_mode == cur_mode || !input_lock || !Sc7a20h::GetInstance().IsPresent()) return;
     xSemaphoreTake(input_lock, portMAX_DELAY);
+    motion_sample_idx = 0;
     tap_state = TapState::Idle;
-    tap_first_us = 0;
+    tap_first_idx = 0;
     tap1_peak_z = 0;
-    motion_lockout_until = 0;
+    tap1_sign = 0;
+    motion_lockout_idx = 0;
     valley_quiet_samples = 0;
     acc_hist_count = 0;
+    hz_prev1 = hz_prev2 = hz_prev3 = 0;
+    hx_prev1 = hy_prev1 = 0;
     flick_state = FlickState::Idle;
     flick_init = false;
     if (next_mode == 0) {
         motion_mode.store(0, std::memory_order_relaxed);
-        tap_rearm_us = 0;
+        tap_rearm_idx = 0;
         (void)Sc7a20h::GetInstance().SetPollingMode(false);
     } else {
-        const auto now = esp_timer_get_time();
-        tap_rearm_us = now + 150'000;
-        flick_cooldown_until = now + 200'000;
+        tap_rearm_idx = 60;  // 150ms settle at 400Hz
+        flick_cooldown_until = esp_timer_get_time() + 200'000;
         if (Sc7a20h::GetInstance().SetPollingMode(true, next_mode == 1)) {
             motion_mode.store(next_mode, std::memory_order_relaxed);
             if (sampler) xTaskNotifyGive(sampler);
