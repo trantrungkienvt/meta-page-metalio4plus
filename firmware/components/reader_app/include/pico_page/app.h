@@ -245,6 +245,9 @@ class ReaderApp {
     bool accepts_tap_during_refresh(const AppInput::TouchBounds& bounds) const;
     /** The canvas must remain immutable until complete_frame is called. */
     const graphics::Canvas &canvas() const;
+    /** Untransformed framebuffer for platforms that fuse Dark/Gray4/Mono LUT into rotation. */
+    const graphics::Canvas &raw_canvas() const;
+    bool dark_canvas_active() const;
     const std::optional<Frame> &pending_frame() const;
     /** Poll before panel scanning; false defers the frame until parsing acknowledges its pause. */
     bool prepare_frame();

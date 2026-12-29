@@ -104,6 +104,21 @@ bool epd_board_adapter_ioexp_irq_wait(uint32_t timeout_ms);
 void epd_board_adapter_gpio2_irq_subscribe(TaskHandle_t task);
 
 /**
+ * @brief 启动 TPS65185 升压阶段（WAKEUP→UPSEQ→PWRUP），立即返回以便 CPU 并行执行帧缓冲旋转/差分
+ */
+void epd_board_adapter_poweron_begin(void);
+
+/**
+ * @brief 等待已启动的 TPS65185 升压就绪并配置 ENABLE/VCOM/XOE；若未预先启动或失败则回退完整重试上电
+ */
+bool epd_board_adapter_poweron_finish(void);
+
+/**
+ * @brief 当前是否有尚未收尾的异步上电（用于无变化帧提前关断）
+ */
+bool epd_board_adapter_poweron_pending(void);
+
+/**
  * @brief 按手册将 TPS65185 置入 SLEEP：PWRUP/VCOM↓ → WAKEUP↓ → 等待 ≥100ms
  * @note 深睡前调用；SLEEP 后 I2C 无效、寄存器复位
  * @return 成功返回 ESP_OK，失败时不继续推进后续休眠步骤

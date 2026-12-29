@@ -571,7 +571,7 @@ bool initialize(std::string& error) {
 }
 
 bool panel_ready() { return display_ready; }
-void set_page_waveform(PageWaveform waveform, bool reverse, PageTurnOrigin origin) {
+void set_page_waveform(PageWaveform waveform, bool reverse, PageTurnOrigin origin, bool) {
     page_waveform = waveform;
     reverse_page_effect = reverse;
     page_turn_origin = origin;

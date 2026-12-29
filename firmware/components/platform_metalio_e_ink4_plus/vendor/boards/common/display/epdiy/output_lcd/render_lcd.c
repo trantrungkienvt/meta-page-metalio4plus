@@ -98,7 +98,7 @@ static void IRAM_ATTR handle_lcd_frame_done(RenderContext_t* ctx) {
 #ifndef EPD_PHASE_HZ
 #define EPD_PHASE_HZ 85
 #endif
-static int s_prefill_lines = 192;
+static int s_prefill_lines = 64;
 static StaticSemaphore_t s_scan_lock_storage;
 static SemaphoreHandle_t s_scan_lock;
 

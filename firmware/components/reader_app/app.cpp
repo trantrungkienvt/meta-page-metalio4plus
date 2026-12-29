@@ -303,8 +303,14 @@ bool ReaderApp::accepts_tap_during_refresh(const AppInput::TouchBounds& bounds) 
         return allowed && hit.contains(bounds.min_x, bounds.min_y) && hit.contains(bounds.max_x, bounds.max_y);
     });
 }
+const graphics::Canvas &ReaderApp::raw_canvas() const {
+    return impl_->canvas;
+}
+bool ReaderApp::dark_canvas_active() const {
+    return impl_->settings.dark_mode && impl_->view != View::Sleeping && impl_->view != View::PowerOff;
+}
 const graphics::Canvas &ReaderApp::canvas() const {
-    if (impl_->settings.dark_mode && impl_->view != View::Sleeping && impl_->view != View::PowerOff) {
+    if (dark_canvas_active()) {
         impl_->dark_canvas = impl_->canvas;
         auto* p = impl_->dark_canvas.data();
         const auto n = impl_->dark_canvas.pixels().size();

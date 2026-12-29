@@ -63,7 +63,7 @@ enum class PageWaveform {
 };
 
 void set_page_waveform(PageWaveform waveform, bool reverse_page_effect = false,
-                       PageTurnOrigin origin = PageTurnOrigin::Middle);
+                       PageTurnOrigin origin = PageTurnOrigin::Middle, bool dark_mode = false);
 
 /**
  * Selects a volatile page-turn effect on the application task between presents.

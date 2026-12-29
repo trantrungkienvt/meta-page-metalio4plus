@@ -597,7 +597,8 @@ Presentation present(pico_page::ReaderApp &app) {
             app.mono_du_page_update() ? PageWaveform::MonoDu :
             app.gray4_page_update() ? PageWaveform::Gray4 :
             app.fast_page_updates() ? PageWaveform::Gray8 : PageWaveform::Gray16,
-            app.pending_frame()->reverse_page_effect, app.pending_frame()->page_turn_origin);
+            app.pending_frame()->reverse_page_effect, app.pending_frame()->page_turn_origin,
+            app.dark_canvas_active());
         PP_DIAGNOSTIC(const auto frame_wait_started = esp_timer_get_time();)
         if (flash_lock) xSemaphoreTake(flash_lock, portMAX_DELAY);
         const auto frame_present_started = esp_timer_get_time();
@@ -606,8 +607,13 @@ Presentation present(pico_page::ReaderApp &app) {
             {app.pending_frame()->token.session, app.pending_frame()->token.layout,
              presentation_sequence, app.pending_frame()->token.request,
              static_cast<std::uint32_t>(app.pending_frame()->purpose)});)
+#if defined(CONFIG_IDF_TARGET_ESP32S31)
+        const auto& frame_canvas = app.raw_canvas();
+#else
+        const auto& frame_canvas = app.canvas();
+#endif
         const bool okay = pico_page::platform::present(
-            app.canvas().data(), app.canvas().pixels().size(),
+            frame_canvas.data(), frame_canvas.pixels().size(),
             app.pending_frame()->refresh == pico_page::RefreshIntent::FullClean, error, app.pending_frame()->region,
             app.pending_frame()->changed_pixels_only,
             app.pending_frame()->purpose == pico_page::FramePurpose::Body && app.has_reading_footer());
@@ -1221,6 +1227,34 @@ void pico_page::runtime::run() {
                     dispatch_contact(pico_page::Phase::Begin, event.x, event.y);
                     present(*app);
                     continue;
+                }
+                // Trigger-on-Press for dedicated page-turn buttons (Vol+/Vol-/bezel pills) in Reading view
+                // to eliminate ~70-110 ms human button-release delay; swallow the matching End event cleanly.
+                if (event.kind == EventKind::K1 || event.kind == EventKind::K3 ||
+                    event.kind == EventKind::TouchLeft || event.kind == EventKind::TouchRight) {
+                    pico_page::AppInput probe{
+                        {physical_sequence, pico_page::Phase::Begin,
+                         event.kind == EventKind::K1 ? pico_page::Input::K1 :
+                         event.kind == EventKind::K3 ? pico_page::Input::K3 :
+                         event.kind == EventKind::TouchLeft ? pico_page::Input::TouchLeft :
+                         pico_page::Input::TouchRight},
+                        false, 0, 0, false, false};
+                    if (app->accepts_queued_page_turn(probe)) {
+                        const bool queued_press = event.time_us < settled_us;
+                        const bool allow_queued_press = queued_press && last_input_frame &&
+                            last_input_frame->view == app->view() &&
+                            last_input_frame->purpose == pico_page::FramePurpose::Body &&
+                            event.time_us >= last_input_frame->started_us;
+                        if (!queued_press || allow_queued_press) {
+                            dispatch_tap(event, event);
+                            pico_page::platform::set_haptic_enabled(app->vibrate_enabled());
+                            if (app->vibrate_enabled()) pico_page::platform::haptic_click();
+                            physical_suppressed = true;
+                            physical_sequence = 0;
+                            present(*app);
+                            continue;
+                        }
+                    }
                 }
             } else if (physical_suppressed && physical_source == event.sequence) {
                 if (event.phase != pico_page::platform::EventPhase::Move) {

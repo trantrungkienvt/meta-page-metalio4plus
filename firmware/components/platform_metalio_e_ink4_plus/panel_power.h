@@ -31,7 +31,7 @@ public:
 
 private:
     enum class State { Off, Active, ShutdownUnconfirmed };
-    static constexpr std::int64_t idle_us = 100'000;
+    static constexpr std::int64_t idle_us = 80'000;
     static constexpr std::int64_t retry_interval_us = 1'000'000;
     static constexpr unsigned max_retries = 2;
 

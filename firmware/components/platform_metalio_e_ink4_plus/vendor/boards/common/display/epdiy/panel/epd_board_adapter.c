@@ -20,6 +20,7 @@
 #include <hal/uhci_ll.h>
 #include <esp_private/periph_ctrl.h>
 #include "boards/common/display/epdiy/epdiy.h"
+#include "boards/common/display/epdiy/panel/epd_board.h"
 #include "boards/common/display/epdiy/output_lcd/lcd_driver.h"
 #include "boards/common/display/epdiy/tps65185/tps65185.h"
 #include "epd_board_adapter.h"
@@ -185,6 +186,9 @@ void epd_board_adapter_camera_release(void) {
     xSemaphoreGive(shared_reset_mutex());
 }
 static bool s_tps_ok = false;
+static bool s_tps_verified = false;
+static bool s_poweron_pending = false;
+static int64_t s_poweron_deadline_us = 0;
 static bool s_lcd_bus_held = false;  // 入睡已拆 LCD 并置低总线脚
 typedef struct {
     uint8_t desired;    // 各功能请求合并后的输出锁存值
@@ -429,6 +433,9 @@ void epd_board_adapter_gpio2_irq_subscribe(TaskHandle_t task) {
 }
 
 esp_err_t epd_board_adapter_tps_enter_sleep(void) {
+    s_tps_ok = false;
+    s_poweron_pending = false;
+    s_tps_verified = false;
     if (!s_ioexp_ok) {
         return ESP_ERR_INVALID_STATE;
     }
@@ -884,14 +891,15 @@ static void epd_board_set_ctrl(epd_ctrl_state_t* state, const epd_ctrl_state_t* 
 }
 
 /**
- * @brief 上电：PWRUP 保持低、WAKEUP 高进 STANDBY；读 REVID → 写 UPSEQ0 → 写 UPSEQ1；
- *        配置成功后拉高 PWRUP（上升沿启动升压）。GPIO PG 后再写 ENABLE/VCOM。
+ * @brief 上电阶段 1：PWRUP 低 + WAKEUP 高进 STANDBY → 写 UPSEQ0/UPSEQ1 → 拉高 PWRUP/VCOM_CTRL 启动硬件升压。
+ *        verify_probe=false 且已通过开机校验时跳过重复 probe/REVID I2C，节省 ~2-4ms。
  */
-static void epd_board_poweron_once(epd_ctrl_state_t* state) {
+static bool epd_board_poweron_phase1(epd_ctrl_state_t* state, bool verify_probe) {
     s_tps_ok = false;
+    s_poweron_pending = false;
     if (!s_ioexp_ok) {
         ESP_LOGE(TAG, "poweron skipped: no IO expander");
-        return;
+        return false;
     }
     epd_board_adapter_bus_restore();
     // Restore the schematic's original VBORDER bias. GPIO37 HIGH in 2.0.67
@@ -909,47 +917,53 @@ static void epd_board_poweron_once(epd_ctrl_state_t* state) {
 
     // 1) PWRUP 低 + WAKEUP 高 → STANDBY，I2C 可用
     if (set_ctrl_with_tps(state, &mask, CFG_P0_TPS_OUT_MASK, CFG_PIN_WAKEUP) != ESP_OK) {
-        return;
+        return false;
     }
     // 等待板级配置指定的 TPS 唤醒时间，再访问寄存器。
     esp_rom_delay_us(EPD_TPS_WAKEUP_DELAY_US);
 
-    esp_err_t probe = ESP_FAIL;
-    probe = tps_probe(s_ioexp_port);
-    if (probe != ESP_OK) {
-        ESP_LOGE(TAG, "TPS probe failed: %s", esp_err_to_name(probe));
-        return;
+    if (verify_probe || !s_tps_verified) {
+        esp_err_t probe = tps_probe(s_ioexp_port);
+        if (probe != ESP_OK) {
+            ESP_LOGE(TAG, "TPS probe failed: %s", esp_err_to_name(probe));
+            return false;
+        }
+        uint8_t revid = 0;
+        esp_err_t revid_err = tps_read_register_ex(s_ioexp_port, TPS_REG_REVID, &revid);
+        ESP_LOGD(TAG, "STANDBY REVID(%s)=0x%02X probe=%s", esp_err_to_name(revid_err), revid, esp_err_to_name(probe));
+        if (revid_err != ESP_OK) {
+            ESP_LOGE(TAG, "TPS REVID read failed");
+            return false;
+        }
     }
 
-    // 2) 先读版本号
-    uint8_t revid = 0;
-    esp_err_t revid_err = tps_read_register_ex(s_ioexp_port, TPS_REG_REVID, &revid);
-    ESP_LOGD(TAG, "STANDBY REVID(%s)=0x%02X probe=%s", esp_err_to_name(revid_err), revid, esp_err_to_name(probe));
-
-    // 3) 配置升压时序；写失败交给完整上电重试。
+    // 2) 配置升压时序；写失败交给完整上电重试。
     esp_err_t up0 = tps_write_register(s_ioexp_port, TPS_REG_UPSEQ0, 0xE4);
     esp_err_t up1 = tps_write_register(s_ioexp_port, TPS_REG_UPSEQ1, 0x55);
-    ESP_LOGD(TAG, "UPSEQ0 write %s read=0x%02X; UPSEQ1 write %s read=0x%02X", esp_err_to_name(up0),
-             tps_read_register(s_ioexp_port, TPS_REG_UPSEQ0), esp_err_to_name(up1),
-             tps_read_register(s_ioexp_port, TPS_REG_UPSEQ1));
-
-    if (revid_err != ESP_OK || up0 != ESP_OK || up1 != ESP_OK) {
-        ESP_LOGE(TAG, "TPS standby configuration failed");
-        return;
+    if (up0 != ESP_OK || up1 != ESP_OK) {
+        ESP_LOGE(TAG, "TPS standby configuration failed (up0=%s up1=%s)", esp_err_to_name(up0), esp_err_to_name(up1));
+        return false;
     }
 
-    // 4) 配置成功后拉高 PWRUP（上升沿）
-    if (set_ctrl_with_tps(state, &mask, CFG_PIN_PWRUP | CFG_PIN_VCOM_CTRL, CFG_PIN_PWRUP | CFG_PIN_VCOM_CTRL) != ESP_OK)
-        return;
+    // 3) 配置成功后拉高 PWRUP/VCOM_CTRL（上升沿启动硬件升压序列）
+    if (set_ctrl_with_tps(state, &mask, CFG_PIN_PWRUP | CFG_PIN_VCOM_CTRL, CFG_PIN_PWRUP | CFG_PIN_VCOM_CTRL) != ESP_OK) {
+        return false;
+    }
+    return true;
+}
+
+/**
+ * @brief 上电阶段 2：等待硬件 PWR_GOOD 就绪后写 ENABLE/VCOM，再使能 STH 与 XOE。
+ */
+static bool epd_board_poweron_phase2(epd_ctrl_state_t* state, int64_t power_good_deadline) {
     bool success = false;
-    const int64_t power_good_deadline = esp_timer_get_time() + 200000;
     // TPS65185 8.3.1/8.3.9：保留硬件轨间延迟，所有电源轨就绪后再启用面板。
     while (esp_timer_get_time() < power_good_deadline) {
         uint8_t p0 = 0;
         const esp_err_t read_err = pca9555_read_input_ex(s_ioexp_port, CFG_PORT_CTRL, &p0);
         if (read_err != ESP_OK) {
             ESP_LOGE(TAG, "TPS power-on stage=read_power_good err=%s", esp_err_to_name(read_err));
-            return;
+            return false;
         }
         if (p0 & CFG_PIN_PWRGOOD) {
             success = true;
@@ -960,35 +974,33 @@ static void epd_board_poweron_once(epd_ctrl_state_t* state) {
 
     if (!success) {
         uint8_t p0 = pca9555_read_input(s_ioexp_port, CFG_PORT_CTRL);
-        uint8_t en = (probe == ESP_OK) ? tps_read_register(s_ioexp_port, TPS_REG_ENABLE) : 0;
-        uint8_t pg = (probe == ESP_OK) ? tps_read_register(s_ioexp_port, TPS_REG_PG) : 0;
-        uint8_t int1 = (probe == ESP_OK) ? tps_read_register(s_ioexp_port, TPS_REG_INT1) : 0;
-        uint8_t int2 = (probe == ESP_OK) ? tps_read_register(s_ioexp_port, TPS_REG_INT2) : 0;
+        uint8_t en = tps_read_register(s_ioexp_port, TPS_REG_ENABLE);
+        uint8_t pg = tps_read_register(s_ioexp_port, TPS_REG_PG);
+        uint8_t int1 = tps_read_register(s_ioexp_port, TPS_REG_INT1);
+        uint8_t int2 = tps_read_register(s_ioexp_port, TPS_REG_INT2);
         ESP_LOGE(TAG,
-                 "TPS PowerOn failed; p0=0x%02X REVID=0x%02X ENABLE=0x%02X INT1=0x%02X INT2=0x%02X "
+                 "TPS PowerOn failed; p0=0x%02X ENABLE=0x%02X INT1=0x%02X INT2=0x%02X "
                  "PG=0x%02X (check VDD4.2V / L6 L7)",
-                 p0, revid, en, int1, int2, pg);
+                 p0, en, int1, int2, pg);
         s_tps_ok = false;
-        return;
+        return false;
     }
 
     // GPIO PWR_GOOD 就绪后再配置 ENABLE 与 VCOM。
-    if (probe == ESP_OK) {
-        esp_err_t err = tps_write_register(s_ioexp_port, TPS_REG_ENABLE, 0x3F);
-        if (err != ESP_OK) {
-            ESP_LOGE(TAG, "tps ENABLE write: %s", esp_err_to_name(err));
-            s_tps_ok = false;
-            return;
-        }
-        const unsigned value = vcom / 10;
-        err = tps_write_register(s_ioexp_port, 4, (value & 0x100) >> 8);
-        if (err == ESP_OK) {
-            err = tps_write_register(s_ioexp_port, 3, value & 0xff);
-        }
-        if (err != ESP_OK) {
-            ESP_LOGE(TAG, "TPS VCOM write: %s", esp_err_to_name(err));
-            return;
-        }
+    esp_err_t err = tps_write_register(s_ioexp_port, TPS_REG_ENABLE, 0x3F);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "tps ENABLE write: %s", esp_err_to_name(err));
+        s_tps_ok = false;
+        return false;
+    }
+    const unsigned value = vcom / 10;
+    err = tps_write_register(s_ioexp_port, 4, (value & 0x100) >> 8);
+    if (err == ESP_OK) {
+        err = tps_write_register(s_ioexp_port, 3, value & 0xff);
+    }
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "TPS VCOM write: %s", esp_err_to_name(err));
+        return false;
     }
 
     state->ep_sth = true;
@@ -996,11 +1008,11 @@ static void epd_board_poweron_once(epd_ctrl_state_t* state) {
     epd_board_set_ctrl(state, &sth_mask);
 
     int tries = 0;
-    while (probe == ESP_OK && !((tps_read_register(s_ioexp_port, TPS_REG_PG) & 0xFA) == 0xFA)) {
+    while (!((tps_read_register(s_ioexp_port, TPS_REG_PG) & 0xFA) == 0xFA)) {
         if (tries >= 200) {
             ESP_LOGE(TAG, "TPS PG register timeout");
             s_tps_ok = false;
-            return;
+            return false;
         }
         tries++;
         vTaskDelay(1);
@@ -1009,10 +1021,19 @@ static void epd_board_poweron_once(epd_ctrl_state_t* state) {
     state->ep_output_enable = true;
     epd_ctrl_state_t out_mask = {.ep_output_enable = true};
     if (set_ctrl_with_tps(state, &out_mask, 0, 0) != ESP_OK) {
-        return;
+        return false;
     }
     s_tps_ok = true;
+    s_tps_verified = true;
     ESP_LOGI(TAG, "TPS PowerOn ok vcom=%d mV", vcom);
+    return true;
+}
+
+static void epd_board_poweron_once(epd_ctrl_state_t* state, bool verify_probe) {
+    if (!epd_board_poweron_phase1(state, verify_probe)) {
+        return;
+    }
+    (void)epd_board_poweron_phase2(state, esp_timer_get_time() + 200000);
 }
 
 static void epd_board_poweroff(epd_ctrl_state_t* state);
@@ -1020,15 +1041,20 @@ static void epd_board_poweroff(epd_ctrl_state_t* state);
 static void epd_board_poweron(epd_ctrl_state_t* state) {
     if (!s_ioexp_ok) {
         s_tps_ok = false;
+        s_poweron_pending = false;
         ESP_LOGE(TAG, "poweron skipped: no IO expander");
+        return;
+    }
+    if (s_tps_ok) {
         return;
     }
     // Initial attempt plus at most three complete power-cycle retries.
     for (int attempt = 0; attempt <= 3; ++attempt) {
-        epd_board_poweron_once(state);
+        epd_board_poweron_once(state, attempt > 0 || !s_tps_verified);
         if (s_tps_ok) {
             return;
         }
+        s_tps_verified = false;
         epd_board_poweroff(state);
         if (attempt < 3) {
             ESP_LOGW(TAG, "TPS power-on retry %d/3", attempt + 1);
@@ -1037,6 +1063,39 @@ static void epd_board_poweron(epd_ctrl_state_t* state) {
     }
     ESP_LOGE(TAG, "TPS power-on failed after 3 retries; restarting");
     esp_restart();
+}
+
+void epd_board_adapter_poweron_begin(void) {
+    if (s_tps_ok || s_poweron_pending || !s_ioexp_ok) {
+        return;
+    }
+    if (epd_board_poweron_phase1(epd_ctrl_state(), false)) {
+        s_poweron_pending = true;
+        s_poweron_deadline_us = esp_timer_get_time() + 200000;
+    } else {
+        s_tps_verified = false;
+        epd_board_poweroff(epd_ctrl_state());
+    }
+}
+
+bool epd_board_adapter_poweron_finish(void) {
+    if (s_tps_ok) {
+        return true;
+    }
+    if (s_poweron_pending) {
+        s_poweron_pending = false;
+        if (epd_board_poweron_phase2(epd_ctrl_state(), s_poweron_deadline_us)) {
+            return true;
+        }
+        s_tps_verified = false;
+        epd_board_poweroff(epd_ctrl_state());
+    }
+    epd_poweron();
+    return s_tps_ok;
+}
+
+bool epd_board_adapter_poweron_pending(void) {
+    return s_poweron_pending;
 }
 
 bool epd_board_adapter_measure_panel_vcom(int* out_mv) {
@@ -1167,6 +1226,7 @@ static void epd_board_measure_vcom(epd_ctrl_state_t* state) {
 
 static void epd_board_poweroff(epd_ctrl_state_t* state) {
     s_tps_ok = false;
+    s_poweron_pending = false;
     epd_ctrl_state_t mask = {
         .ep_stv = true,
         .ep_output_enable = true,

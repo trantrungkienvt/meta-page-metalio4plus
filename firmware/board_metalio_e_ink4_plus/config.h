@@ -16,7 +16,7 @@
 #define DISPLAY_CONTENT_H (DISPLAY_HEIGHT - DISPLAY_CONTENT_TOP_INSET - DISPLAY_CONTENT_BOTTOM_INSET)
 #define DISPLAY_TOUCH_OFFSET_X 0  // 内缩后的触点 X 偏移
 #define DISPLAY_TOUCH_OFFSET_Y 0  // 内缩后的触点 Y 偏移，负值向上
-#define EPD_TPS_WAKEUP_DELAY_US 4000  // WAKEUP 到 I2C 访问的等待时间，单位 us；TPS65185 要求至少 1800us
+#define EPD_TPS_WAKEUP_DELAY_US 2000  // WAKEUP 到 I2C 访问的等待时间，单位 us；TPS65185 要求至少 1800us
 #define EPD_VCOM_MV 1200
 #define EPD_VCOM_MIN_MV 1000  // 屏幕校准电压绝对值下限，毫伏
 #define EPD_VCOM_MAX_MV 3000  // 屏幕校准电压绝对值上限，毫伏

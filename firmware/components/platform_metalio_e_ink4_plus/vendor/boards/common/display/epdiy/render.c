@@ -1,6 +1,7 @@
 #include "render.h"
 
 #include "boards/common/display/epdiy/panel/epd_board.h"
+#include "boards/common/display/epdiy/panel/epd_board_adapter.h"
 #include "epd_internals.h"
 #include "epdiy.h"
 
@@ -305,6 +306,10 @@ enum EpdDrawError IRAM_ATTR epd_draw_base(
     );
     render_context.line_mask_active = drawn_columns != NULL;
 
+    if (!epd_board_adapter_poweron_finish()) {
+        return EPD_DRAW_NO_PHASES_AVAILABLE;
+    }
+
 #ifdef RENDER_METHOD_I2S
     i2s_do_update(&render_context);
 #elif defined(RENDER_METHOD_LCD)
@@ -356,6 +361,10 @@ enum EpdDrawError epd_clear_checked(void) {
 }
 
 void epd_clear_area_cycles(EpdRect area, int cycles, int cycle_time) {
+    if (!epd_board_adapter_poweron_finish()) {
+        render_context.error |= EPD_DRAW_EMPTY_LINE_QUEUE;
+        return;
+    }
     const short white_time = cycle_time;
     const short dark_time = cycle_time;
 

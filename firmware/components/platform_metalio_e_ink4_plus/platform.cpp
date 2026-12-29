@@ -23,6 +23,7 @@ extern "C" {
 #include "boards/common/storage/sdmmc/sdmmc_storage.h"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cmath>
 #include <cstdio>
@@ -73,7 +74,7 @@ constexpr int kFtEventUp = 1;
 constexpr int kFtEventContact = 2;
 constexpr std::size_t kSdDmaBytes = 16384;
 constexpr std::size_t kSdDmaFallbackBytes = 4096;
-constexpr std::int64_t kDebounceUs = 30'000;
+constexpr std::int64_t kDebounceUs = 15'000;
 constexpr std::int64_t kPowerLongPressUs = 1'500'000;
 std::atomic<int> auto_power_off_minutes_cfg{30};
 std::atomic<bool> haptic_enabled{false};
@@ -298,6 +299,9 @@ PageWaveform page_waveform = PageWaveform::Gray16;
 PageWaveform selected_effect = PageWaveform::Gray16;
 bool page_effect_reverse = false;
 PageTurnOrigin page_effect_origin = PageTurnOrigin::Middle;
+bool page_dark_mode = false;
+int cached_panel_temp = 25;
+std::int64_t cached_panel_temp_us = 0;
 bool frontlight_ready = false;
 FrontlightState frontlight_state{};
 
@@ -609,8 +613,39 @@ void shutdown_panel_if_due(std::int64_t now_us) {
     finish_panel_shutdown(ignored);
 }
 
+const std::uint8_t* build_transform_lut(bool dark, bool clear, PageWaveform wf) {
+    static const auto kLutInvert = [] {
+        std::array<std::uint8_t, 256> t{};
+        for (int i = 0; i < 256; ++i) t[i] = static_cast<std::uint8_t>(i ^ 0xFFu);
+        return t;
+    }();
+    static const auto kLutMonoDu = [] {
+        std::array<std::uint8_t, 256> t{};
+        for (int i = 0; i < 256; ++i) {
+            const std::uint8_t lo = (i & 0x0Fu) <= 9u ? 0x0u : 0xFu;
+            const std::uint8_t hi = (i >> 4) <= 9u ? 0x0u : 0xFu;
+            t[i] = static_cast<std::uint8_t>(lo | (hi << 4));
+        }
+        return t;
+    }();
+    static const auto kLutGray4 = [] {
+        static constexpr std::uint8_t kQ4[16] = {0, 0, 0, 5, 5, 5, 5, 5, 10, 10, 10, 10, 10, 15, 15, 15};
+        std::array<std::uint8_t, 256> t{};
+        for (int i = 0; i < 256; ++i) {
+            t[i] = static_cast<std::uint8_t>(kQ4[i & 0x0Fu] | (kQ4[i >> 4] << 4));
+        }
+        return t;
+    }();
+    if (dark) return kLutInvert.data();
+    if (!clear && (wf == PageWaveform::MonoDu || wf == PageWaveform::MonoShortDu)) return kLutMonoDu.data();
+    if (!clear && wf == PageWaveform::Gray4) return kLutGray4.data();
+    return nullptr;
+}
+
 // Portrait (684x1216) -> Native Landscape (1216x684): xP = yL, yP = 683 - xL.
-[[gnu::noinline]] void copy_portrait(const std::uint8_t* packed, std::optional<RefreshRegion> region = std::nullopt) {
+[[gnu::noinline]] void copy_portrait(const std::uint8_t* packed,
+                                     std::optional<RefreshRegion> region = std::nullopt,
+                                     const std::uint8_t* lut = nullptr) {
     constexpr int source_stride = width / 2;
     constexpr int native_stride = height / 2;
     constexpr int band = 64;
@@ -623,24 +658,42 @@ void shutdown_panel_if_due(std::int64_t now_us) {
     const int oy = screen_offset_y.load(std::memory_order_relaxed);
     auto* const output = display.front_fb;
     if (ox == 0 && oy == 0) {
-        for (int first = x_begin; first < x_end; first += band) {
-            const int last = std::min(first + band, x_end);
-            for (int y = y_begin; y < y_end; y += 2) {
-                const auto* low_row = packed + y * source_stride;
-                const auto* high_row = low_row + source_stride;
-                for (int column = first / 2; column < last / 2; ++column) {
-                    const auto low = low_row[column];
-                    const auto high = high_row[column];
-                    auto* target = output + (width - 1 - 2 * column) * native_stride + y / 2;
-                    target[0] = static_cast<std::uint8_t>((low & 0x0f) | (high << 4));
-                    target[-native_stride] = static_cast<std::uint8_t>((low >> 4) | (high & 0xf0));
+        if (lut) {
+            for (int first = x_begin; first < x_end; first += band) {
+                const int last = std::min(first + band, x_end);
+                for (int y = y_begin; y < y_end; y += 2) {
+                    const auto* low_row = packed + y * source_stride;
+                    const auto* high_row = low_row + source_stride;
+                    for (int column = first / 2; column < last / 2; ++column) {
+                        const auto low = lut[low_row[column]];
+                        const auto high = lut[high_row[column]];
+                        auto* target = output + (width - 1 - 2 * column) * native_stride + y / 2;
+                        target[0] = static_cast<std::uint8_t>((low & 0x0f) | (high << 4));
+                        target[-native_stride] = static_cast<std::uint8_t>((low >> 4) | (high & 0xf0));
+                    }
+                }
+            }
+        } else {
+            for (int first = x_begin; first < x_end; first += band) {
+                const int last = std::min(first + band, x_end);
+                for (int y = y_begin; y < y_end; y += 2) {
+                    const auto* low_row = packed + y * source_stride;
+                    const auto* high_row = low_row + source_stride;
+                    for (int column = first / 2; column < last / 2; ++column) {
+                        const auto low = low_row[column];
+                        const auto high = high_row[column];
+                        auto* target = output + (width - 1 - 2 * column) * native_stride + y / 2;
+                        target[0] = static_cast<std::uint8_t>((low & 0x0f) | (high << 4));
+                        target[-native_stride] = static_cast<std::uint8_t>((low >> 4) | (high & 0xf0));
+                    }
                 }
             }
         }
         return;
     }
-    const auto sample_raw = [packed](int sx, int sy) -> std::uint8_t {
-        const std::uint8_t byte = packed[sy * source_stride + (sx >> 1)];
+    const auto sample_raw = [packed, lut](int sx, int sy) -> std::uint8_t {
+        const std::uint8_t raw = packed[sy * source_stride + (sx >> 1)];
+        const std::uint8_t byte = lut ? lut[raw] : raw;
         return static_cast<std::uint8_t>((sx & 1) ? (byte >> 4) : (byte & 0x0f));
     };
     const std::uint8_t fill_nibble =
@@ -1289,10 +1342,14 @@ void append_sleep_diag_log(const char* event, const char* detail) {
     std::fclose(f);
 }
 
-int read_panel_temperature() {
+void refresh_panel_temperature_now() {
     const int8_t raw = tps_read_thermistor(kI2cPort);
-    if (raw < 0 || raw > 55) return 25;
-    return static_cast<int>(raw);
+    cached_panel_temp = (raw < 0 || raw > 55) ? 25 : static_cast<int>(raw);
+    cached_panel_temp_us = esp_timer_get_time();
+}
+
+int read_panel_temperature() {
+    return cached_panel_temp;
 }
 }
 
@@ -1358,6 +1415,9 @@ bool initialize(std::string& error) {
     // Probe TPS65185 via poweron/poweroff cycle (epd_board_adapter_tps_ok updates on poweron).
     epd_poweron();
     const bool tps_ready = epd_board_adapter_tps_ok();
+    if (tps_ready) {
+        refresh_panel_temperature_now();
+    }
     epd_poweroff();
     if (!tps_ready) {
         return failure(error, "TPS65185 panel PMIC not ready", ESP_ERR_INVALID_STATE);
@@ -1482,10 +1542,11 @@ bool initialize(std::string& error) {
 
 bool panel_ready() { return display_ready; }
 
-void set_page_waveform(PageWaveform waveform, bool reverse, PageTurnOrigin origin) {
+void set_page_waveform(PageWaveform waveform, bool reverse, PageTurnOrigin origin, bool dark_mode) {
     page_waveform = waveform;
     page_effect_reverse = reverse;
     page_effect_origin = origin;
+    page_dark_mode = dark_mode;
 }
 
 PageWaveform page_effect_waveform() { return selected_effect; }
@@ -1653,34 +1714,41 @@ bool present(const std::uint8_t* packed, std::size_t size, bool full_clean,
         effective_region = RefreshRegion{rx0, ry0, rx1 - rx0, ry1 - ry0};
     }
     set_performance(true);
-    const auto started = esp_timer_get_time();
-    copy_portrait(packed, clear ? std::nullopt : effective_region);
-    const bool unchanged = !clear && region_unchanged(effective_region);
-    const auto copied = esp_timer_get_time();
-    timing = {copied - started, 0, 0};
-    if (unchanged) return true;
+    const std::uint8_t* lut = build_transform_lut(page_dark_mode, clear, page_waveform);
+    const auto px_at = [&](std::size_t idx) -> std::uint8_t {
+        return lut ? lut[packed[idx]] : packed[idx];
+    };
+    const bool dark_frame = !clear && !region && size >= static_cast<std::size_t>(width / 2) * height &&
+        px_at(0) == 0x00u && px_at(width / 2 - 1) == 0x00u &&
+        px_at(size - width / 2) == 0x00u && px_at(size - 1) == 0x00u;
 
+    const auto started = esp_timer_get_time();
+    // Kick off TPS65185 HV rail ramp in parallel with portrait rotation + 4bpp diffing,
+    // hiding ~15-22 ms of hardware boost sequencer delay behind CPU framebuffer work.
     panel_power.power_requested();
-    epd_poweron();
-    const bool powered = epd_board_adapter_tps_ok();
-    const auto drawing = esp_timer_get_time();
-    timing = {copied - started, drawing - copied, 0};
-    if (!powered) {
-        baseline_valid = false;
+    epd_board_adapter_poweron_begin();
+    const auto power_kicked = esp_timer_get_time();
+    copy_portrait(packed, clear ? std::nullopt : effective_region, lut);
+    // For non-dark updates, epd_hl_update_area() already detects empty diffs in 32-bit words;
+    // only run region_unchanged() for dark_frame (where MODE_EQUALIZE_BLACK bypasses empty-diff exit).
+    const bool unchanged = dark_frame && region_unchanged(effective_region);
+    const auto copied = esp_timer_get_time();
+    timing = {copied - power_kicked, power_kicked - started, 0};
+    if (unchanged) {
         std::string ignored;
         finish_panel_shutdown(ignored);
-        return failure(error, "TPS65185 power-on", ESP_ERR_INVALID_STATE);
+        return true;
     }
 
+    const auto drawing = esp_timer_get_time();
     const int temperature = read_panel_temperature();
     baseline_valid = false;
 
     EpdDrawError draw_result = EPD_DRAW_SUCCESS;
+    // Only scan difference_fb for leading blank frames on full 16/8-gray GL tables;
+    // Gray4 (22p), MonoDu (17p), and MonoShortDu (8p) are already active from frame 0.
     epd_set_leading_skip(!clear && (page_waveform == PageWaveform::Gray16 ||
-                                    page_waveform == PageWaveform::Gray8 ||
-                                    page_waveform == PageWaveform::Gray4 ||
-                                    page_waveform == PageWaveform::MonoDu ||
-                                    page_waveform == PageWaveform::MonoShortDu));
+                                    page_waveform == PageWaveform::Gray8));
     if (clear) {
         epd_hl_waveform(&display, &MY_WAVEFORM);
         epd_clear();
@@ -1705,9 +1773,6 @@ bool present(const std::uint8_t* packed, std::size_t size, bool full_clean,
             allow_skip_unchanged = false;  // let the 3 white-maintenance tail phases refresh white background
         }
         epd_hl_waveform(&display, wf);
-        const bool dark_frame = !region && size >= static_cast<std::size_t>(width / 2) * height &&
-            packed[0] == 0x00u && packed[width / 2 - 1] == 0x00u &&
-            packed[size - width / 2] == 0x00u && packed[size - 1] == 0x00u;
         const auto mode = static_cast<EpdDrawMode>(
             base_mode |
             (dark_frame ? MODE_EQUALIZE_BLACK : (allow_skip_unchanged ? MODE_SKIP_UNCHANGED : 0)));
@@ -1788,10 +1853,23 @@ bool present(const std::uint8_t* packed, std::size_t size, bool full_clean,
     }
 
     baseline_valid = true;
-    // Immediately drop TPS65185 HV rails, VCOM, and XOE after every frame to prevent
-    // a-Si TFT sunlight photo-leakage darkening/ghosting and save idle power.
-    std::string ignored;
-    finish_panel_shutdown(ignored);
+    const std::int64_t now_after_draw = esp_timer_get_time();
+    if (epd_board_adapter_tps_ok() &&
+        (cached_panel_temp_us == 0 || now_after_draw - cached_panel_temp_us >= 60'000'000LL)) {
+        refresh_panel_temperature_now();
+    }
+    // Keep TPS65185 HV rails powered ONLY across an already-queued consecutive input
+    // (hard 80 ms fallback deadline & immediate drop on idle wait_for_input);
+    // otherwise drop HV rails at 0 ms to prevent a-Si TFT sunlight photo-leakage.
+    const bool keep_for_queued = !clear && epd_board_adapter_tps_ok() &&
+        !epd_board_adapter_poweron_pending() &&
+        input_events && uxQueueMessagesWaiting(input_events) > 0;
+    if (keep_for_queued) {
+        panel_power.frame_presented(now_after_draw);
+    } else {
+        std::string ignored;
+        finish_panel_shutdown(ignored);
+    }
     return true;
 }
 
@@ -1874,6 +1952,10 @@ void set_motion_gesture_mode(int mode, int sensitivity) {
 }
 
 void wait_for_input(std::uint32_t timeout_ms) {
+    if (!panel_power.off() && (!input_events || uxQueueMessagesWaiting(input_events) == 0)) {
+        std::string ignored;
+        finish_panel_shutdown(ignored);
+    }
     Event next;
     if (input_events) xQueuePeek(input_events, &next, pdMS_TO_TICKS(timeout_ms));
     else vTaskDelay(pdMS_TO_TICKS(timeout_ms));
