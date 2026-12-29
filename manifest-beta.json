@@ -2,14 +2,14 @@
   "manifest": 2,
   "board": "metalio_e_ink4_plus",
   "layout": "ota7",
-  "version": "2.1.1-beta.4",
+  "version": "2.1.1-beta.5",
   "published_at": "2026-12-29",
-  "url": "https://raw.githubusercontent.com/trantrungkienvt/meta-page-metalio4plus/gh-pages/meta-page-2.1.1-beta.4-metalio_e_ink4_plus.bin",
-  "size": 3923856,
-  "sha256": "f2d67273896250e59ad60ecd139d31fc0077577ec6f3721404748f93c4c3726c",
+  "url": "https://raw.githubusercontent.com/trantrungkienvt/meta-page-metalio4plus/gh-pages/meta-page-2.1.1-beta.5-metalio_e_ink4_plus.bin",
+  "size": 3924176,
+  "sha256": "c9eed095c570621f4f299acb88d60d497a8399d94c22db0a2d44d6c1f3f0184f",
   "data_schema": {
     "progress": 2,
     "config": 1
   },
-  "notes": "## Meta Page 2.1.1-beta.4\n\n- **SC7A20H Hardware Stream FIFO (32 mẫu @ 200Hz):** Khắc phục triệt để lỗi rớt ~50% xung trên bus I²C 100 kHz của Metalio 4 Plus; giãn chu kỳ đọc touch/IO lúc rảnh (vẫn nhận ngắt tức thì) để giải phóng bus I²C.\n- **Sửa trục Wrist Flick chuẩn Metalio 4 Plus:** Xoay đúng trục `-Y` (ngang trái/phải) & `X` (cúi/ngửa) theo bố trí PCB gốc của hãng CloudZao, hiệu chỉnh ngưỡng `220 / 320 / 440 mg`.\n- **Hiệu chỉnh Double-Tap Back cho thân máy & ốp Metalio:** Giảm ngưỡng xuống `110 / 190 / 300 mg`, nới biên ngang nhẹ, giữ nguyên Quiet Valley và khóa chống đặt bàn 200ms."
+  "notes": "## Meta Page 2.1.1-beta.5\n\n- **Cử chỉ chuyển động lật trang:** Hỗ trợ Double-Tap mặt lưng (400 Hz FIFO tối ưu cho Metalio 4 Plus) & Lắc cổ tay (Wrist Flick).\n- **Trang kết sách toàn màn hình:** Hiển thị bìa lớn, thống kê đọc & mở nhanh tập tiếp theo."
 }
