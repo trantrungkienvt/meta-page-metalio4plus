@@ -16,6 +16,7 @@ static constexpr uint8_t kRegFifoCtrl = 0x2E;
 static constexpr uint8_t kRegFifoSrc = 0x2F;
 static constexpr uint8_t kStatusZyxdaMask = 0x08;
 static constexpr uint8_t kCtrlReg1Poll200Hz = 0x67;  // ODR=200Hz, XYZ enabled
+static constexpr uint8_t kCtrlReg1Poll400Hz = 0x77;  // ODR=400Hz, XYZ enabled (captures 2-4ms tap peaks)
 static constexpr uint8_t kCtrlReg5FifoEn = 0x40;     // FIFO_EN (bit6), LIR_INT1=0
 static constexpr uint8_t kFifoModeBypass = 0x00;
 static constexpr uint8_t kFifoModeStream = 0x80;     // Stream mode: always keeps newest 32 samples
@@ -157,7 +158,7 @@ int Sc7a20h::ReadFifoSamples(SampleMg* out, int max_count) {
     return n;
 }
 
-bool Sc7a20h::SetPollingMode(bool enable) {
+bool Sc7a20h::SetPollingMode(bool enable, bool high_rate_400hz) {
     if (!bus_valid_ || !present_) {
         return false;
     }
@@ -170,7 +171,8 @@ bool Sc7a20h::SetPollingMode(bool enable) {
     }
     ready_ = true;
     // Always keep INT1 / AOI1 silenced (push-pull high) so shared GPIO2 is never pulled low.
-    // Reset FIFO via Bypass -> Stream so no stale samples remain, then enable 200Hz HR ±2g.
+    // Reset FIFO via Bypass -> Stream so no stale samples remain, then enable 200Hz/400Hz HR ±2g.
+    const uint8_t odr_reg = high_rate_400hz ? kCtrlReg1Poll400Hz : kCtrlReg1Poll200Hz;
     bool ok = WriteReg(kRegAoi1Cfg, 0x00) &&
               WriteReg(kRegCtrlReg3, 0x00) &&
               WriteReg(kRegCtrlReg6, 0x00) &&
@@ -179,7 +181,7 @@ bool Sc7a20h::SetPollingMode(bool enable) {
               WriteReg(kRegCtrlReg5, kCtrlReg5FifoEn) &&
               WriteReg(kRegFifoCtrl, kFifoModeBypass) &&
               WriteReg(kRegFifoCtrl, kFifoModeStream) &&
-              WriteReg(kRegCtrlReg1, kCtrlReg1Poll200Hz);
+              WriteReg(kRegCtrlReg1, odr_reg);
     if (!ok) {
         (void)WriteReg(kRegFifoCtrl, kFifoModeBypass);
         WriteSilenceRegs();

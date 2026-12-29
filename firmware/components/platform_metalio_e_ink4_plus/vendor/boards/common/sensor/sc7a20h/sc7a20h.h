@@ -61,9 +61,11 @@ public:
     int ReadFifoSamples(SampleMg* out, int max_count);
 
     /**
-     * @brief 开启或关闭 200Hz Stream FIFO 轮询模式（始终保持 INT1 静音推挽高，不干扰共享 GPIO2）
+     * @brief 开启或关闭 Stream FIFO 轮询模式（始终保持 INT1 静音推挽高，不干扰共享 GPIO2）
+     * @param enable true 开启，false 静音降功耗
+     * @param high_rate_400hz true=400Hz (Double-Tap 捕获 2-4ms 尖峰)，false=200Hz (Wrist Flick)
      */
-    bool SetPollingMode(bool enable);
+    bool SetPollingMode(bool enable, bool high_rate_400hz = false);
 
     /**
      * @brief 是否已探测到有效的 SC7A20H 总线与地址
