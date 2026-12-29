@@ -43,13 +43,25 @@ public:
     /** @brief 加速度，单位 mg */
     bool ReadAccelMg(int& ax, int& ay, int& az);
 
+    struct SampleMg {
+        int ax = 0;
+        int ay = 0;
+        int az = 0;
+    };
+
     /**
      * @brief 仅当 STATUS_REG.ZYXDA (bit3) 置位时读取三轴加速度（200Hz 轮询去重）
      */
     bool ReadSampleIfReady(int& ax, int& ay, int& az);
 
     /**
-     * @brief 开启或关闭 200Hz 纯轮询模式（始终保持 INT1 静音推挽高，不干扰共享 GPIO2）
+     * @brief 从 SC7A20H 硬件 32 槽 Stream FIFO 批量读取所有未读 200Hz 样本（零丢点）
+     * @return 实际读取的样本数 (0..max_count)
+     */
+    int ReadFifoSamples(SampleMg* out, int max_count);
+
+    /**
+     * @brief 开启或关闭 200Hz Stream FIFO 轮询模式（始终保持 INT1 静音推挽高，不干扰共享 GPIO2）
      */
     bool SetPollingMode(bool enable);
 

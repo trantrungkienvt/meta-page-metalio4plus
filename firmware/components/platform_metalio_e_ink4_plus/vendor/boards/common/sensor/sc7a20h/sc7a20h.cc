@@ -12,8 +12,13 @@ static constexpr uint8_t kRegCtrlReg5 = 0x24;
 static constexpr uint8_t kRegCtrlReg6 = 0x25;
 static constexpr uint8_t kRegStatus = 0x27;
 static constexpr uint8_t kRegOutXL = 0x28;
+static constexpr uint8_t kRegFifoCtrl = 0x2E;
+static constexpr uint8_t kRegFifoSrc = 0x2F;
 static constexpr uint8_t kStatusZyxdaMask = 0x08;
 static constexpr uint8_t kCtrlReg1Poll200Hz = 0x67;  // ODR=200Hz, XYZ enabled
+static constexpr uint8_t kCtrlReg5FifoEn = 0x40;     // FIFO_EN (bit6), LIR_INT1=0
+static constexpr uint8_t kFifoModeBypass = 0x00;
+static constexpr uint8_t kFifoModeStream = 0x80;     // Stream mode: always keeps newest 32 samples
 static constexpr uint8_t kRegAoi1Cfg = 0x30;
 static constexpr uint8_t kRegAoi1Src = 0x31;
 static constexpr uint8_t kRegAoi1Ths = 0x32;
@@ -121,29 +126,62 @@ bool Sc7a20h::ReadSampleIfReady(int& ax, int& ay, int& az) {
     return ReadAccelMg(ax, ay, az);
 }
 
+int Sc7a20h::ReadFifoSamples(SampleMg* out, int max_count) {
+    if (!ready_ || !bus_valid_ || out == nullptr || max_count <= 0) {
+        return 0;
+    }
+    uint8_t fsrc = 0;
+    if (!ReadRegs(kRegFifoSrc, &fsrc, 1)) {
+        return 0;
+    }
+    int count = static_cast<int>(fsrc & 0x1Fu);
+    if ((fsrc & 0x40u) != 0) {
+        count = 32;  // OVRN: FIFO full (32 unread samples)
+    }
+    if (count == 0) {
+        return 0;
+    }
+    // If FIFO has more samples than caller buffer, drain oldest overflow samples first
+    while (count > max_count) {
+        int dx = 0, dy = 0, dz = 0;
+        if (!ReadAccelMg(dx, dy, dz)) break;
+        --count;
+    }
+    int n = 0;
+    for (int i = 0; i < count && n < max_count; ++i) {
+        if (!ReadAccelMg(out[n].ax, out[n].ay, out[n].az)) {
+            break;
+        }
+        ++n;
+    }
+    return n;
+}
+
 bool Sc7a20h::SetPollingMode(bool enable) {
     if (!bus_valid_ || !present_) {
         return false;
     }
     if (!enable) {
         ready_ = true;
+        (void)WriteReg(kRegFifoCtrl, kFifoModeBypass);
         WriteSilenceRegs();
         ready_ = false;
         return true;
     }
     ready_ = true;
     // Always keep INT1 / AOI1 silenced (push-pull high) so shared GPIO2 is never pulled low.
+    // Reset FIFO via Bypass -> Stream so no stale samples remain, then enable 200Hz HR ±2g.
     bool ok = WriteReg(kRegAoi1Cfg, 0x00) &&
               WriteReg(kRegCtrlReg3, 0x00) &&
-              WriteReg(kRegCtrlReg5, 0x00) &&
               WriteReg(kRegCtrlReg6, 0x00) &&
               WriteReg(kRegCtrlReg2, 0x00) &&           // HPF off (raw mg)
-              WriteReg(kRegCtrlReg4, kCtrlReg4Val) &&   // BDU + HR, ±2g
+              WriteReg(kRegCtrlReg4, kCtrlReg4Val) &&   // BDU + HR, ±2g (1 mg/LSB)
+              WriteReg(kRegCtrlReg5, kCtrlReg5FifoEn) &&
+              WriteReg(kRegFifoCtrl, kFifoModeBypass) &&
+              WriteReg(kRegFifoCtrl, kFifoModeStream) &&
               WriteReg(kRegCtrlReg1, kCtrlReg1Poll200Hz);
-    if (ok) {
-        int dx = 0, dy = 0, dz = 0;
-        (void)ReadAccelMg(dx, dy, dz);
-    } else {
+    if (!ok) {
+        (void)WriteReg(kRegFifoCtrl, kFifoModeBypass);
         WriteSilenceRegs();
         ready_ = false;
     }

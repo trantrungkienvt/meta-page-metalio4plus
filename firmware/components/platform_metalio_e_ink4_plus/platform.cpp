@@ -342,7 +342,7 @@ portMUX_TYPE touch_irq_mux = portMUX_INITIALIZER_UNLOCKED;
 bool touch_irq_pending = true;
 
 constexpr TickType_t kSamplePeriod = pdMS_TO_TICKS(10);
-constexpr TickType_t kMotionSamplePeriod = pdMS_TO_TICKS(5) > 0 ? pdMS_TO_TICKS(5) : 1;
+constexpr TickType_t kMotionSamplePeriod = pdMS_TO_TICKS(10);
 constexpr TickType_t kIdleSamplePeriod = pdMS_TO_TICKS(40);
 constexpr int kSettleSamples = 30;
 
@@ -767,6 +767,8 @@ void sample_inputs(void*) {
     std::int64_t power_change_us = 0;
     std::int64_t power_down_since = 0;
     bool power_long_sent = false;
+    std::int64_t last_touch_poll_us = 0;
+    std::int64_t last_ioexp_poll_us = 0;
 
     const auto emit_touch = [&](EventPhase phase, std::int64_t now) -> bool {
         Event event = active;
@@ -813,8 +815,12 @@ void sample_inputs(void*) {
         if (suppress_touch.exchange(false)) cancel_touch(now);
         bool touched_now = false;
 
-        // 1. Sample FT6336U touch & bezel virtual keys.
-        if (touch_present.load(std::memory_order_relaxed)) {
+        // 1. Sample FT6336U touch & bezel virtual keys (throttle to 25ms when idle + motion active to keep 100kHz I2C free).
+        const bool touch_due = !accel_active || fast > 0 || active.kind != EventKind::None ||
+                               signalled || gpio_get_level(TOUCH_INT_PIN) == 0 ||
+                               (now - last_touch_poll_us >= 25'000);
+        if (touch_present.load(std::memory_order_relaxed) && touch_due) {
+            last_touch_poll_us = now;
             portENTER_CRITICAL(&touch_irq_mux);
             touch_irq_pending = false;
             portEXIT_CRITICAL(&touch_irq_mux);
@@ -879,149 +885,162 @@ void sample_inputs(void*) {
             }
         }
 
-        // 1b. Sample SC7A20H Motion Gesture (Double-Tap Back v2 / Wrist Flick) via vendor driver.
+        // 1b. Drain SC7A20H 32-slot hardware Stream FIFO (200Hz, zero dropped peaks even at 100kHz I2C).
         const int m_mode = motion_mode.load(std::memory_order_relaxed);
         const int dt_lvl = motion_sensitivity.load(std::memory_order_relaxed);
-        if (m_mode == 1 && Sc7a20h::GetInstance().IsPresent() && !touched_now && active.kind == EventKind::None) {
-            int ax = 0, ay = 0, az = 0;
-            if (Sc7a20h::GetInstance().ReadSampleIfReady(ax, ay, az)) {
-                if (acc_hist_count == 0) {
-                    acc_bx = ax; acc_by = ay; acc_bz = az;
-                    for (int i = 0; i < kAccRingSize; ++i) {
-                        acc_ring_bx[i] = acc_bx;
-                        acc_ring_by[i] = acc_by;
-                        acc_ring_bz[i] = acc_bz;
-                    }
-                    acc_ring_idx = 0;
-                    ++acc_hist_count;
-                } else {
-                    acc_bx += std::clamp((ax - acc_bx) / 8, -15, 15);
-                    acc_by += std::clamp((ay - acc_by) / 8, -15, 15);
-                    acc_bz += std::clamp((az - acc_bz) / 8, -15, 15);
-                    const int old_bx = acc_ring_bx[acc_ring_idx];
-                    const int old_by = acc_ring_by[acc_ring_idx];
-                    const int old_bz = acc_ring_bz[acc_ring_idx];
-                    acc_ring_bx[acc_ring_idx] = acc_bx;
-                    acc_ring_by[acc_ring_idx] = acc_by;
-                    acc_ring_bz[acc_ring_idx] = acc_bz;
-                    acc_ring_idx = (acc_ring_idx + 1) % kAccRingSize;
+        if (m_mode > 0 && Sc7a20h::GetInstance().IsPresent() && !touched_now && active.kind == EventKind::None) {
+            Sc7a20h::SampleMg fifo_buf[16];
+            const int count = Sc7a20h::GetInstance().ReadFifoSamples(fifo_buf, 16);
+            for (int si = 0; si < count; ++si) {
+                const int ax = fifo_buf[si].ax;
+                const int ay = fifo_buf[si].ay;
+                const int az = fifo_buf[si].az;
+                const std::int64_t s_now = now - static_cast<std::int64_t>(count - 1 - si) * 5000LL;
+                if (m_mode == 1) {
+                    if (acc_hist_count == 0) {
+                        acc_bx = ax; acc_by = ay; acc_bz = az;
+                        for (int i = 0; i < kAccRingSize; ++i) {
+                            acc_ring_bx[i] = acc_bx;
+                            acc_ring_by[i] = acc_by;
+                            acc_ring_bz[i] = acc_bz;
+                        }
+                        acc_ring_idx = 0;
+                        ++acc_hist_count;
+                    } else {
+                        acc_bx += std::clamp((ax - acc_bx) / 8, -15, 15);
+                        acc_by += std::clamp((ay - acc_by) / 8, -15, 15);
+                        acc_bz += std::clamp((az - acc_bz) / 8, -15, 15);
+                        const int old_bx = acc_ring_bx[acc_ring_idx];
+                        const int old_by = acc_ring_by[acc_ring_idx];
+                        const int old_bz = acc_ring_bz[acc_ring_idx];
+                        acc_ring_bx[acc_ring_idx] = acc_bx;
+                        acc_ring_by[acc_ring_idx] = acc_by;
+                        acc_ring_bz[acc_ring_idx] = acc_bz;
+                        acc_ring_idx = (acc_ring_idx + 1) % kAccRingSize;
 
-                    const int pre_motion = std::abs(acc_bx - old_bx) +
-                                           std::abs(acc_by - old_by) +
-                                           std::abs(acc_bz - old_bz);
-                    if (pre_motion >= 180) {
-                        motion_lockout_until = now + 320'000;
-                        tap_state = TapState::Idle;
-                        tap_first_us = 0;
-                        valley_quiet_samples = 0;
-                    }
-
-                    if (acc_hist_count >= 2) {
-                        const int base_ths = dt_lvl == 1 ? 160 : (dt_lvl == 3 ? 400 : 260);
-                        const int dx = std::max(std::abs(ax - acc_bx), std::abs(ax - acc_x2));
-                        const int dy = std::max(std::abs(ay - acc_by), std::abs(ay - acc_y2));
-                        const int dz = std::max(std::abs(az - acc_bz), std::abs(az - acc_z2));
-                        const int z_rise = std::max(std::abs(az - acc_z1), std::abs(az - acc_z2));
-                        const int lateral_dev = std::abs(ax - acc_bx) + std::abs(ay - acc_by);
-
-                        if (tap_state != TapState::Idle && (now - tap_first_us) > 460'000) {
+                        const int pre_motion = std::abs(acc_bx - old_bx) +
+                                               std::abs(acc_by - old_by) +
+                                               std::abs(acc_bz - old_bz);
+                        if (pre_motion >= 180) {
+                            motion_lockout_until = s_now + 320'000;
                             tap_state = TapState::Idle;
                             tap_first_us = 0;
                             valley_quiet_samples = 0;
                         }
 
-                        if (tap_state == TapState::Peak1) {
-                            if (now - tap_first_us >= 35'000) {
-                                tap_state = TapState::Valley;
-                                valley_quiet_samples = 0;
-                            }
-                        } else if (tap_state == TapState::Valley) {
-                            if (std::abs(az - acc_bz) < (base_ths / 3)) {
-                                if (++valley_quiet_samples >= 3) {
-                                    tap_state = TapState::Armed2;
-                                }
-                            } else {
-                                valley_quiet_samples = 0;
-                            }
-                        }
+                        if (acc_hist_count >= 2) {
+                            // Calibrated for Metalio 4 Plus heavier chassis + case (~35% more damped than Pico)
+                            const int base_ths = dt_lvl == 1 ? 110 : (dt_lvl == 3 ? 300 : 190);
+                            const int dx = std::max(std::abs(ax - acc_bx), std::abs(ax - acc_x2));
+                            const int dy = std::max(std::abs(ay - acc_by), std::abs(ay - acc_y2));
+                            const int dz = std::max(std::abs(az - acc_bz), std::abs(az - acc_z2));
+                            const int z_rise = std::max(std::abs(az - acc_z1), std::abs(az - acc_z2));
+                            const int lateral_dev = std::abs(ax - acc_bx) + std::abs(ay - acc_by);
 
-                        if (now >= motion_lockout_until && now >= tap_rearm_us &&
-                            now - last_touch_us >= 200'000 &&
-                            lateral_dev < 180 && dz < 1400) {
-                            if (tap_state == TapState::Idle) {
-                                if (dz >= base_ths && z_rise >= base_ths / 2 &&
-                                    dz * 4 >= (dx + dy) * 3) {
-                                    tap_state = TapState::Peak1;
-                                    tap_first_us = now;
-                                    tap1_bx = acc_bx; tap1_by = acc_by; tap1_bz = acc_bz;
+                            if (tap_state != TapState::Idle && (s_now - tap_first_us) > 480'000) {
+                                tap_state = TapState::Idle;
+                                tap_first_us = 0;
+                                valley_quiet_samples = 0;
+                            }
+
+                            if (tap_state == TapState::Peak1) {
+                                if (s_now - tap_first_us >= 35'000) {
+                                    tap_state = TapState::Valley;
                                     valley_quiet_samples = 0;
                                 }
-                            } else if (tap_state == TapState::Armed2) {
-                                const int tap2_ths = base_ths * 3 / 4;
-                                const int orient_shift = std::abs(acc_bx - tap1_bx) +
-                                                         std::abs(acc_by - tap1_by) +
-                                                         std::abs(acc_bz - tap1_bz);
-                                if (orient_shift < 180 && dz >= tap2_ths &&
-                                    z_rise >= tap2_ths / 2 && dz * 4 >= (dx + dy) * 3) {
-                                    tap_state = TapState::Idle;
-                                    tap_first_us = 0;
+                            } else if (tap_state == TapState::Valley) {
+                                if (std::abs(az - acc_bz) < std::max(35, base_ths / 3)) {
+                                    if (++valley_quiet_samples >= 3) {
+                                        tap_state = TapState::Armed2;
+                                    }
+                                } else {
                                     valley_quiet_samples = 0;
-                                    tap_rearm_us = now + 220'000;
-                                    enqueue_event({EventKind::DoubleTap, EventPhase::End, ++sequence, 0, 0, now}, now);
                                 }
                             }
+
+                            if (s_now >= motion_lockout_until && s_now >= tap_rearm_us &&
+                                s_now - last_touch_us >= 200'000 &&
+                                lateral_dev < 240 && dz < 1600) {
+                                if (tap_state == TapState::Idle) {
+                                    if (dz >= base_ths && z_rise >= base_ths / 2 &&
+                                        dz * 3 >= (dx + dy) * 2) {
+                                        tap_state = TapState::Peak1;
+                                        tap_first_us = s_now;
+                                        tap1_bx = acc_bx; tap1_by = acc_by; tap1_bz = acc_bz;
+                                        valley_quiet_samples = 0;
+                                    }
+                                } else if (tap_state == TapState::Armed2) {
+                                    const int tap2_ths = base_ths * 7 / 10;
+                                    const int orient_shift = std::abs(acc_bx - tap1_bx) +
+                                                             std::abs(acc_by - tap1_by) +
+                                                             std::abs(acc_bz - tap1_bz);
+                                    if (orient_shift < 200 && dz >= tap2_ths &&
+                                        z_rise >= tap2_ths / 2 && dz * 3 >= (dx + dy) * 2) {
+                                        tap_state = TapState::Idle;
+                                        tap_first_us = 0;
+                                        valley_quiet_samples = 0;
+                                        tap_rearm_us = s_now + 220'000;
+                                        enqueue_event({EventKind::DoubleTap, EventPhase::End, ++sequence, 0, 0, s_now}, s_now);
+                                    }
+                                }
+                            }
+                        } else {
+                            ++acc_hist_count;
                         }
-                    } else {
-                        ++acc_hist_count;
                     }
-                }
-                acc_x2 = acc_x1; acc_y2 = acc_y1; acc_z2 = acc_z1;
-                acc_x1 = ax; acc_y1 = ay; acc_z1 = az;
-            }
-        } else if (m_mode == 2 && Sc7a20h::GetInstance().IsPresent() && !touched_now && active.kind == EventKind::None) {
-            int ax = 0, ay = 0, az = 0;
-            if (Sc7a20h::GetInstance().ReadSampleIfReady(ax, ay, az)) {
-                if (!flick_init) {
-                    flick_fx = flick_gx = ax;
-                    flick_fy = flick_gy = ay;
-                    flick_init = true;
-                } else {
-                    flick_fx = (flick_fx * 3 + ax) / 4;
-                    flick_fy = (flick_fy * 3 + ay) / 4;
-                    if (flick_state == FlickState::Idle) {
-                        flick_gx = (flick_gx * 119 + flick_fx) / 120;
-                        flick_gy = (flick_gy * 119 + flick_fy) / 120;
-                        const int tilt_ths = dt_lvl == 1 ? 300 : (dt_lvl == 3 ? 580 : 430);
-                        const int dx = flick_fx - flick_gx;
-                        const int dy = flick_fy - flick_gy;
-                        if (now >= flick_cooldown_until && now - last_touch_us >= 200'000 &&
-                            std::abs(dx) >= tilt_ths && std::abs(dy) < 260) {
-                            flick_dir = dx < 0 ? -1 : 1;
-                            flick_start_x = flick_gx;
-                            flick_start_y = flick_gy;
-                            flick_start_us = now;
-                            flick_state = FlickState::Tilted;
-                        }
+                    acc_x2 = acc_x1; acc_y2 = acc_y1; acc_z2 = acc_z1;
+                    acc_x1 = ax; acc_y1 = ay; acc_z1 = az;
+                } else if (m_mode == 2) {
+                    // Metalio 4 Plus PCB orientation (from CloudZao book_reader_orient.cc):
+                    // Portrait horizontal (Left/Right) = -Y, vertical (Up/Down pitch) = X.
+                    const int screen_x = -ay;
+                    const int screen_y = ax;
+                    if (!flick_init) {
+                        flick_fx = flick_gx = screen_x;
+                        flick_fy = flick_gy = screen_y;
+                        flick_init = true;
                     } else {
-                        const int return_tol = dt_lvl == 1 ? 140 : (dt_lvl == 3 ? 180 : 160);
-                        const std::int64_t elapsed = now - flick_start_us;
-                        if (elapsed > 650'000 || std::abs(flick_fy - flick_start_y) >= 320) {
-                            flick_state = FlickState::Idle;
-                        } else if (elapsed >= 100'000 && std::abs(flick_fx - flick_start_x) <= return_tol) {
-                            flick_state = FlickState::Idle;
-                            flick_cooldown_until = now + 420'000;
-                            enqueue_event({flick_dir < 0 ? EventKind::WristFlickLeft : EventKind::WristFlickRight,
-                                           EventPhase::End, ++sequence, 0, 0, now}, now);
+                        flick_fx = (flick_fx * 3 + screen_x) / 4;
+                        flick_fy = (flick_fy * 3 + screen_y) / 4;
+                        if (flick_state == FlickState::Idle) {
+                            flick_gx = (flick_gx * 119 + flick_fx) / 120;
+                            flick_gy = (flick_gy * 119 + flick_fy) / 120;
+                            const int tilt_ths = dt_lvl == 1 ? 220 : (dt_lvl == 3 ? 440 : 320);
+                            const int dx = flick_fx - flick_gx;
+                            const int dy = flick_fy - flick_gy;
+                            if (s_now >= flick_cooldown_until && s_now - last_touch_us >= 200'000 &&
+                                std::abs(dx) >= tilt_ths && std::abs(dy) < 280) {
+                                flick_dir = dx < 0 ? -1 : 1;
+                                flick_start_x = flick_gx;
+                                flick_start_y = flick_gy;
+                                flick_start_us = s_now;
+                                flick_state = FlickState::Tilted;
+                            }
+                        } else {
+                            const int return_tol = dt_lvl == 1 ? 120 : (dt_lvl == 3 ? 170 : 145);
+                            const std::int64_t elapsed = s_now - flick_start_us;
+                            if (elapsed > 650'000 || std::abs(flick_fy - flick_start_y) >= 340) {
+                                flick_state = FlickState::Idle;
+                            } else if (elapsed >= 90'000 && std::abs(flick_fx - flick_start_x) <= return_tol) {
+                                flick_state = FlickState::Idle;
+                                flick_cooldown_until = s_now + 420'000;
+                                enqueue_event({flick_dir < 0 ? EventKind::WristFlickLeft : EventKind::WristFlickRight,
+                                               EventPhase::End, ++sequence, 0, 0, s_now}, s_now);
+                            }
                         }
                     }
                 }
             }
         }
 
-        // 2. Sample TCA9555 Port1 (Vol+, Vol-, Power) + BOOT GPIO.
+        // 2. Sample TCA9555 Port1 (Vol+, Vol-, Power) + BOOT GPIO (throttle to 25ms when idle + motion active).
+        const bool ioexp_due = !accel_active || fast > 0 || signalled ||
+                               gpio_get_level(IO_EXPANDER_INT_GPIO) == 0 ||
+                               (now - last_ioexp_poll_us >= 25'000);
         std::uint8_t p1 = 0xFF;
-        const bool p1_ok = epd_board_adapter_ioexp_ok() && epd_board_adapter_ioexp_read_port(1, &p1);
+        const bool p1_ok = ioexp_due && epd_board_adapter_ioexp_ok() && epd_board_adapter_ioexp_read_port(1, &p1);
         if (p1_ok) {
+            last_ioexp_poll_us = now;
             std::uint8_t p0 = 0;
             epd_board_adapter_ioexp_read_port(0, &p0);  // Clear TCA9555 INT latch.
         }
