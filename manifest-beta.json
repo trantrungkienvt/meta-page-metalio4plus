@@ -2,14 +2,14 @@
   "manifest": 2,
   "board": "metalio_e_ink4_plus",
   "layout": "ota7",
-  "version": "2.1.1-beta.2",
-  "published_at": "2026-12-28",
-  "url": "https://raw.githubusercontent.com/trantrungkienvt/meta-page-metalio4plus/gh-pages/meta-page-2.1.1-beta.2-metalio_e_ink4_plus.bin",
-  "size": 3909920,
-  "sha256": "f1fb246dc3379a18b3343e00667bf48a783fe138a72bdd6e7ef26292e13c8314",
+  "version": "2.1.1-beta.3",
+  "published_at": "2026-12-29",
+  "url": "https://raw.githubusercontent.com/trantrungkienvt/meta-page-metalio4plus/gh-pages/meta-page-2.1.1-beta.3-metalio_e_ink4_plus.bin",
+  "size": 3923008,
+  "sha256": "a4d12c54fb2511a8db459208c62948b505d4e10a7a5aac91faee2b66b4d3afc4",
   "data_schema": {
     "progress": 2,
     "config": 1
   },
-  "notes": "## Meta Page 2.1.1-beta.2\n\n- **CSS EPUB (Gói 1):** Hỗ trợ `text-transform` (`uppercase` / `lowercase` / `capitalize` / `none`) đủ dấu tiếng Việt, đơn vị `vh`/`vw`, `text-align: justified`, gạch ngang `line-through` (`<s>`, `<del>`, `<strike>`), và chỉ số dưới `vertical-align: sub` (`<sub>`).\n- **Anti-aliasing (Khử răng cưa):** Thêm nút bật/tắt `On / Off` trong cả **Settings > Reading** và **Mode** trong trình đọc; khi tắt ở chế độ Balanced/Fast sẽ dùng chế độ 1-bit `MODE_DU` nhanh gấp ~2 lần trên trang chữ thuần."
+  "notes": "## Meta Page 2.1.1-beta.3\n\n- **Motion Gesture (SC7A20H):** Bổ sung cử chỉ **Double-Tap Back v2** (gõ 2 lần mặt lưng, Quiet Valley + chống rung/chống đặt bàn) và **Wrist Flick** (lắc cổ tay lật trang) dùng đúng driver SC7A20H gốc của Metalio, tùy chỉnh trong **Controls & Touch**.\n- **Book Finished:** Thêm màn hình hoàn thành sách toàn trang (bìa lớn, thống kê thời gian đọc / số trang / 100%, gợi ý **Next Book** theo `Title - Author`).\n- **Tinh chỉnh mặc định & giao diện:** Orange Dot mặc định là `Library`, Library mặc định là `Grid`, canh giữa `%` với thanh tiến độ ở màn khóa **Stack**, và hoàn thiện log `POWER_OFF` trong `sleep_diag.log`."
 }
