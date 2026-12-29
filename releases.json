@@ -1,35 +1,26 @@
 {
-    "board": "metalio_e_ink4_plus",
-    "layout": "ota7",
-    "latest": "2.0.0",
-    "releases": [
-        {
-            "version": "2.0.0",
-            "published_at": "2026-12-20",
-            "file": "meta-page-2.0.0-metalio_e_ink4_plus.bin",
-            "size": 3654336,
-            "sha256": "4630668a1540a6a81b8e492a15b98cef381d641b634ac3ffd5e4dbe123e8525b",
-            "notes": "• Complete Literata Duo E-Ink UI redesign across all tabs, reading menus, and sub-screens.\n• Unified 1-row in-book menu (Contents · Layout · Sync · Mode), larger Live Preview & wrap-around pagination.\n• New Bookshelf Collage lock screen with 15° tilted covers, Recent/Random toggle & custom title.\n• Upgraded File Explorer with Copy/Paste, Move, Rename, New Folder & Delete.\n• AI key Frontlight toggle, +50% stronger vibration, Header & Footer dropdowns & readable MetaPage/books/ folders.",
-            "notes_vi": "• Thiết kế lại toàn bộ giao diện Literata Duo sắc nét trên mọi tab, menu đọc sách và màn hình con.\n• Menu đọc sách 1 hàng (Contents · Layout · Sync · Mode), mở rộng Live Preview & lật trang xoay vòng.\n• Màn hình khóa Bookshelf Collage ghép bìa nghiêng 15°, chọn Recent/Random & tùy chỉnh tiêu đề.\n• Nâng cấp File Explorer với Copy/Paste, Move, Rename, New Folder & Delete.\n• Phím AI bật/tắt đèn nền, rung mạnh hơn +50%, droplist Header & Footer & lưu tiến độ dễ đọc tại MetaPage/books/."
-        },
-        {
-            "version": "2.1.0-beta.1",
-            "channel": "beta",
-            "published_at": "2026-12-21",
-            "file": "meta-page-2.1.0-beta.1-metalio_e_ink4_plus.bin",
-            "size": 3668704,
-            "sha256": "3354ad7934a1ee25f537765a9bcccac602f9bc1ae32fcd5771a7d628d5acb085",
-            "notes": "• Added Stable / Beta OTA update channel toggle in Settings -> Firmware Update.\n• Upgraded USB File Transfer to 16 KB multi-sector DMA (5-10x faster book copying).\n• Added 2 MB PSRAM LRU cache for inline EPUB images (instant 1-pass rendering on repeated chapter art).\n• Added Embedded fonts (On/Off) switch in Publisher layout with true @font-face priority.\n• Borderless full-width Layout live preview & fixed EPUB <br/> / heading margin collapsing.",
-            "notes_vi": "• Thêm công tắc kênh cập nhật OTA Stable / Beta ngay trong Settings -> Firmware Update.\n• Tăng tốc USB File Transfer lên multi-sector DMA 16 KB (chép sách nhanh hơn 5-10 lần).\n• Thêm bộ đệm PSRAM LRU 2 MB cho ảnh minh họa EPUB (hiện tức thì chung 1 nhịp với chữ).\n• Thêm công tắc Embedded fonts (On/Off) trong Publisher layout, ưu tiên đúng font nhúng @font-face.\n• Bỏ khung cắt lề ở Live Preview và sửa khoảng trống <br/> / margin tiêu đề chương EPUB."
-        },
-        {
-            "version": "1.9.0",
-            "published_at": "2026-12-18",
-            "file": "meta-page-1.9.0-metalio_e_ink4_plus.bin",
-            "size": 3346064,
-            "sha256": "f5f1324e92e443ce13536e96897b366d77dee47431cd3c630895d480286fae0a",
-            "notes": "• Two-stage sleep: instant Light Sleep -> Deep Sleep (~0–1% overnight, short-press Power wakes & auto-resumes book).\n• Uniform black Dark Mode, 0 ms TPS65185 HV cutoff against sunlight ghosting & Panel VCOM slider.\n• Upgraded EPUB CSS & multi-line Dropcap, inline Footnote Popup (<sup>) & balanced reading margins.\n• Faster page turns, chapter prefetch, Vietnamese NFD accents & KOReader sync verification.\n• Redesigned Reading Tools, Download Fonts (ZH/JA/KO), File Explorer, 6-key remap & 3x3 touch zones.",
-            "notes_vi": "• Sleep 2 tầng: Light Sleep tức thì -> Deep Sleep (~0–1%/đêm, bấm nhẹ nút nguồn dậy & mở thẳng đúng trang sách).\n• Dark Mode đen đều, ngắt cao áp TPS65185 ở 0 ms chống bóng mờ ngoài nắng & thanh trượt chỉnh Panel VCOM.\n• Nâng cấp CSS EPUB & Dropcap nhiều dòng, popup chú thích nổi (<sup>) & cân đều lề đọc.\n• Lật trang mượt hơn, tải trước chương, sửa dấu tiếng Việt NFD & kiểm tra đồng bộ KOReader.\n• Reading Tools gọn gàng, Download Fonts (Trung–Nhật–Hàn), File Explorer, tùy chỉnh 6 phím & chạm 3x3."
-        }
-    ]
+    "board":  "metalio_e_ink4_plus",
+    "layout":  "ota7",
+    "latest":  "2.1.0",
+    "releases":  [
+                     {
+                         "version":  "2.1.0",
+                         "published_at":  "2026-12-27",
+                         "file":  "meta-page-2.1.0-metalio_e_ink4_plus.bin",
+                         "size":  3897120,
+                         "sha256":  "88899622834f6499c206eb5bb72ea58df3e0f044a2e009a5d7c728a9058c833c",
+                         "notes":  "• Láº­t trang \u0026 Hiá»ƒn thá»‹: Tá»‘i Æ°u Balanced GL16 32 phase kÃ¨m `leading_skip` vÃ  láº­t trang gá»‘i Ä‘áº§u nhanh hÆ¡n; nÃ¢ng cháº¥t lÆ°á»£ng áº£nh EPUB (Box-Average, Bilinear, tÆ°Æ¡ng pháº£n E-Ink \u0026 Bayer dithering); sá»­a drop-cap/raised-cap EPUB.\n• ÄÆ°á»ng káº» dáº«n dÃ²ng (Reading Line): ThÃªm tÃ¹y chá»n `Off / Dash / Dot` vÃ  `Text / Full` trong Layout (cáº£ Publisher \u0026 Uniform), tá»± nÃ© drop-cap, cÄƒn sÃ¡t chÃ¢n chá»¯ vÃ  Ä‘á»“ng bá»™ cáº£ trang prefetch.\n• MÃ n hÃ¬nh khÃ³a Bookshelf Collage: ThÃªm 2 kiá»ƒu má»›i Stack (hiá»ƒn thá»‹ tÃªn sÃ¡ch, tÃ¡c giáº£, chÆ°Æ¡ng \u0026 %) vÃ  35mm Film.\n• Quáº£n lÃ½ Pin: ThÃªm mÃ n hÃ¬nh thá»‘ng kÃª pin 7 ngÃ y trong *Settings â†’ Battery*, gom máº«u trÃªn RAM giÃºp giáº£m ghi tháº» SD.\n• Wi-Fi \u0026 Há»‡ thá»‘ng: NÃ¢ng cáº¥p truyá»n file qua Wi-Fi (IP trá»±c tiáº¿p, quáº£n lÃ½ tháº» SD, cáº¯t áº£nh ná»n 684Ã—1216); Ä‘á»•i tÃªn Hotspot sang `MetaPage-XXXX`; thÃªm cÄƒn chá»‰nh mÃ n hÃ¬nh, Ä‘á»c VCOM vÃ  kÃªnh cáº­p nháº­t Beta OTA.",
+                         "notes_vi":  "• Láº­t trang \u0026 Hiá»ƒn thá»‹: Tá»‘i Æ°u Balanced GL16 32 phase kÃ¨m `leading_skip` vÃ  láº­t trang gá»‘i Ä‘áº§u nhanh hÆ¡n; nÃ¢ng cháº¥t lÆ°á»£ng áº£nh EPUB (Box-Average, Bilinear, tÆ°Æ¡ng pháº£n E-Ink \u0026 Bayer dithering); sá»­a drop-cap/raised-cap EPUB.\n• ÄÆ°á»ng káº» dáº«n dÃ²ng (Reading Line): ThÃªm tÃ¹y chá»n `Off / Dash / Dot` vÃ  `Text / Full` trong Layout (cáº£ Publisher \u0026 Uniform), tá»± nÃ© drop-cap, cÄƒn sÃ¡t chÃ¢n chá»¯ vÃ  Ä‘á»“ng bá»™ cáº£ trang prefetch.\n• MÃ n hÃ¬nh khÃ³a Bookshelf Collage: ThÃªm 2 kiá»ƒu má»›i Stack (hiá»ƒn thá»‹ tÃªn sÃ¡ch, tÃ¡c giáº£, chÆ°Æ¡ng \u0026 %) vÃ  35mm Film.\n• Quáº£n lÃ½ Pin: ThÃªm mÃ n hÃ¬nh thá»‘ng kÃª pin 7 ngÃ y trong *Settings â†’ Battery*, gom máº«u trÃªn RAM giÃºp giáº£m ghi tháº» SD.\n• Wi-Fi \u0026 Há»‡ thá»‘ng: NÃ¢ng cáº¥p truyá»n file qua Wi-Fi (IP trá»±c tiáº¿p, quáº£n lÃ½ tháº» SD, cáº¯t áº£nh ná»n 684Ã—1216); Ä‘á»•i tÃªn Hotspot sang `MetaPage-XXXX`; thÃªm cÄƒn chá»‰nh mÃ n hÃ¬nh, Ä‘á»c VCOM vÃ  kÃªnh cáº­p nháº­t Beta OTA."
+                     },
+                     {
+                         "version":  "2.2.0-beta.7",
+                         "channel":  "beta",
+                         "published_at":  "2026-12-29",
+                         "file":  "meta-page-2.2.0-beta.7-metalio_e_ink4_plus.bin",
+                         "size":  3924352,
+                         "sha256":  "fadd577c219b1e017db902942b783c236f4d0fe4a3ec6ca393e05375475c8729",
+                         "notes":  "• Cá»­ chá»‰ chuyá»ƒn Ä‘á»™ng láº­t trang: NÃ¢ng cáº¥p Double-Tap máº·t lÆ°ng v3 (khÃ³a baseline trá»ng lá»±c khi cÃ³ xung, lá»c cao táº§n khÃ´ng bÃ³ng ma, chá»‰ báº¯t cáº¡nh lÃªn \u0026 kiá»ƒm tra cÃ¹ng chiá»u lá»±c Ä‘áº©y Z cho mÃ¡y tráº§n + á»‘p TPU) vÃ  giá»¯ nguyÃªn Láº¯c cá»• tay (Wrist Flick) Ä‘ang hoáº¡t Ä‘á»™ng tá»‘t.\n• Trang káº¿t sÃ¡ch toÃ n mÃ n hÃ¬nh: Hiá»ƒn thá»‹ bÃ¬a lá»›n, thá»‘ng kÃª Ä‘á»c \u0026 má»Ÿ nhanh táº­p tiáº¿p theo.",
+                         "notes_vi":  "• Cá»­ chá»‰ chuyá»ƒn Ä‘á»™ng láº­t trang: NÃ¢ng cáº¥p Double-Tap máº·t lÆ°ng v3 (khÃ³a baseline trá»ng lá»±c khi cÃ³ xung, lá»c cao táº§n khÃ´ng bÃ³ng ma, chá»‰ báº¯t cáº¡nh lÃªn \u0026 kiá»ƒm tra cÃ¹ng chiá»u lá»±c Ä‘áº©y Z cho mÃ¡y tráº§n + á»‘p TPU) vÃ  giá»¯ nguyÃªn Láº¯c cá»• tay (Wrist Flick) Ä‘ang hoáº¡t Ä‘á»™ng tá»‘t.\n• Trang káº¿t sÃ¡ch toÃ n mÃ n hÃ¬nh: Hiá»ƒn thá»‹ bÃ¬a lá»›n, thá»‘ng kÃª Ä‘á»c \u0026 má»Ÿ nhanh táº­p tiáº¿p theo."
+                     }
+                 ]
 }
