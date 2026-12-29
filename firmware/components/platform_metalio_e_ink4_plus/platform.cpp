@@ -358,9 +358,11 @@ std::int64_t last_touch_us = 0;
 int valley_quiet_samples = 0;
 int tap1_peak_z = 0;
 int acc_hist_count = 0;
-int acc_x1 = 0, acc_y1 = 0, acc_z1 = 0;
-int acc_x2 = 0, acc_y2 = 0, acc_z2 = 0;
-int acc_x3 = 0, acc_y3 = 0, acc_z3 = 0;
+constexpr int kRawHistSize = 6;  // 15ms raw history at 400Hz (catches both 3ms bare & 15ms TPU-damped taps)
+int acc_raw_x[kRawHistSize]{};
+int acc_raw_y[kRawHistSize]{};
+int acc_raw_z[kRawHistSize]{};
+int acc_raw_idx = 0;
 int acc_bx = 0, acc_by = 0, acc_bz = 0;
 constexpr int kAccRingSize = 80;  // 200ms history at 400Hz
 int acc_ring_bx[kAccRingSize]{};
@@ -907,7 +909,13 @@ void sample_inputs(void*) {
                             acc_ring_by[i] = acc_by;
                             acc_ring_bz[i] = acc_bz;
                         }
+                        for (int i = 0; i < kRawHistSize; ++i) {
+                            acc_raw_x[i] = ax;
+                            acc_raw_y[i] = ay;
+                            acc_raw_z[i] = az;
+                        }
                         acc_ring_idx = 0;
+                        acc_raw_idx = 0;
                         ++acc_hist_count;
                     } else {
                         // Tight slew-clamped gravity baseline at 400Hz: tracks posture without chasing tap spikes
@@ -935,16 +943,20 @@ void sample_inputs(void*) {
                             valley_quiet_samples = 0;
                         }
 
-                        if (acc_hist_count >= 3) {
+                        if (acc_hist_count >= kRawHistSize) {
                             const int base_ths = dt_lvl == 1 ? 100 : (dt_lvl == 3 ? 290 : 180);
-                            // 7.5ms phase-invariant window at 400Hz catches both bare sharp taps and TPU-damped taps
-                            const int dx = std::max({std::abs(ax - acc_bx), std::abs(ax - acc_x2), std::abs(ax - acc_x3)});
-                            const int dy = std::max({std::abs(ay - acc_by), std::abs(ay - acc_y2), std::abs(ay - acc_y3)});
-                            const int dz = std::max({std::abs(az - acc_bz), std::abs(az - acc_z2), std::abs(az - acc_z3)});
-                            const int z_rise = std::max({std::abs(az - acc_z1), std::abs(az - acc_z2), std::abs(az - acc_z3)});
+                            // 15ms multi-scale window (2.5ms, 7.5ms, 15ms) at 400Hz:
+                            // catches both razor-sharp 3ms bare taps AND broader 10-15ms TPU-case taps
+                            const int idx_3 = (acc_raw_idx + kRawHistSize - 3) % kRawHistSize;
+                            const int idx_6 = acc_raw_idx;  // oldest = 6 samples (15ms) ago
+                            const int idx_1 = (acc_raw_idx + kRawHistSize - 1) % kRawHistSize;
+                            const int dx = std::max({std::abs(ax - acc_bx), std::abs(ax - acc_raw_x[idx_3]), std::abs(ax - acc_raw_x[idx_6])});
+                            const int dy = std::max({std::abs(ay - acc_by), std::abs(ay - acc_raw_y[idx_3]), std::abs(ay - acc_raw_y[idx_6])});
+                            const int dz = std::max({std::abs(az - acc_bz), std::abs(az - acc_raw_z[idx_3]), std::abs(az - acc_raw_z[idx_6])});
+                            const int z_rise = std::max({std::abs(az - acc_raw_z[idx_1]), std::abs(az - acc_raw_z[idx_3]), std::abs(az - acc_raw_z[idx_6])});
                             const int lateral_dev = std::abs(ax - acc_bx) + std::abs(ay - acc_by);
 
-                            if (tap_state != TapState::Idle && (s_now - tap_first_us) > 550'000) {
+                            if (tap_state != TapState::Idle && (s_now - tap_first_us) > 560'000) {
                                 tap_state = TapState::Idle;
                                 tap_first_us = 0;
                                 tap1_peak_z = 0;
@@ -958,10 +970,11 @@ void sample_inputs(void*) {
                                     valley_quiet_samples = 0;
                                 }
                             } else if (tap_state == TapState::Valley) {
-                                // Floor at 70mg so Soft mode never stalls in Valley on normal hand tremor
-                                const int quiet_tol = std::max(70, tap1_peak_z / 3);
+                                // Adaptive valley tolerance (40% of Tap #1 peak, floor 85mg) for 3 samples (7.5ms):
+                                // clears TPU case rebound smoothly without stalling fast double-taps
+                                const int quiet_tol = std::max(85, tap1_peak_z * 2 / 5);
                                 if (std::abs(az - acc_bz) < quiet_tol) {
-                                    if (++valley_quiet_samples >= 4) {  // 10ms quiet at 400Hz
+                                    if (++valley_quiet_samples >= 3) {
                                         tap_state = TapState::Armed2;
                                     }
                                 } else {
@@ -971,10 +984,10 @@ void sample_inputs(void*) {
 
                             if (s_now >= motion_lockout_until && s_now >= tap_rearm_us &&
                                 s_now - last_touch_us >= 200'000 &&
-                                lateral_dev < std::max(320, dz * 3 / 2) && dz < 1800) {
+                                lateral_dev < std::max(340, dz * 3 / 2) && dz < 1800) {
                                 if (tap_state == TapState::Idle) {
                                     if (dz >= base_ths && z_rise >= (base_ths * 2 / 5) &&
-                                        dz * 5 >= (dx + dy) * 3) {
+                                        dz * 2 >= (dx + dy)) {
                                         tap_state = TapState::Peak1;
                                         tap_first_us = s_now;
                                         tap1_peak_z = dz;
@@ -982,12 +995,12 @@ void sample_inputs(void*) {
                                         valley_quiet_samples = 0;
                                     }
                                 } else if (tap_state == TapState::Armed2) {
-                                    const int tap2_ths = base_ths * 65 / 100;
+                                    const int tap2_ths = std::max(65, base_ths * 6 / 10);
                                     const int orient_shift = std::abs(acc_bx - tap1_bx) +
                                                              std::abs(acc_by - tap1_by) +
                                                              std::abs(acc_bz - tap1_bz);
                                     if (orient_shift < 280 && dz >= tap2_ths &&
-                                        z_rise >= (tap2_ths * 2 / 5) && dz * 5 >= (dx + dy) * 3) {
+                                        z_rise >= (tap2_ths * 2 / 5) && dz * 2 >= (dx + dy)) {
                                         tap_state = TapState::Idle;
                                         tap_first_us = 0;
                                         tap1_peak_z = 0;
@@ -1001,9 +1014,10 @@ void sample_inputs(void*) {
                             ++acc_hist_count;
                         }
                     }
-                    acc_x3 = acc_x2; acc_y3 = acc_y2; acc_z3 = acc_z2;
-                    acc_x2 = acc_x1; acc_y2 = acc_y1; acc_z2 = acc_z1;
-                    acc_x1 = ax; acc_y1 = ay; acc_z1 = az;
+                    acc_raw_x[acc_raw_idx] = ax;
+                    acc_raw_y[acc_raw_idx] = ay;
+                    acc_raw_z[acc_raw_idx] = az;
+                    acc_raw_idx = (acc_raw_idx + 1) % kRawHistSize;
                 } else if (m_mode == 2) {
                     // Metalio 4 Plus PCB orientation (from CloudZao book_reader_orient.cc):
                     // Portrait horizontal (Left/Right) = -Y, vertical (Up/Down pitch) = X.
