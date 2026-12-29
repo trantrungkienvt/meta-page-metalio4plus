@@ -140,8 +140,12 @@ jobs:
           fi
           if [ "$IS_PRE" = "1" ]; then
             rm -f /tmp/ota-pages/meta-page-*-beta*-metalio_e_ink4_plus.bin
+            cp build/ota-release/manifest.json "/tmp/ota-pages/manifest-beta.json"
+          else
+            rm -f /tmp/ota-pages/meta-page-*-beta*-metalio_e_ink4_plus.bin
+            cp build/ota-release/manifest.json "/tmp/ota-pages/manifest.json"
+            cp build/ota-release/manifest.json "/tmp/ota-pages/manifest-beta.json"
           fi
-          cp build/ota-release/manifest.json "/tmp/ota-pages/${TARGET_MANIFEST}"
           cp build/ota-release/meta-page-*-metalio_e_ink4_plus.bin /tmp/ota-pages/
           cp build/metalio4plus/bootloader/bootloader.bin /tmp/ota-pages/flash/bootloader.bin
           cp build/metalio4plus/partition_table/partition-table.bin /tmp/ota-pages/flash/partition-table.bin
@@ -159,6 +163,7 @@ jobs:
                   lines.append("• " + s)
               return "\n".join(lines)
           releases = []
+          seen = set()
           latest = ""
           for fname, is_beta in (("manifest.json", False), ("manifest-beta.json", True)):
               p = os.path.join(root, fname)
@@ -166,8 +171,9 @@ jobs:
                   continue
               m = json.load(open(p, encoding="utf-8"))
               ver = m.get("version", "")
-              if not ver:
+              if not ver or ver in seen:
                   continue
+              seen.add(ver)
               if not is_beta:
                   latest = ver
               entry = {
@@ -179,7 +185,7 @@ jobs:
                   "notes": clean_notes(m.get("notes", "")),
                   "notes_vi": clean_notes(m.get("notes", "")),
               }
-              if is_beta:
+              if is_beta and ("-beta" in ver or "-rc" in ver):
                   entry["channel"] = "beta"
               releases.append(entry)
           if releases:
