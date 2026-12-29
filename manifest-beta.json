@@ -2,14 +2,14 @@
   "manifest": 2,
   "board": "metalio_e_ink4_plus",
   "layout": "ota7",
-  "version": "2.2.0-beta.7",
+  "version": "2.2.0",
   "published_at": "2026-12-29",
-  "url": "https://raw.githubusercontent.com/trantrungkienvt/meta-page-metalio4plus/gh-pages/meta-page-2.2.0-beta.7-metalio_e_ink4_plus.bin",
+  "url": "https://raw.githubusercontent.com/trantrungkienvt/meta-page-metalio4plus/gh-pages/meta-page-2.2.0-metalio_e_ink4_plus.bin",
   "size": 3924352,
-  "sha256": "fadd577c219b1e017db902942b783c236f4d0fe4a3ec6ca393e05375475c8729",
+  "sha256": "c48632a3c7844fc26054486df2d912d861db8ed9b4feee62bedabf3b7575725e",
   "data_schema": {
     "progress": 2,
     "config": 1
   },
-  "notes": "## Meta Page 2.2.0-beta.7\n\n- **Cử chỉ chuyển động lật trang:** Nâng cấp **Double-Tap mặt lưng v3** (khóa baseline trọng lực khi có xung, lọc cao tần không bóng ma, chỉ bắt cạnh lên & kiểm tra cùng chiều lực đẩy Z cho máy trần + ốp TPU) và giữ nguyên **Lắc cổ tay (Wrist Flick)** đang hoạt động tốt.\n- **Trang kết sách toàn màn hình:** Hiển thị bìa lớn, thống kê đọc & mở nhanh tập tiếp theo."
+  "notes": "## Meta Page 2.2.0\n\n- **Cử chỉ chuyển động lật trang (SC7A20H):** Double-Tap mặt lưng v3 (400 Hz FIFO tối ưu cho cả máy trần & ốp TPU) và Lắc cổ tay (Wrist Flick) tùy chỉnh trong **Controls & Touch**.\n- **Trang kết sách toàn màn hình (Book Finished):** Bìa lớn, thống kê thời gian đọc / số trang / 100% và nút mở nhanh **Next Book** (`Title - Author`).\n- **Khử răng cưa (Anti-aliasing On/Off):** Bật/tắt trong **Settings → Reading** và **Mode** trong trình đọc; khi tắt ở Balanced/Fast dùng 1-bit `MODE_DU` nhanh ~2x trên trang chữ thuần.\n- **CSS EPUB nâng cao:** Hỗ trợ `text-transform` đủ dấu tiếng Việt (`uppercase` / `lowercase` / `capitalize`), đơn vị `vh`/`vw`, `text-align: justified`, gạch ngang `line-through` và chỉ số dưới `sub`.\n- **Pin & Giao diện:** Thống kê **Battery & Hourly Usage (24h)**, đổi nhãn **Header & Footer**, **Controls & Touch** dạng drop-list (thêm `None`, Orange Dot mặc định `Library`), Library mặc định `Grid` và canh giữa `%` màn khóa Stack."
 }

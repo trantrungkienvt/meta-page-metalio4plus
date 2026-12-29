@@ -1,26 +1,16 @@
 {
-    "board":  "metalio_e_ink4_plus",
-    "layout":  "ota7",
-    "latest":  "2.1.0",
-    "releases":  [
-                     {
-                         "version":  "2.1.0",
-                         "published_at":  "2026-12-27",
-                         "file":  "meta-page-2.1.0-metalio_e_ink4_plus.bin",
-                         "size":  3897120,
-                         "sha256":  "88899622834f6499c206eb5bb72ea58df3e0f044a2e009a5d7c728a9058c833c",
-                         "notes":  "• Láº­t trang \u0026 Hiá»ƒn thá»‹: Tá»‘i Æ°u Balanced GL16 32 phase kÃ¨m `leading_skip` vÃ  láº­t trang gá»‘i Ä‘áº§u nhanh hÆ¡n; nÃ¢ng cháº¥t lÆ°á»£ng áº£nh EPUB (Box-Average, Bilinear, tÆ°Æ¡ng pháº£n E-Ink \u0026 Bayer dithering); sá»­a drop-cap/raised-cap EPUB.\n• ÄÆ°á»ng káº» dáº«n dÃ²ng (Reading Line): ThÃªm tÃ¹y chá»n `Off / Dash / Dot` vÃ  `Text / Full` trong Layout (cáº£ Publisher \u0026 Uniform), tá»± nÃ© drop-cap, cÄƒn sÃ¡t chÃ¢n chá»¯ vÃ  Ä‘á»“ng bá»™ cáº£ trang prefetch.\n• MÃ n hÃ¬nh khÃ³a Bookshelf Collage: ThÃªm 2 kiá»ƒu má»›i Stack (hiá»ƒn thá»‹ tÃªn sÃ¡ch, tÃ¡c giáº£, chÆ°Æ¡ng \u0026 %) vÃ  35mm Film.\n• Quáº£n lÃ½ Pin: ThÃªm mÃ n hÃ¬nh thá»‘ng kÃª pin 7 ngÃ y trong *Settings â†’ Battery*, gom máº«u trÃªn RAM giÃºp giáº£m ghi tháº» SD.\n• Wi-Fi \u0026 Há»‡ thá»‘ng: NÃ¢ng cáº¥p truyá»n file qua Wi-Fi (IP trá»±c tiáº¿p, quáº£n lÃ½ tháº» SD, cáº¯t áº£nh ná»n 684Ã—1216); Ä‘á»•i tÃªn Hotspot sang `MetaPage-XXXX`; thÃªm cÄƒn chá»‰nh mÃ n hÃ¬nh, Ä‘á»c VCOM vÃ  kÃªnh cáº­p nháº­t Beta OTA.",
-                         "notes_vi":  "• Láº­t trang \u0026 Hiá»ƒn thá»‹: Tá»‘i Æ°u Balanced GL16 32 phase kÃ¨m `leading_skip` vÃ  láº­t trang gá»‘i Ä‘áº§u nhanh hÆ¡n; nÃ¢ng cháº¥t lÆ°á»£ng áº£nh EPUB (Box-Average, Bilinear, tÆ°Æ¡ng pháº£n E-Ink \u0026 Bayer dithering); sá»­a drop-cap/raised-cap EPUB.\n• ÄÆ°á»ng káº» dáº«n dÃ²ng (Reading Line): ThÃªm tÃ¹y chá»n `Off / Dash / Dot` vÃ  `Text / Full` trong Layout (cáº£ Publisher \u0026 Uniform), tá»± nÃ© drop-cap, cÄƒn sÃ¡t chÃ¢n chá»¯ vÃ  Ä‘á»“ng bá»™ cáº£ trang prefetch.\n• MÃ n hÃ¬nh khÃ³a Bookshelf Collage: ThÃªm 2 kiá»ƒu má»›i Stack (hiá»ƒn thá»‹ tÃªn sÃ¡ch, tÃ¡c giáº£, chÆ°Æ¡ng \u0026 %) vÃ  35mm Film.\n• Quáº£n lÃ½ Pin: ThÃªm mÃ n hÃ¬nh thá»‘ng kÃª pin 7 ngÃ y trong *Settings â†’ Battery*, gom máº«u trÃªn RAM giÃºp giáº£m ghi tháº» SD.\n• Wi-Fi \u0026 Há»‡ thá»‘ng: NÃ¢ng cáº¥p truyá»n file qua Wi-Fi (IP trá»±c tiáº¿p, quáº£n lÃ½ tháº» SD, cáº¯t áº£nh ná»n 684Ã—1216); Ä‘á»•i tÃªn Hotspot sang `MetaPage-XXXX`; thÃªm cÄƒn chá»‰nh mÃ n hÃ¬nh, Ä‘á»c VCOM vÃ  kÃªnh cáº­p nháº­t Beta OTA."
-                     },
-                     {
-                         "version":  "2.2.0-beta.7",
-                         "channel":  "beta",
-                         "published_at":  "2026-12-29",
-                         "file":  "meta-page-2.2.0-beta.7-metalio_e_ink4_plus.bin",
-                         "size":  3924352,
-                         "sha256":  "fadd577c219b1e017db902942b783c236f4d0fe4a3ec6ca393e05375475c8729",
-                         "notes":  "• Cá»­ chá»‰ chuyá»ƒn Ä‘á»™ng láº­t trang: NÃ¢ng cáº¥p Double-Tap máº·t lÆ°ng v3 (khÃ³a baseline trá»ng lá»±c khi cÃ³ xung, lá»c cao táº§n khÃ´ng bÃ³ng ma, chá»‰ báº¯t cáº¡nh lÃªn \u0026 kiá»ƒm tra cÃ¹ng chiá»u lá»±c Ä‘áº©y Z cho mÃ¡y tráº§n + á»‘p TPU) vÃ  giá»¯ nguyÃªn Láº¯c cá»• tay (Wrist Flick) Ä‘ang hoáº¡t Ä‘á»™ng tá»‘t.\n• Trang káº¿t sÃ¡ch toÃ n mÃ n hÃ¬nh: Hiá»ƒn thá»‹ bÃ¬a lá»›n, thá»‘ng kÃª Ä‘á»c \u0026 má»Ÿ nhanh táº­p tiáº¿p theo.",
-                         "notes_vi":  "• Cá»­ chá»‰ chuyá»ƒn Ä‘á»™ng láº­t trang: NÃ¢ng cáº¥p Double-Tap máº·t lÆ°ng v3 (khÃ³a baseline trá»ng lá»±c khi cÃ³ xung, lá»c cao táº§n khÃ´ng bÃ³ng ma, chá»‰ báº¯t cáº¡nh lÃªn \u0026 kiá»ƒm tra cÃ¹ng chiá»u lá»±c Ä‘áº©y Z cho mÃ¡y tráº§n + á»‘p TPU) vÃ  giá»¯ nguyÃªn Láº¯c cá»• tay (Wrist Flick) Ä‘ang hoáº¡t Ä‘á»™ng tá»‘t.\n• Trang káº¿t sÃ¡ch toÃ n mÃ n hÃ¬nh: Hiá»ƒn thá»‹ bÃ¬a lá»›n, thá»‘ng kÃª Ä‘á»c \u0026 má»Ÿ nhanh táº­p tiáº¿p theo."
-                     }
-                 ]
+    "board": "metalio_e_ink4_plus",
+    "layout": "ota7",
+    "latest": "2.2.0",
+    "releases": [
+        {
+            "version": "2.2.0",
+            "published_at": "2026-12-29",
+            "file": "meta-page-2.2.0-metalio_e_ink4_plus.bin",
+            "size": 3924352,
+            "sha256": "c48632a3c7844fc26054486df2d912d861db8ed9b4feee62bedabf3b7575725e",
+            "notes": "• Cử chỉ chuyển động lật trang (SC7A20H): Double-Tap mặt lưng v3 (400 Hz FIFO tối ưu cho cả máy trần & ốp TPU) và Lắc cổ tay (Wrist Flick) tùy chỉnh trong Controls & Touch.\n• Trang kết sách toàn màn hình (Book Finished): Bìa lớn, thống kê thời gian đọc / số trang / 100% và nút mở nhanh Next Book (`Title - Author`).\n• Khử răng cưa (Anti-aliasing On/Off): Bật/tắt trong Settings → Reading và Mode trong trình đọc; khi tắt ở Balanced/Fast dùng 1-bit `MODE_DU` nhanh ~2x trên trang chữ thuần.\n• CSS EPUB nâng cao: Hỗ trợ `text-transform` đủ dấu tiếng Việt (`uppercase` / `lowercase` / `capitalize`), đơn vị `vh`/`vw`, `text-align: justified`, gạch ngang `line-through` và chỉ số dưới `sub`.\n• Pin & Giao diện: Thống kê Battery & Hourly Usage (24h), đổi nhãn Header & Footer, Controls & Touch dạng drop-list (thêm `None`, Orange Dot mặc định `Library`), Library mặc định `Grid` và canh giữa `%` màn khóa Stack.",
+            "notes_vi": "• Cử chỉ chuyển động lật trang (SC7A20H): Double-Tap mặt lưng v3 (400 Hz FIFO tối ưu cho cả máy trần & ốp TPU) và Lắc cổ tay (Wrist Flick) tùy chỉnh trong Controls & Touch.\n• Trang kết sách toàn màn hình (Book Finished): Bìa lớn, thống kê thời gian đọc / số trang / 100% và nút mở nhanh Next Book (`Title - Author`).\n• Khử răng cưa (Anti-aliasing On/Off): Bật/tắt trong Settings → Reading và Mode trong trình đọc; khi tắt ở Balanced/Fast dùng 1-bit `MODE_DU` nhanh ~2x trên trang chữ thuần.\n• CSS EPUB nâng cao: Hỗ trợ `text-transform` đủ dấu tiếng Việt (`uppercase` / `lowercase` / `capitalize`), đơn vị `vh`/`vw`, `text-align: justified`, gạch ngang `line-through` và chỉ số dưới `sub`.\n• Pin & Giao diện: Thống kê Battery & Hourly Usage (24h), đổi nhãn Header & Footer, Controls & Touch dạng drop-list (thêm `None`, Orange Dot mặc định `Library`), Library mặc định `Grid` và canh giữa `%` màn khóa Stack."
+        }
+    ]
 }

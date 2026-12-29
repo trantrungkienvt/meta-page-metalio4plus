@@ -2,14 +2,14 @@
   "manifest": 2,
   "board": "metalio_e_ink4_plus",
   "layout": "ota7",
-  "version": "2.1.0",
-  "published_at": "2026-12-27",
-  "url": "https://raw.githubusercontent.com/trantrungkienvt/meta-page-metalio4plus/gh-pages/meta-page-2.1.0-metalio_e_ink4_plus.bin",
-  "size": 3897120,
-  "sha256": "88899622834f6499c206eb5bb72ea58df3e0f044a2e009a5d7c728a9058c833c",
+  "version": "2.2.0",
+  "published_at": "2026-12-29",
+  "url": "https://raw.githubusercontent.com/trantrungkienvt/meta-page-metalio4plus/gh-pages/meta-page-2.2.0-metalio_e_ink4_plus.bin",
+  "size": 3924352,
+  "sha256": "c48632a3c7844fc26054486df2d912d861db8ed9b4feee62bedabf3b7575725e",
   "data_schema": {
     "progress": 2,
     "config": 1
   },
-  "notes": "## Meta Page 2.1.0\n\n- **Lật trang & Hiển thị:** Tối ưu Balanced GL16 32 phase kèm `leading_skip` và lật trang gối đầu nhanh hơn; nâng chất lượng ảnh EPUB (Box-Average, Bilinear, tương phản E-Ink & Bayer dithering); sửa drop-cap/raised-cap EPUB.\n- **Đường kẻ dẫn dòng (Reading Line):** Thêm tùy chọn `Off / Dash / Dot` và `Text / Full` trong Layout (cả Publisher & Uniform), tự né drop-cap, căn sát chân chữ và đồng bộ cả trang prefetch.\n- **Màn hình khóa Bookshelf Collage:** Thêm 2 kiểu mới **Stack** (hiển thị tên sách, tác giả, chương & %) và **35mm Film**.\n- **Quản lý Pin:** Thêm màn hình thống kê pin 7 ngày trong *Settings → Battery*, gom mẫu trên RAM giúp giảm ghi thẻ SD.\n- **Wi-Fi & Hệ thống:** Nâng cấp truyền file qua Wi-Fi (IP trực tiếp, quản lý thẻ SD, cắt ảnh nền 684×1216); đổi tên Hotspot sang `MetaPage-XXXX`; thêm căn chỉnh màn hình, đọc VCOM và kênh cập nhật Beta OTA."
+  "notes": "## Meta Page 2.2.0\n\n- **Cử chỉ chuyển động lật trang (SC7A20H):** Double-Tap mặt lưng v3 (400 Hz FIFO tối ưu cho cả máy trần & ốp TPU) và Lắc cổ tay (Wrist Flick) tùy chỉnh trong **Controls & Touch**.\n- **Trang kết sách toàn màn hình (Book Finished):** Bìa lớn, thống kê thời gian đọc / số trang / 100% và nút mở nhanh **Next Book** (`Title - Author`).\n- **Khử răng cưa (Anti-aliasing On/Off):** Bật/tắt trong **Settings → Reading** và **Mode** trong trình đọc; khi tắt ở Balanced/Fast dùng 1-bit `MODE_DU` nhanh ~2x trên trang chữ thuần.\n- **CSS EPUB nâng cao:** Hỗ trợ `text-transform` đủ dấu tiếng Việt (`uppercase` / `lowercase` / `capitalize`), đơn vị `vh`/`vw`, `text-align: justified`, gạch ngang `line-through` và chỉ số dưới `sub`.\n- **Pin & Giao diện:** Thống kê **Battery & Hourly Usage (24h)**, đổi nhãn **Header & Footer**, **Controls & Touch** dạng drop-list (thêm `None`, Orange Dot mặc định `Library`), Library mặc định `Grid` và canh giữa `%` màn khóa Stack."
 }
