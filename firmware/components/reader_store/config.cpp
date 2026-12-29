@@ -89,7 +89,7 @@ bool apply(toml_datum_t table, bool book, ReaderSettings& settings, ConfigDiagno
         !allowed_fields(toml_get(table, "network"), {"wifi_enabled"}, "network", diagnostic) ||
         !allowed_fields(toml_get(table, "power"), {"auto_sleep_minutes", "auto_power_off_minutes", "sleep_screen", "sleep_image", "sleep_overlay", "collage_mode", "collage_style", "collage_title"}, "power", diagnostic) ||
      !allowed_fields(toml_get(table, "frontlight"), {"enabled", "brightness", "warmth"}, "frontlight", diagnostic) ||
-     !allowed_fields(toml_get(table, "controls"), {"key_vol_up", "key_ai", "key_vol_down", "touch_orange", "touch_left", "touch_right", "touch_zones", "vibrate"}, "controls", diagnostic) ||
+     !allowed_fields(toml_get(table, "controls"), {"key_vol_up", "key_ai", "key_vol_down", "touch_orange", "touch_left", "touch_right", "touch_zones", "vibrate", "double_tap_action", "double_tap_sensitivity"}, "controls", diagnostic) ||
      !allowed_fields(toml_get(table, "status_bar"), {"header_mode", "header_clock", "footer_position", "footer_battery", "progress_bar", "progress_bar_thickness"}, "status_bar", diagnostic)) return false;
 
     auto value = toml_seek(table, "system.language");
@@ -459,6 +459,23 @@ bool apply(toml_datum_t table, bool book, ReaderSettings& settings, ConfigDiagno
         if (value.type != TOML_BOOLEAN) return false;
         settings.vibrate_enabled = value.u.boolean;
     }
+    value = toml_seek(table, "controls.double_tap_action");
+    if (value.type != TOML_UNKNOWN) {
+        diagnostic.field = "controls.double_tap_action";
+        diagnostic.detail = "expected none, next, prev, flick_lr, flick_rl or flick_next";
+        if (!string_value(value, settings.double_tap_action) ||
+            (settings.double_tap_action != "none" && settings.double_tap_action != "next" &&
+             settings.double_tap_action != "prev" && settings.double_tap_action != "flick_lr" &&
+             settings.double_tap_action != "flick_rl" && settings.double_tap_action != "flick_next")) return false;
+    }
+    value = toml_seek(table, "controls.double_tap_sensitivity");
+    if (value.type != TOML_UNKNOWN) {
+        diagnostic.field = "controls.double_tap_sensitivity";
+        diagnostic.detail = "expected soft, normal or firm";
+        if (!string_value(value, settings.double_tap_sensitivity) ||
+            (settings.double_tap_sensitivity != "soft" && settings.double_tap_sensitivity != "normal" &&
+             settings.double_tap_sensitivity != "firm")) return false;
+    }
     value = toml_seek(table, "status_bar.header_mode");
     if (value.type != TOML_UNKNOWN) {
         diagnostic.field = "status_bar.header_mode";
@@ -691,6 +708,8 @@ SettingValues setting_values(const ReaderSettings& values, bool global = false) 
         }
         fields.emplace_back("controls.touch_zones", quoted(zones));
     fields.emplace_back("controls.vibrate", values.vibrate_enabled ? "true" : "false");
+        fields.emplace_back("controls.double_tap_action", quoted(values.double_tap_action));
+        fields.emplace_back("controls.double_tap_sensitivity", quoted(values.double_tap_sensitivity));
         fields.emplace_back("status_bar.header_mode", quoted(values.header_mode));
         fields.emplace_back("status_bar.header_clock", quoted(values.header_clock));
         fields.emplace_back("status_bar.footer_position", quoted(values.footer_position));

@@ -147,6 +147,7 @@ const char *view_name(View view) {
     case View::Help: return "help";
     case View::About: return "about";
     case View::PowerSettings: return "power_settings";
+    case View::BookFinished: return "book_finished";
     case View::LockScreens: return "lock_screens";
     case View::LockScreenPreview: return "lock_screen_preview";
     case View::PowerMenu: return "power_menu";

@@ -798,6 +798,158 @@ bool ReaderApp::Impl::show_page(std::size_t start, bool reverse_page_effect, Pag
     return true;
 }
 
+void ReaderApp::Impl::open_book_finished() {
+    finished_next_book.clear();
+    finished_next_title.clear();
+    finished_reading_ms.reset();
+    if (card_available && !book_path.empty()) {
+        // Find the next supported book alphabetically in the same folder
+        const auto slash = book_path.find_last_of('/');
+        const std::string dir = slash == std::string::npos ? std::string{} : book_path.substr(0, slash);
+        const std::string current_name = basename(book_path);
+        const std::string full_dir = dir.empty() ? root : (root + "/" + dir);
+        if (DIR* d = opendir(full_dir.c_str())) {
+            std::vector<std::string> siblings;
+            while (const auto* ent = readdir(d)) {
+                const std::string name = ent->d_name;
+                if (name.empty() || name[0] == '.') continue;
+                std::string lower = name;
+                for (char& c : lower) if (c >= 'A' && c <= 'Z') c = static_cast<char>(c + 32);
+                const bool is_book =
+                    (lower.size() > 5 && lower.substr(lower.size() - 5) == ".epub") ||
+                    (lower.size() > 4 && lower.substr(lower.size() - 4) == ".txt");
+                if (!is_book) continue;
+                struct stat st{};
+                if (stat((full_dir + "/" + name).c_str(), &st) == 0 && S_ISREG(st.st_mode)) {
+                    siblings.push_back(name);
+                }
+            }
+            closedir(d);
+            std::sort(siblings.begin(), siblings.end(), [](const std::string& a, const std::string& b) {
+                const std::size_t n = std::min(a.size(), b.size());
+                for (std::size_t i = 0; i < n; ++i) {
+                    const unsigned char ca = static_cast<unsigned char>(a[i]);
+                    const unsigned char cb = static_cast<unsigned char>(b[i]);
+                    const unsigned char la = (ca >= 'A' && ca <= 'Z') ? static_cast<unsigned char>(ca + 32) : ca;
+                    const unsigned char lb = (cb >= 'A' && cb <= 'Z') ? static_cast<unsigned char>(cb + 32) : cb;
+                    if (la != lb) return la < lb;
+                }
+                return a.size() < b.size();
+            });
+            for (std::size_t i = 0; i + 1 < siblings.size(); ++i) {
+                if (siblings[i] == current_name) {
+                    finished_next_book = dir.empty() ? siblings[i + 1] : (dir + "/" + siblings[i + 1]);
+                    break;
+                }
+            }
+        }
+        // Resolve metadata title ("Title - Author") for the next book (fallback to filename without extension)
+        if (!finished_next_book.empty()) {
+            if (!txt_name(finished_next_book)) {
+                EpubDocument next_doc;
+                std::string next_err;
+                if (next_doc.open(root + "/" + finished_next_book, next_err) && !next_doc.metadata().title.empty()) {
+                    finished_next_title = next_doc.metadata().title;
+                    if (!next_doc.metadata().author.empty()) {
+                        finished_next_title += " - " + next_doc.metadata().author;
+                    }
+                }
+            }
+            if (finished_next_title.empty()) {
+                finished_next_title = basename(finished_next_book);
+                const auto dot = finished_next_title.find_last_of('.');
+                if (dot != std::string::npos && dot > 0) finished_next_title.resize(dot);
+            }
+        }
+        // Query total reading time for this book
+        std::uint64_t total_ms = 0;
+        const StatisticsBookSource src{book_path, document.metadata().book_id, {}, -1,
+                                       revision_for(book_path, document.metadata())};
+        if (store.statistics_total_ms(src, total_ms) == StoreStatus::Ok && total_ms > 0) {
+            finished_reading_ms = total_ms;
+        }
+    }
+    draw_book_finished();
+    overlay();
+}
+
+void ReaderApp::Impl::draw_book_finished() {
+    view = View::BookFinished;
+    hits.clear();
+    canvas.clear();
+    const bool en = settings.language == i18n::Language::English;
+    header(en ? "Finished · 100%" : "阅读完成 · 100%", Back, en ? "Last Page" : "返回末页");
+
+    const std::string title = document.metadata().title.empty()
+        ? basename(book_path) : document.metadata().title;
+    const std::string author = document.metadata().author.empty()
+        ? std::string(en ? "Unknown author" : tr("作者未知")) : document.metadata().author;
+
+    // Large Centered Book Cover [177, 108, 330, 440] (native high-res decode + crop fill)
+    constexpr int cw = 330, ch = 440, cx = (684 - cw) / 2, cy = 108;
+    struct stat info{};
+    std::vector<std::uint8_t> cover;
+    if (card_available && !book_path.empty() && stat((root + "/" + book_path).c_str(), &info) == 0) {
+        cover = cover_pixels(book_path, info, cw, ch, true);
+    }
+    if (!cover.empty()) {
+        blit_reduced(cover, cw, ch, cx, cy, cw, ch);
+    } else {
+        canvas.fill_rect(cx, cy, cw, ch, 3);
+        const int th = title_lines(ui_bold, title, cx + 20, cy, cw - 40, 26, false, 5, 15, false, true, 36);
+        title_lines(ui_bold, title, cx + 20, cy + std::max(20, (ch - th) / 2), cw - 40, 26, false, 5, 15, true, true, 36);
+    }
+    outline(cx, cy, cw, ch, 2, 1);
+
+    // Title & Author
+    constexpr int tx = 36, tw = 612, title_y = cy + ch + 26;
+    int tsize = 32;
+    while (tsize > 24 && title_lines(ui_bold, title, 0, 0, tw, tsize, false, 2, 1, false, true, tsize + 8) > 84) {
+        tsize -= 2;
+    }
+    const int title_h = title_lines(ui_bold, title, tx, title_y, tw, tsize, false, 2, 1, true, true, tsize + 8);
+    const int author_y = title_y + title_h + 8;
+    center_font(ui, author, tx, author_y, tw, 22, 3, false);
+
+    // Decorative short rule
+    const int rule_y = author_y + 38;
+    canvas.fill_rect(292, rule_y, 100, 2, 5);
+
+    // 3-Column Stats Box (snug above buttons)
+    const int sy = std::min(770, rule_y + 22);
+    constexpr int sx = 24, sw = 636, sh = 108, col_w = sw / 3;
+    outline(sx, sy, sw, sh, 2, 1);
+    canvas.fill_rect(sx + col_w, sy + 18, 2, sh - 36, 8);
+    canvas.fill_rect(sx + 2 * col_w, sy + 18, 2, sh - 36, 8);
+
+    const std::string time_val = finished_reading_ms ? statistics_duration(*finished_reading_ms) : std::string("--");
+    std::string pages_val = "--";
+    if (const auto total = total_pages(); total > 0) {
+        pages_val = std::to_string(total);
+    }
+    auto draw_stat_col = [&](int col, const std::string& val, const char* lbl) {
+        const int col_x = sx + col * col_w;
+        center_font(ui_bold, val, col_x + 8, top_for_middle(ui_bold, 28, sy + 38), col_w - 16, 28, 1, false);
+        center_font(ui, lbl, col_x + 8, top_for_middle(ui, 19, sy + 78), col_w - 16, 19, 3, false);
+    };
+    draw_stat_col(0, time_val, en ? "Time read" : "阅读时长");
+    draw_stat_col(1, pages_val, en ? "Pages" : "总页数");
+    draw_stat_col(2, "100%", en ? "Completed" : "已完成");
+
+    // Action Buttons
+    if (!finished_next_book.empty()) {
+        const std::string& next_title = finished_next_title;
+        constexpr int ny = 906, nh = 82;
+        outline(24, ny, 636, nh, 2, 1);
+        text(ui, en ? "NEXT BOOK" : "下一本", 44, ny + 14, 16, 200, 3, false);
+        text(ui_bold, next_title, 44, ny + 40, 23, 560, 1, false);
+        text(ui_bold, "›", 628, top_for_middle(ui_bold, 28, ny + nh / 2), 28, 24, 1, false);
+        hits.push_back({24, ny, 636, nh, FinishedNextBook});
+    }
+    button(Library, en ? "Back to Library" : tr("返回书库"), 24, 1004, 636, 84, true, 25, true);
+    footer_bar(en ? "Tap Last Page or press Prev to return" : "点按返回末页或上一页键可回到最后一页");
+}
+
 void ReaderApp::Impl::turn(bool forward, PageTurnOrigin origin) {
     if (!has_book())
         return;
@@ -815,18 +967,17 @@ void ReaderApp::Impl::turn(bool forward, PageTurnOrigin origin) {
             change_part(chapter_index, [this, next, origin] {
                 if (load_chapter(chapter_index, next)) show_page(0, false, origin);
             });
-        } else if (chapter_index + 1 < document.spine().size()) {
+        } else {
             auto next = chapter_index + 1;
             while (next < document.spine().size() && !document.spine()[next].linear)
                 ++next;
-            if (next < document.spine().size()) expire_sync_return();
-            if (async_content && next < document.spine().size()) { begin_chapter(next, 0, ContentJob::Target::Start, 0, origin); return; }
-            if (next < document.spine().size() && load_chapter(next))
-                show_page(0, false, origin);
-        } else {
-            message = tr("已到全书末尾");
-            draw_tools();
-            overlay();
+            if (next < document.spine().size()) {
+                expire_sync_return();
+                if (async_content) { begin_chapter(next, 0, ContentJob::Target::Start, 0, origin); return; }
+                if (load_chapter(next)) show_page(0, false, origin);
+            } else {
+                open_book_finished();
+            }
         }
     } else {
         if (offset == readable_offset(0)) {

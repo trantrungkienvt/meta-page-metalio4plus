@@ -180,10 +180,11 @@ enum Control {
     ControlTouchZone0, ControlTouchZone1, ControlTouchZone2,
     ControlTouchZone3, ControlTouchZone4, ControlTouchZone5,
     ControlTouchZone6, ControlTouchZone7, ControlTouchZone8,
-    ControlVibrateToggle,
+    ControlVibrateToggle, ControlDoubleTapAction, ControlDoubleTapSensitivity,
     StatusBarSettings, StatusBarReadingToggle, StatusBarHeaderMode, StatusBarHeaderClock,
     StatusBarFooterPosition, StatusBarFooterBattery, StatusBarProgressBar,
     StatusBarProgressThickness, StatusBarResetDefaults,
+    FinishedNextBook,
     EntryBase = 256,
     TocBase = 1000,
     TocToggleBase = 10000,
@@ -815,7 +816,7 @@ struct ReaderApp::Impl final : DisplayBackend {
     std::size_t chapter_index = 0, offset = 0, library_page = 0, toc_page = 0;
     std::vector<std::size_t> toc_starts, toc_visible;
     std::set<std::size_t> toc_collapsed;
-    bool toc_locate_current = false, library_grid = false;
+    bool toc_locate_current = false, library_grid = true;
     std::string library_sort = "recent";
     BookmarkList bookmarks;
     bool contents_bookmarks = false;
@@ -3975,6 +3976,11 @@ struct ReaderApp::Impl final : DisplayBackend {
     void flush_battery_and_usage(bool record_now);
     void flush_battery();
     void draw_standing_battery(int x, int y, int width, int height, int percent, std::uint8_t ink);
+    std::string finished_next_book;
+    std::string finished_next_title;
+    std::optional<std::uint64_t> finished_reading_ms;
+    void open_book_finished();
+    void draw_book_finished();
     void draw_battery();
     void battery_control(int id);
     void draw_battery_hourly();

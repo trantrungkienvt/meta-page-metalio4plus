@@ -10,7 +10,10 @@ static constexpr uint8_t kRegCtrlReg3 = 0x22;
 static constexpr uint8_t kRegCtrlReg4 = 0x23;
 static constexpr uint8_t kRegCtrlReg5 = 0x24;
 static constexpr uint8_t kRegCtrlReg6 = 0x25;
+static constexpr uint8_t kRegStatus = 0x27;
 static constexpr uint8_t kRegOutXL = 0x28;
+static constexpr uint8_t kStatusZyxdaMask = 0x08;
+static constexpr uint8_t kCtrlReg1Poll200Hz = 0x67;  // ODR=200Hz, XYZ enabled
 static constexpr uint8_t kRegAoi1Cfg = 0x30;
 static constexpr uint8_t kRegAoi1Src = 0x31;
 static constexpr uint8_t kRegAoi1Ths = 0x32;
@@ -52,6 +55,7 @@ bool Sc7a20h::Begin(const power_i2c_t* bus, uint8_t addr) {
     }
 
     ready_ = true;
+    present_ = true;
 
     uint8_t who = 0;
     if (ReadRegs(kRegWhoAmI, &who, 1)) {
@@ -109,6 +113,43 @@ void Sc7a20h::Deinit(void) {
     ESP_LOGI(TAG, "deinit (INT1 PP high)");
 }
 
+bool Sc7a20h::ReadSampleIfReady(int& ax, int& ay, int& az) {
+    uint8_t status = 0;
+    if (!ReadRegs(kRegStatus, &status, 1) || (status & kStatusZyxdaMask) == 0) {
+        return false;
+    }
+    return ReadAccelMg(ax, ay, az);
+}
+
+bool Sc7a20h::SetPollingMode(bool enable) {
+    if (!bus_valid_ || !present_) {
+        return false;
+    }
+    if (!enable) {
+        ready_ = true;
+        WriteSilenceRegs();
+        ready_ = false;
+        return true;
+    }
+    ready_ = true;
+    // Always keep INT1 / AOI1 silenced (push-pull high) so shared GPIO2 is never pulled low.
+    bool ok = WriteReg(kRegAoi1Cfg, 0x00) &&
+              WriteReg(kRegCtrlReg3, 0x00) &&
+              WriteReg(kRegCtrlReg5, 0x00) &&
+              WriteReg(kRegCtrlReg6, 0x00) &&
+              WriteReg(kRegCtrlReg2, 0x00) &&           // HPF off (raw mg)
+              WriteReg(kRegCtrlReg4, kCtrlReg4Val) &&   // BDU + HR, ±2g
+              WriteReg(kRegCtrlReg1, kCtrlReg1Poll200Hz);
+    if (ok) {
+        int dx = 0, dy = 0, dz = 0;
+        (void)ReadAccelMg(dx, dy, dz);
+    } else {
+        WriteSilenceRegs();
+        ready_ = false;
+    }
+    return ok;
+}
+
 bool Sc7a20h::SilenceSharedInt(const power_i2c_t* bus, uint8_t addr) {
     if (bus == nullptr) {
         return false;
@@ -119,6 +160,7 @@ bool Sc7a20h::SilenceSharedInt(const power_i2c_t* bus, uint8_t addr) {
     if (power_i2c_probe(&bus_, addr_, kProbeTimeoutMs) != ESP_OK) {
         return false;
     }
+    present_ = true;
     ready_ = true;  // 临时允许 WriteReg
     WriteSilenceRegs();
     ready_ = false;

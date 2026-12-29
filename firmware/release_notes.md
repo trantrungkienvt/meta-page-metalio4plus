@@ -1,4 +1,5 @@
-## Meta Page 2.1.1-beta.2
+## Meta Page 2.1.1-beta.3
 
-- **CSS EPUB (Gói 1):** Hỗ trợ `text-transform` (`uppercase` / `lowercase` / `capitalize` / `none`) đủ dấu tiếng Việt, đơn vị `vh`/`vw`, `text-align: justified`, gạch ngang `line-through` (`<s>`, `<del>`, `<strike>`), và chỉ số dưới `vertical-align: sub` (`<sub>`).
-- **Anti-aliasing (Khử răng cưa):** Thêm nút bật/tắt `On / Off` trong cả **Settings > Reading** và **Mode** trong trình đọc; khi tắt ở chế độ Balanced/Fast sẽ dùng chế độ 1-bit `MODE_DU` nhanh gấp ~2 lần trên trang chữ thuần.
+- **Motion Gesture (SC7A20H):** Bổ sung cử chỉ **Double-Tap Back v2** (gõ 2 lần mặt lưng, Quiet Valley + chống rung/chống đặt bàn) và **Wrist Flick** (lắc cổ tay lật trang) dùng đúng driver SC7A20H gốc của Metalio, tùy chỉnh trong **Controls & Touch**.
+- **Book Finished:** Thêm màn hình hoàn thành sách toàn trang (bìa lớn, thống kê thời gian đọc / số trang / 100%, gợi ý **Next Book** theo `Title - Author`).
+- **Tinh chỉnh mặc định & giao diện:** Orange Dot mặc định là `Library`, Library mặc định là `Grid`, canh giữa `%` với thanh tiến độ ở màn khóa **Stack**, và hoàn thiện log `POWER_OFF` trong `sleep_diag.log`.

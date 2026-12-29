@@ -459,6 +459,30 @@ int ReaderApp::auto_power_off_minutes() const {
 bool ReaderApp::vibrate_enabled() const {
     return impl_->settings.vibrate_enabled;
 }
+int ReaderApp::motion_gesture_mode() const {
+    const auto& a = impl_->settings.double_tap_action;
+    if (a == "next" || a == "prev") return 1;
+    if (a == "flick_lr" || a == "flick_rl" || a == "flick_next") return 2;
+    return 0;
+}
+int ReaderApp::double_tap_sensitivity_level() const {
+    if (impl_->settings.double_tap_sensitivity == "soft") return 1;
+    if (impl_->settings.double_tap_sensitivity == "firm") return 3;
+    return 2;
+}
+void ReaderApp::trigger_double_tap() {
+    if (impl_->view != View::Reading || impl_->display.busy() || impl_->content_loading || impl_->image_viewing) return;
+    if (impl_->settings.double_tap_action == "next" || impl_->settings.double_tap_action == "prev") {
+        impl_->execute_reading_action(impl_->settings.double_tap_action, PageTurnOrigin::Middle);
+    }
+}
+void ReaderApp::trigger_wrist_flick(bool left) {
+    if (impl_->view != View::Reading || impl_->display.busy() || impl_->content_loading || impl_->image_viewing) return;
+    const auto& a = impl_->settings.double_tap_action;
+    if (a == "flick_lr") impl_->execute_reading_action(left ? "next" : "prev", PageTurnOrigin::Middle);
+    else if (a == "flick_rl") impl_->execute_reading_action(left ? "prev" : "next", PageTurnOrigin::Middle);
+    else if (a == "flick_next") impl_->execute_reading_action("next", PageTurnOrigin::Middle);
+}
 UsbTransferAction ReaderApp::take_usb_transfer_action() {
     if (impl_->display.busy()) return UsbTransferAction::None;
     if (impl_->usb_action == UsbTransferAction::Start) {

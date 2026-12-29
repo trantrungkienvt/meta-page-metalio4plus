@@ -342,8 +342,39 @@ portMUX_TYPE touch_irq_mux = portMUX_INITIALIZER_UNLOCKED;
 bool touch_irq_pending = true;
 
 constexpr TickType_t kSamplePeriod = pdMS_TO_TICKS(10);
+constexpr TickType_t kMotionSamplePeriod = pdMS_TO_TICKS(5) > 0 ? pdMS_TO_TICKS(5) : 1;
 constexpr TickType_t kIdleSamplePeriod = pdMS_TO_TICKS(40);
 constexpr int kSettleSamples = 30;
+
+// SC7A20H Motion Gesture state (Double-Tap Back v2 + Wrist Flick)
+std::atomic<int> motion_mode{0};         // 0=off, 1=double-tap back, 2=wrist flick
+std::atomic<int> motion_sensitivity{2};  // 1=soft, 2=normal, 3=firm
+enum class TapState { Idle, Peak1, Valley, Armed2 };
+TapState tap_state = TapState::Idle;
+std::int64_t tap_first_us = 0;
+std::int64_t tap_rearm_us = 0;
+std::int64_t motion_lockout_until = 0;
+std::int64_t last_touch_us = 0;
+int valley_quiet_samples = 0;
+int acc_hist_count = 0;
+int acc_x1 = 0, acc_y1 = 0, acc_z1 = 0;
+int acc_x2 = 0, acc_y2 = 0, acc_z2 = 0;
+int acc_bx = 0, acc_by = 0, acc_bz = 0;
+constexpr int kAccRingSize = 40;  // 200ms history at 200Hz
+int acc_ring_bx[kAccRingSize]{};
+int acc_ring_by[kAccRingSize]{};
+int acc_ring_bz[kAccRingSize]{};
+int acc_ring_idx = 0;
+int tap1_bx = 0, tap1_by = 0, tap1_bz = 0;
+enum class FlickState { Idle, Tilted };
+FlickState flick_state = FlickState::Idle;
+bool flick_init = false;
+int flick_fx = 0, flick_fy = 0;
+int flick_gx = 0, flick_gy = 0;
+int flick_start_x = 0, flick_start_y = 0;
+int flick_dir = 0;  // -1=left, +1=right
+std::int64_t flick_start_us = 0;
+std::int64_t flick_cooldown_until = 0;
 
 bool failure(std::string& error, const char* operation, esp_err_t result) {
     error = std::string(operation) + ": " + esp_err_to_name(result);
@@ -762,7 +793,9 @@ void sample_inputs(void*) {
     };
 
     for (;;) {
-        const bool signalled = ulTaskNotifyTake(pdTRUE, fast > 0 ? kSamplePeriod : kIdleSamplePeriod) != 0;
+        const bool accel_active = motion_mode.load(std::memory_order_relaxed) > 0;
+        const TickType_t wait_ticks = accel_active ? kMotionSamplePeriod : (fast > 0 ? kSamplePeriod : kIdleSamplePeriod);
+        const bool signalled = ulTaskNotifyTake(pdTRUE, wait_ticks) != 0;
         if (signalled) {
             fast = kSettleSamples;
         } else if (fast > 0) {
@@ -778,6 +811,7 @@ void sample_inputs(void*) {
 
         const auto now = esp_timer_get_time();
         if (suppress_touch.exchange(false)) cancel_touch(now);
+        bool touched_now = false;
 
         // 1. Sample FT6336U touch & bezel virtual keys.
         if (touch_present.load(std::memory_order_relaxed)) {
@@ -796,7 +830,15 @@ void sample_inputs(void*) {
                 const int count = buf[0] & 0x0F;
                 const int ev_type = (buf[1] >> 6) & 0x03;
                 const bool touched = (count == 1) && (ev_type == kFtEventDown || ev_type == kFtEventContact);
-                if (touched) fast = kSettleSamples;
+                touched_now = touched;
+                if (touched) {
+                    fast = kSettleSamples;
+                    last_touch_us = now;
+                    tap_state = TapState::Idle;
+                    tap_first_us = 0;
+                    valley_quiet_samples = 0;
+                    flick_state = FlickState::Idle;
+                }
 
                 if (suppressed) {
                     if (count == 0) suppressed = false;
@@ -833,6 +875,145 @@ void sample_inputs(void*) {
                 } else if (active.kind != EventKind::None) {
                     emit_touch(EventPhase::End, now);
                     active = {};
+                }
+            }
+        }
+
+        // 1b. Sample SC7A20H Motion Gesture (Double-Tap Back v2 / Wrist Flick) via vendor driver.
+        const int m_mode = motion_mode.load(std::memory_order_relaxed);
+        const int dt_lvl = motion_sensitivity.load(std::memory_order_relaxed);
+        if (m_mode == 1 && Sc7a20h::GetInstance().IsPresent() && !touched_now && active.kind == EventKind::None) {
+            int ax = 0, ay = 0, az = 0;
+            if (Sc7a20h::GetInstance().ReadSampleIfReady(ax, ay, az)) {
+                if (acc_hist_count == 0) {
+                    acc_bx = ax; acc_by = ay; acc_bz = az;
+                    for (int i = 0; i < kAccRingSize; ++i) {
+                        acc_ring_bx[i] = acc_bx;
+                        acc_ring_by[i] = acc_by;
+                        acc_ring_bz[i] = acc_bz;
+                    }
+                    acc_ring_idx = 0;
+                    ++acc_hist_count;
+                } else {
+                    acc_bx += std::clamp((ax - acc_bx) / 8, -15, 15);
+                    acc_by += std::clamp((ay - acc_by) / 8, -15, 15);
+                    acc_bz += std::clamp((az - acc_bz) / 8, -15, 15);
+                    const int old_bx = acc_ring_bx[acc_ring_idx];
+                    const int old_by = acc_ring_by[acc_ring_idx];
+                    const int old_bz = acc_ring_bz[acc_ring_idx];
+                    acc_ring_bx[acc_ring_idx] = acc_bx;
+                    acc_ring_by[acc_ring_idx] = acc_by;
+                    acc_ring_bz[acc_ring_idx] = acc_bz;
+                    acc_ring_idx = (acc_ring_idx + 1) % kAccRingSize;
+
+                    const int pre_motion = std::abs(acc_bx - old_bx) +
+                                           std::abs(acc_by - old_by) +
+                                           std::abs(acc_bz - old_bz);
+                    if (pre_motion >= 180) {
+                        motion_lockout_until = now + 320'000;
+                        tap_state = TapState::Idle;
+                        tap_first_us = 0;
+                        valley_quiet_samples = 0;
+                    }
+
+                    if (acc_hist_count >= 2) {
+                        const int base_ths = dt_lvl == 1 ? 160 : (dt_lvl == 3 ? 400 : 260);
+                        const int dx = std::max(std::abs(ax - acc_bx), std::abs(ax - acc_x2));
+                        const int dy = std::max(std::abs(ay - acc_by), std::abs(ay - acc_y2));
+                        const int dz = std::max(std::abs(az - acc_bz), std::abs(az - acc_z2));
+                        const int z_rise = std::max(std::abs(az - acc_z1), std::abs(az - acc_z2));
+                        const int lateral_dev = std::abs(ax - acc_bx) + std::abs(ay - acc_by);
+
+                        if (tap_state != TapState::Idle && (now - tap_first_us) > 460'000) {
+                            tap_state = TapState::Idle;
+                            tap_first_us = 0;
+                            valley_quiet_samples = 0;
+                        }
+
+                        if (tap_state == TapState::Peak1) {
+                            if (now - tap_first_us >= 35'000) {
+                                tap_state = TapState::Valley;
+                                valley_quiet_samples = 0;
+                            }
+                        } else if (tap_state == TapState::Valley) {
+                            if (std::abs(az - acc_bz) < (base_ths / 3)) {
+                                if (++valley_quiet_samples >= 3) {
+                                    tap_state = TapState::Armed2;
+                                }
+                            } else {
+                                valley_quiet_samples = 0;
+                            }
+                        }
+
+                        if (now >= motion_lockout_until && now >= tap_rearm_us &&
+                            now - last_touch_us >= 200'000 &&
+                            lateral_dev < 180 && dz < 1400) {
+                            if (tap_state == TapState::Idle) {
+                                if (dz >= base_ths && z_rise >= base_ths / 2 &&
+                                    dz * 4 >= (dx + dy) * 3) {
+                                    tap_state = TapState::Peak1;
+                                    tap_first_us = now;
+                                    tap1_bx = acc_bx; tap1_by = acc_by; tap1_bz = acc_bz;
+                                    valley_quiet_samples = 0;
+                                }
+                            } else if (tap_state == TapState::Armed2) {
+                                const int tap2_ths = base_ths * 3 / 4;
+                                const int orient_shift = std::abs(acc_bx - tap1_bx) +
+                                                         std::abs(acc_by - tap1_by) +
+                                                         std::abs(acc_bz - tap1_bz);
+                                if (orient_shift < 180 && dz >= tap2_ths &&
+                                    z_rise >= tap2_ths / 2 && dz * 4 >= (dx + dy) * 3) {
+                                    tap_state = TapState::Idle;
+                                    tap_first_us = 0;
+                                    valley_quiet_samples = 0;
+                                    tap_rearm_us = now + 220'000;
+                                    enqueue_event({EventKind::DoubleTap, EventPhase::End, ++sequence, 0, 0, now}, now);
+                                }
+                            }
+                        }
+                    } else {
+                        ++acc_hist_count;
+                    }
+                }
+                acc_x2 = acc_x1; acc_y2 = acc_y1; acc_z2 = acc_z1;
+                acc_x1 = ax; acc_y1 = ay; acc_z1 = az;
+            }
+        } else if (m_mode == 2 && Sc7a20h::GetInstance().IsPresent() && !touched_now && active.kind == EventKind::None) {
+            int ax = 0, ay = 0, az = 0;
+            if (Sc7a20h::GetInstance().ReadSampleIfReady(ax, ay, az)) {
+                if (!flick_init) {
+                    flick_fx = flick_gx = ax;
+                    flick_fy = flick_gy = ay;
+                    flick_init = true;
+                } else {
+                    flick_fx = (flick_fx * 3 + ax) / 4;
+                    flick_fy = (flick_fy * 3 + ay) / 4;
+                    if (flick_state == FlickState::Idle) {
+                        flick_gx = (flick_gx * 119 + flick_fx) / 120;
+                        flick_gy = (flick_gy * 119 + flick_fy) / 120;
+                        const int tilt_ths = dt_lvl == 1 ? 300 : (dt_lvl == 3 ? 580 : 430);
+                        const int dx = flick_fx - flick_gx;
+                        const int dy = flick_fy - flick_gy;
+                        if (now >= flick_cooldown_until && now - last_touch_us >= 200'000 &&
+                            std::abs(dx) >= tilt_ths && std::abs(dy) < 260) {
+                            flick_dir = dx < 0 ? -1 : 1;
+                            flick_start_x = flick_gx;
+                            flick_start_y = flick_gy;
+                            flick_start_us = now;
+                            flick_state = FlickState::Tilted;
+                        }
+                    } else {
+                        const int return_tol = dt_lvl == 1 ? 140 : (dt_lvl == 3 ? 180 : 160);
+                        const std::int64_t elapsed = now - flick_start_us;
+                        if (elapsed > 650'000 || std::abs(flick_fy - flick_start_y) >= 320) {
+                            flick_state = FlickState::Idle;
+                        } else if (elapsed >= 100'000 && std::abs(flick_fx - flick_start_x) <= return_tol) {
+                            flick_state = FlickState::Idle;
+                            flick_cooldown_until = now + 420'000;
+                            enqueue_event({flick_dir < 0 ? EventKind::WristFlickLeft : EventKind::WristFlickRight,
+                                           EventPhase::End, ++sequence, 0, 0, now}, now);
+                        }
+                    }
                 }
             }
         }
@@ -1316,7 +1497,14 @@ std::int64_t take_clock_sync() { return rtc_clock::take_synchronized_at(); }
 bool power_off(std::string& error) {
     error.clear();
     if (!on_owner(error) || !ready || usb_owns_card) return false;
+    if (motion_mode.load(std::memory_order_relaxed) > 0) set_motion_gesture_mode(0, 2);
     if (!shutdown_panel(error)) return false;
+    if (mounted) {
+        char line[96];
+        std::snprintf(line, sizeof(line), "vbat=%dmV soc=%d%% chg=%d",
+                      battery_state.millivolts, battery_state.percent, battery_state.charging ? 1 : 0);
+        append_sleep_diag_log("POWER_OFF", line);
+    }
 
     xSemaphoreTake(input_lock, portMAX_DELAY);
     sampler_paused.store(true, std::memory_order_release);
@@ -1545,11 +1733,45 @@ bool poll(Event& event, std::string& error) {
     }
 
     if (xQueueReceive(input_events, &event, 0) == pdTRUE) {
-        touch_moves.receive(event);
+        if (event.kind != EventKind::DoubleTap &&
+            event.kind != EventKind::WristFlickLeft &&
+            event.kind != EventKind::WristFlickRight) touch_moves.receive(event);
     } else {
         shutdown_panel_if_due(now);
     }
     return true;
+}
+
+void set_motion_gesture_mode(int mode, int sensitivity) {
+    const int next_mode = std::clamp(mode, 0, 2);
+    const int next_sens = std::clamp(sensitivity, 1, 3);
+    const int cur_mode = motion_mode.load(std::memory_order_relaxed);
+    motion_sensitivity.store(next_sens, std::memory_order_relaxed);
+    if (next_mode == cur_mode || !input_lock || !Sc7a20h::GetInstance().IsPresent()) return;
+    xSemaphoreTake(input_lock, portMAX_DELAY);
+    tap_state = TapState::Idle;
+    tap_first_us = 0;
+    motion_lockout_until = 0;
+    valley_quiet_samples = 0;
+    acc_hist_count = 0;
+    flick_state = FlickState::Idle;
+    flick_init = false;
+    if (next_mode == 0) {
+        motion_mode.store(0, std::memory_order_relaxed);
+        tap_rearm_us = 0;
+        (void)Sc7a20h::GetInstance().SetPollingMode(false);
+    } else {
+        const auto now = esp_timer_get_time();
+        tap_rearm_us = now + 150'000;
+        flick_cooldown_until = now + 200'000;
+        if (Sc7a20h::GetInstance().SetPollingMode(true)) {
+            motion_mode.store(next_mode, std::memory_order_relaxed);
+            if (sampler) xTaskNotifyGive(sampler);
+        } else {
+            motion_mode.store(0, std::memory_order_relaxed);
+        }
+    }
+    xSemaphoreGive(input_lock);
 }
 
 void wait_for_input(std::uint32_t timeout_ms) {
@@ -1622,6 +1844,7 @@ bool sleep(std::string& error, bool& entered_sleep) {
         return false;
     }
     if (!shutdown_panel(error)) return false;
+    if (motion_mode.load(std::memory_order_relaxed) > 0) set_motion_gesture_mode(0, 2);
 
     xSemaphoreTake(input_lock, portMAX_DELAY);
     sampler_paused.store(true, std::memory_order_release);

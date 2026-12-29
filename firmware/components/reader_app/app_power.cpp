@@ -552,7 +552,7 @@ void ReaderApp::Impl::draw_collage_sleep(const std::string &mode, const std::str
             const int fill_w = std::max(10, bar_w * hero_pct / 100);
             draw_rounded_fill(bar_x, bar_y, fill_w, 10, 5, 1);
             const std::string pct_str = std::to_string(hero_pct) + "%";
-            text(ui_bold, pct_str, bar_x + bar_w + 18, bar_y - 7, 21, 72, 1, false);
+            text(ui_bold, pct_str, bar_x + bar_w + 18, top_for_middle(ui_bold, 21, bar_y + 5), 21, 72, 1, false);
         } else {
             canvas.fill_rect(192, 1006, 300, 2, 11);
         }

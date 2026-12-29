@@ -217,7 +217,7 @@ ReaderApp::Impl::Origin ReaderApp::Impl::origin_for(View source) const {
         ? Origin::Reading : Origin::Library;
     switch (source) {
     case View::Reading: case View::Tools: case View::Contents: case View::Sync: case View::Confirmation:
-    case View::Dictionary:
+    case View::Dictionary: case View::BookFinished:
         return body_origin;
     case View::Statistics: case View::Library: case View::BookDetails: case View::BookManagement:
         return Origin::Library;

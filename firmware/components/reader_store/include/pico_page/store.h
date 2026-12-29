@@ -120,7 +120,7 @@ struct ReaderSettings {
     int fast_full_refresh_pages = 30;
     static constexpr const char* default_library_root = "Books";
     std::vector<std::string> library_roots = {default_library_root};
-    std::string library_view = "list";
+    std::string library_view = "grid";
     std::string library_folders = "first";  // Global only: first or recent.
     std::string library_sort = "recent";  // Global only: recent, name or name_desc.
     std::vector<std::string> dictionary_enabled;  // Global only; ordered metadata paths below Dictionaries/.
@@ -147,7 +147,7 @@ struct ReaderSettings {
     std::string key_vol_up = "prev";       // Global only: prev, next, refresh or tools (K1 / Vol+).
     std::string key_ai = "refresh";        // Global only: refresh, next, prev or tools (K2 / AI top side).
     std::string key_vol_down = "next";     // Global only: next, prev, refresh or tools (K3 / Vol-).
-    std::string touch_orange = "refresh";  // Global only: bottom-left orange dot capacitive key.
+    std::string touch_orange = "library";  // Global only: bottom-left orange dot capacitive key.
     std::string touch_left = "prev";       // Global only: bottom-right left pill capacitive key.
     std::string touch_right = "next";      // Global only: bottom-right right pill capacitive key.
     std::array<std::string, 9> touch_zones = {
@@ -156,6 +156,8 @@ struct ReaderSettings {
         "next", "next",  "next",
     };  // Global only; 3x3 reading tap grid (next, prev, refresh or tools).
     bool vibrate_enabled = false;  // Global only; haptic motor click feedback on key/touch press.
+    std::string double_tap_action = "none";         // Global only: none, next, prev, flick_lr, flick_rl, flick_next.
+    std::string double_tap_sensitivity = "normal";  // Global only: soft, normal, firm.
     std::string header_mode = "chapter";            // Global only: none, book, chapter.
     std::string header_clock = "right";             // Global only: none, right, left.
     std::string footer_position = "pages_percent";  // Global only: pages_percent, pages, percent, chapters, chapter_name, none.

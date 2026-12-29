@@ -57,7 +57,8 @@ enum class View {
     Statistics,
     ScreenAlignment,
     BatterySettings,
-    BatteryHourly
+    BatteryHourly,
+    BookFinished
 };
 enum class PageEffect { Off, Ripple, Diagonal, TouchPosition };
 enum class PowerAction { None, Shutdown, Restart };
@@ -263,6 +264,10 @@ class ReaderApp {
     int auto_sleep_minutes() const;
     int auto_power_off_minutes() const;
     bool vibrate_enabled() const;
+    int motion_gesture_mode() const;
+    int double_tap_sensitivity_level() const;
+    void trigger_double_tap();
+    void trigger_wrist_flick(bool left);
     i18n::Language language() const;
     /** Reloads global settings when idle; uses the admitted network state, and rejects access during a bookmark commit. */
     bool wifi_enabled() const;

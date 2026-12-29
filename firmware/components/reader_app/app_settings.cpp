@@ -885,6 +885,8 @@ bool ReaderApp::Impl::save_controls_settings(const ReaderSettings& values) {
     next.touch_right = values.touch_right;
     next.touch_zones = values.touch_zones;
     next.vibrate_enabled = values.vibrate_enabled;
+    next.double_tap_action = values.double_tap_action;
+    next.double_tap_sensitivity = values.double_tap_sensitivity;
     std::string detail;
     if (store.apply_settings(snapshot, next, false, detail) != StoreStatus::Ok) {
         message = "Could not save control settings.";
@@ -898,6 +900,8 @@ bool ReaderApp::Impl::save_controls_settings(const ReaderSettings& values) {
     settings.touch_right = next.touch_right;
     settings.touch_zones = next.touch_zones;
     settings.vibrate_enabled = next.vibrate_enabled;
+    settings.double_tap_action = next.double_tap_action;
+    settings.double_tap_sensitivity = next.double_tap_sensitivity;
     return true;
 }
 
@@ -916,29 +920,56 @@ void ReaderApp::Impl::draw_controls_settings() {
         if (a == "none") return "None";
         return "Next";
     };
+    const auto dtap_label = [](const std::string& a) -> const char* {
+        if (a == "next") return "Back Tap · Next";
+        if (a == "prev") return "Back Tap · Prev";
+        if (a == "flick_lr") return "Flick · L:Next R:Prev";
+        if (a == "flick_rl") return "Flick · L:Prev R:Next";
+        if (a == "flick_next") return "Flick · Any -> Next";
+        return "None";
+    };
+    const auto sens_label = [](const std::string& a) -> const char* {
+        if (a == "soft") return "Soft";
+        if (a == "firm") return "Firm";
+        return "Normal";
+    };
     const auto key_card = [&](int id, const char* name, const std::string& act, int x, int y, int w, int h) {
         const bool is_tools = act == "tools";
         const bool is_none = act == "none";
         if (is_tools) canvas.fill_rect(x, y, w, h, 13);
         outline(x, y, w, h, 2, 1);
-        center_font(ui, name, x, top_for_middle(ui, 19, y + 24), w, 19, 3, false);
+        center_font(ui, name, x, top_for_middle(ui, 18, y + 21), w, 18, 3, false);
         const std::string lbl = std::string(action_label(act)) + " ›";
-        center_font(is_none ? ui : ui_bold, lbl, x, top_for_middle(is_none ? ui : ui_bold, 23, y + 54), w, 23, is_none ? 4 : 1, false);
+        center_font(is_none ? ui : ui_bold, lbl, x, top_for_middle(is_none ? ui : ui_bold, 22, y + 50), w, 22, is_none ? 4 : 1, false);
         hits.push_back({x, y, w, h, id});
     };
+    const auto ctrl_row = [&](int id, const char* label, const char* val, int y, bool dimmed = false) {
+        constexpr int h = 58;
+        outline(24, y, 636, h, 2, dimmed ? 8 : 1);
+        text(ui, label, 42, top_for_middle(ui, 21, y + h / 2), 21, 300, dimmed ? 5 : 1, false);
+        const std::string vstr = std::string(val) + " ›";
+        const int vw = text_width(ui_bold, vstr, 20);
+        text(ui_bold, vstr, 642 - vw, top_for_middle(ui_bold, 20, y + h / 2), 20, vw + 2, dimmed ? 5 : 1, false);
+        if (!dimmed) hits.push_back({24, y, 636, h, id});
+    };
 
-    text(ui, "SIDE HARDWARE BUTTONS", 24, 98, 19, 636, 3, false);
-    key_card(ControlKeyAi,      "AI (Top)",   settings.key_ai,       24,  128, 204, 80);
-    key_card(ControlKeyVolUp,   "Vol+",       settings.key_vol_up,   240, 128, 204, 80);
-    key_card(ControlKeyVolDown, "Vol-",       settings.key_vol_down, 456, 128, 204, 80);
+    text(ui, "SIDE HARDWARE BUTTONS", 24, 96, 18, 636, 3, false);
+    key_card(ControlKeyAi,      "AI (Top)",   settings.key_ai,       24,  122, 204, 74);
+    key_card(ControlKeyVolUp,   "Vol+",       settings.key_vol_up,   240, 122, 204, 74);
+    key_card(ControlKeyVolDown, "Vol-",       settings.key_vol_down, 456, 122, 204, 74);
 
-    text(ui, "BOTTOM TOUCH KEYS", 24, 228, 19, 636, 3, false);
-    key_card(ControlTouchOrange, "Orange Dot", settings.touch_orange, 24,  258, 204, 80);
-    key_card(ControlTouchLeft,   "Left Pill",  settings.touch_left,   240, 258, 204, 80);
-    key_card(ControlTouchRight,  "Right Pill", settings.touch_right,  456, 258, 204, 80);
+    text(ui, "BOTTOM TOUCH KEYS", 24, 210, 18, 636, 3, false);
+    key_card(ControlTouchOrange, "Orange Dot", settings.touch_orange, 24,  236, 204, 74);
+    key_card(ControlTouchLeft,   "Left Pill",  settings.touch_left,   240, 236, 204, 74);
+    key_card(ControlTouchRight,  "Right Pill", settings.touch_right,  456, 236, 204, 74);
 
-    text(ui, "READING TAP ZONES · TAP ANY CELL TO CHOOSE", 24, 358, 19, 636, 3, false);
-    constexpr int gx = 24, gy = 388, gw = 636, gh = 396;
+    text(ui, "MOTION GESTURE (READING)", 24, 324, 18, 636, 3, false);
+    ctrl_row(ControlDoubleTapAction, "Motion Gesture", dtap_label(settings.double_tap_action), 350);
+    ctrl_row(ControlDoubleTapSensitivity, "Motion Sensitivity", sens_label(settings.double_tap_sensitivity), 414,
+             settings.double_tap_action == "none");
+
+    text(ui, "READING TAP ZONES · TAP ANY CELL TO CHOOSE", 24, 488, 18, 636, 3, false);
+    constexpr int gx = 24, gy = 514, gw = 636, gh = 330;
     static constexpr const char* kZoneNames[9] = {
         "TOP-LEFT", "TOP-MID", "TOP-RIGHT",
         "MID-LEFT", "CENTER",  "MID-RIGHT",
@@ -971,11 +1002,11 @@ void ReaderApp::Impl::draw_controls_settings() {
     outline(gx, gy, gw, gh, 2, 1);
 
     // Haptic Vibration card
-    constexpr int vy = 808, vh = 88;
+    constexpr int vy = 862, vh = 80;
     outline(24, vy, 636, vh, 2, 1);
-    text(ui_bold, "Haptic Vibration", 42, top_for_middle(ui_bold, 24, vy + 28), 24, 440, 1, false);
-    text(ui, "Tactile click on button & touch press", 42, top_for_middle(ui, 19, vy + 60), 19, 440, 3, false);
-    constexpr int sw_x = 548, sw_y = vy + 20, sw_w = 94, sw_h = 48;
+    text(ui_bold, "Haptic Vibration", 42, top_for_middle(ui_bold, 23, vy + 26), 23, 440, 1, false);
+    text(ui, "Tactile click on button & touch press", 42, top_for_middle(ui, 18, vy + 55), 18, 440, 3, false);
+    constexpr int sw_x = 548, sw_y = vy + 16, sw_w = 94, sw_h = 48;
     if (settings.vibrate_enabled) {
         canvas.fill_rect(sw_x, sw_y, sw_w, sw_h, 1);
         center_font(ui_bold, "ON", sw_x, top_for_middle(ui_bold, 20, sw_y + sw_h / 2), sw_w, 20, 15, false);
@@ -985,7 +1016,7 @@ void ReaderApp::Impl::draw_controls_settings() {
     }
     hits.push_back({24, vy, 636, vh, ControlVibrateToggle});
 
-    button(ControlResetDefaults, "Reset Controls to Defaults", 24, 920, 636, 72, false, 24, false);
+    button(ControlResetDefaults, "Reset Controls to Defaults", 24, 960, 636, 70, false, 23, false);
     if (!message.empty()) footer_bar(message);
 
     if (controls_dropdown != 0) {
@@ -1011,6 +1042,19 @@ void ReaderApp::Impl::draw_controls_settings() {
         } else if (controls_dropdown == ControlTouchRight) {
             title = "Right Pill"; cur = settings.touch_right;
             opts = {{"next", "Next"}, {"prev", "Prev"}, {"refresh", "Refresh"}, {"tools", "Tools"}, {"none", "None"}};
+        } else if (controls_dropdown == ControlDoubleTapAction) {
+            title = "Motion Gesture (Reading)"; cur = settings.double_tap_action;
+            opts = {
+                {"none", "None (Off)"},
+                {"next", "Back Double-Tap · Next"},
+                {"prev", "Back Double-Tap · Prev"},
+                {"flick_lr", "Wrist Flick · L:Next / R:Prev"},
+                {"flick_rl", "Wrist Flick · L:Prev / R:Next"},
+                {"flick_next", "Wrist Flick · Any -> Next"},
+            };
+        } else if (controls_dropdown == ControlDoubleTapSensitivity) {
+            title = "Motion Sensitivity"; cur = settings.double_tap_sensitivity;
+            opts = {{"soft", "Soft (Light)"}, {"normal", "Normal (Default)"}, {"firm", "Firm (Strong)"}};
         } else if (controls_dropdown >= ControlTouchZone0 && controls_dropdown <= ControlTouchZone8 && controls_dropdown != ControlTouchZone1) {
             const int idx = controls_dropdown - ControlTouchZone0;
             title = kZoneNames[idx];

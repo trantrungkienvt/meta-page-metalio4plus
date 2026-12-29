@@ -40,6 +40,8 @@ bool take_deep_sleep_resume_book();
 void set_haptic_enabled(bool enabled);
 /** Triggers a short non-blocking haptic click pulse (25 ms) if enabled. */
 void haptic_click();
+/** Configures SC7A20H motion gesture while reading (mode: 0=off, 1=double-tap back, 2=wrist flick; sensitivity: 1=soft, 2=normal, 3=firm). */
+void set_motion_gesture_mode(int mode, int sensitivity);
 
 bool sleep(std::string& error, bool& entered_sleep);
 

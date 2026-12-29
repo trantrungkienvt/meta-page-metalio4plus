@@ -44,6 +44,23 @@ public:
     bool ReadAccelMg(int& ax, int& ay, int& az);
 
     /**
+     * @brief 仅当 STATUS_REG.ZYXDA (bit3) 置位时读取三轴加速度（200Hz 轮询去重）
+     */
+    bool ReadSampleIfReady(int& ax, int& ay, int& az);
+
+    /**
+     * @brief 开启或关闭 200Hz 纯轮询模式（始终保持 INT1 静音推挽高，不干扰共享 GPIO2）
+     */
+    bool SetPollingMode(bool enable);
+
+    /**
+     * @brief 是否已探测到有效的 SC7A20H 总线与地址
+     */
+    bool IsPresent() const {
+        return present_;
+    }
+
+    /**
      * @brief 读并清除 AOI1 锁存（INT1 运动中断源）
      * @return true 表示本次中断由 AOI1 产生（IA 置位）
      */
@@ -72,6 +89,7 @@ private:
 
     power_i2c_t bus_{};
     bool bus_valid_ = false;
+    bool present_ = false;
     bool ready_ = false;
     uint8_t addr_ = kDefaultAddr;
     uint8_t last_who_am_i_ = 0;

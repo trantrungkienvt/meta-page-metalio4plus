@@ -190,6 +190,11 @@ void ReaderApp::Impl::back() {
     if (view == View::BatteryHourly) {
         draw_battery(); overlay(); return;
     }
+    if (view == View::BookFinished) {
+        if (has_book()) show_page(offset);
+        else { draw_library(); overlay(); }
+        return;
+    }
     if (view == View::PowerSettings && power_from_battery) {
         power_from_battery = false;
         draw_battery(); overlay(); return;
@@ -852,12 +857,16 @@ void ReaderApp::Impl::control(int id, PageTurnOrigin turn_origin) {
         static const char* kAiOpts[] = {"next", "prev", "refresh", "tools", "frontlight", "none"};
         static const char* kOrangeOpts[] = {"refresh", "library", "tools", "next", "prev", "none"};
         static const char* kStdOpts[] = {"next", "prev", "refresh", "tools", "none"};
+        static const char* kDtapOpts[] = {"none", "next", "prev", "flick_lr", "flick_rl", "flick_next"};
+        static const char* kSensOpts[] = {"soft", "normal", "firm"};
         if (controls_dropdown == ControlKeyAi && idx < 6) next.key_ai = kAiOpts[idx];
         else if (controls_dropdown == ControlKeyVolUp && idx < 5) next.key_vol_up = kStdOpts[idx];
         else if (controls_dropdown == ControlKeyVolDown && idx < 5) next.key_vol_down = kStdOpts[idx];
         else if (controls_dropdown == ControlTouchOrange && idx < 6) next.touch_orange = kOrangeOpts[idx];
         else if (controls_dropdown == ControlTouchLeft && idx < 5) next.touch_left = kStdOpts[idx];
         else if (controls_dropdown == ControlTouchRight && idx < 5) next.touch_right = kStdOpts[idx];
+        else if (controls_dropdown == ControlDoubleTapAction && idx < 6) next.double_tap_action = kDtapOpts[idx];
+        else if (controls_dropdown == ControlDoubleTapSensitivity && idx < 3) next.double_tap_sensitivity = kSensOpts[idx];
         else if (controls_dropdown >= ControlTouchZone0 && controls_dropdown <= ControlTouchZone8 &&
                  controls_dropdown != ControlTouchZone1 && idx < 5) {
             next.touch_zones[static_cast<std::size_t>(controls_dropdown - ControlTouchZone0)] = kStdOpts[idx];
@@ -1117,6 +1126,16 @@ void ReaderApp::Impl::control(int id, PageTurnOrigin turn_origin) {
         sync_cancelled();
         draw_sync();
         break;
+    case FinishedNextBook: {
+        if (finished_next_book.empty()) return;
+        const std::string target = finished_next_book;
+        if (!persist()) { error(message); return; }
+        remember_position();
+        save_pages();
+        cancel_chapter_prefetch();
+        open(target);
+        return;
+    }
     case Library:
         if (!persist()) {
             error(message);
@@ -1343,7 +1362,9 @@ void ReaderApp::Impl::control(int id, PageTurnOrigin turn_origin) {
     case ControlKeyVolDown:
     case ControlTouchOrange:
     case ControlTouchLeft:
-    case ControlTouchRight: {
+    case ControlTouchRight:
+    case ControlDoubleTapAction:
+    case ControlDoubleTapSensitivity: {
         if (view != View::ControlsSettings) return;
         controls_dropdown = id;
         message.clear();
@@ -1367,11 +1388,13 @@ void ReaderApp::Impl::control(int id, PageTurnOrigin turn_origin) {
         next.key_vol_up = "prev";
         next.key_ai = "refresh";
         next.key_vol_down = "next";
-        next.touch_orange = "refresh";
+        next.touch_orange = "library";
         next.touch_left = "prev";
         next.touch_right = "next";
         next.touch_zones = {"next", "tools", "next", "next", "next", "next", "next", "next", "next"};
         next.vibrate_enabled = false;
+        next.double_tap_action = "none";
+        next.double_tap_sensitivity = "normal";
         message = "Restored default controls";
         save_controls_settings(next);
         draw_controls_settings();
@@ -1959,7 +1982,8 @@ void ReaderApp::Impl::input(const AppInput &input) {
         }
         const bool from_reading = view == View::Reading || view == View::Tools ||
             view == View::Contents || view == View::Typography ||
-            view == View::Dictionary || (view == View::Refresh && !refresh_from_settings);
+            view == View::Dictionary || view == View::BookFinished ||
+            (view == View::Refresh && !refresh_from_settings);
         if (from_reading && has_book()) {
             control(Library);
         } else {
@@ -1970,6 +1994,20 @@ void ReaderApp::Impl::input(const AppInput &input) {
             }
             draw_library();
             overlay();
+        }
+        return;
+    }
+    if (view == View::BookFinished) {
+        if (input.queued) return;
+        if (!input.touch) {
+            if (input.event.input == Input::K2) force_refresh();
+            else if (input.event.input == Input::K1 || input.event.input == Input::Previous ||
+                     input.event.input == Input::TouchLeft) back();
+        } else for (const auto& hit : hits) {
+            if (hit.contains(input.x, input.y)) {
+                control(hit.id);
+                break;
+            }
         }
         return;
     }
