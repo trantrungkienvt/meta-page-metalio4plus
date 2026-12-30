@@ -330,6 +330,7 @@ RTC_NOINIT_ATTR DeepSleepResumeState deep_sleep_resume;
 std::atomic<bool> sleep_resume_book_cfg{false};
 bool pending_deep_sleep_resume_book = false;
 bool woke_from_deep_sleep = false;
+bool first_deep_wake_frame = false;
 
 std::atomic<bool> sampler_paused{false};
 std::atomic<bool> suppress_touch{true};
@@ -752,8 +753,7 @@ esp_err_t ft6336_write(std::uint8_t reg, std::uint8_t val) {
     return res;
 }
 
-bool init_ft6336() {
-    epd_board_adapter_tp_reset();
+bool init_ft6336_config() {
     std::uint8_t chip_id = 0;
     if (ft6336_read(kFtRegChipId, &chip_id, 1) != ESP_OK) {
         ESP_LOGW(tag, "FT6336U not detected on I2C 0x%02x", TOUCH_I2C_ADDR);
@@ -763,6 +763,11 @@ bool init_ft6336() {
     ft6336_write(kFtRegIntMode, 0x00);
     ESP_LOGI(tag, "FT6336U detected (chip_id=0x%02x)", chip_id);
     return true;
+}
+
+bool init_ft6336() {
+    epd_board_adapter_tp_reset();
+    return init_ft6336_config();
 }
 
 EventKind classify_ft_point(int raw_x, int raw_y, int& lx, int& ly) {
@@ -850,6 +855,20 @@ void sample_inputs(void*) {
         move_pending = false;
         suppressed = true;
     };
+
+    // Complete async FT6336U post-reset setup off the boot critical path (hides Trsi=300ms behind SD/book open).
+    {
+        const std::int64_t ready_at = epd_board_adapter_tp_ready_at_us();
+        const std::int64_t rem = ready_at - esp_timer_get_time();
+        if (rem > 0) {
+            vTaskDelay(pdMS_TO_TICKS((rem + 999) / 1000));
+        }
+        xSemaphoreTake(input_lock, portMAX_DELAY);
+        if (!sampler_paused.load(std::memory_order_acquire)) {
+            touch_present.store(init_ft6336_config(), std::memory_order_relaxed);
+        }
+        xSemaphoreGive(input_lock);
+    }
 
     for (;;) {
         const bool accel_active = motion_mode.load(std::memory_order_relaxed) > 0;
@@ -1373,6 +1392,7 @@ bool initialize(std::string& error) {
     const auto reset_reason = esp_reset_reason();
     if (reset_reason == ESP_RST_DEEPSLEEP || reset_reason == ESP_RST_PWR_GLITCH) {
         woke_from_deep_sleep = (reset_reason == ESP_RST_DEEPSLEEP);
+        first_deep_wake_frame = woke_from_deep_sleep;
         if (deep_sleep_resume.magic == kDeepSleepResumeMagic) {
             pending_deep_sleep_resume_book = (deep_sleep_resume.resume_book != 0);
         }
@@ -1412,15 +1432,20 @@ bool initialize(std::string& error) {
     esp_log_level_set("epd_lcd", ESP_LOG_WARN);
     esp_log_level_set("epd_eink4p", ESP_LOG_WARN);
 
-    // Probe TPS65185 via poweron/poweroff cycle (epd_board_adapter_tps_ok updates on poweron).
-    epd_poweron();
-    const bool tps_ready = epd_board_adapter_tps_ok();
-    if (tps_ready) {
-        refresh_panel_temperature_now();
-    }
-    epd_poweroff();
-    if (!tps_ready) {
-        return failure(error, "TPS65185 panel PMIC not ready", ESP_ERR_INVALID_STATE);
+    // Start FT6336U hardware reset pulse early (10ms) so its 300ms Trsi boot overlaps with VCOM/SD/book init.
+    epd_board_adapter_tp_reset_async();
+
+    // Probe TPS65185 on cold boot; skip redundant power-cycle on Deep Sleep wake (~60ms saved).
+    if (!woke_from_deep_sleep) {
+        epd_poweron();
+        const bool tps_ready = epd_board_adapter_tps_ok();
+        if (tps_ready) {
+            refresh_panel_temperature_now();
+        }
+        epd_poweroff();
+        if (!tps_ready) {
+            return failure(error, "TPS65185 panel PMIC not ready", ESP_ERR_INVALID_STATE);
+        }
     }
     // Load per-panel factory-calibrated VCOM from ble_chip slot 470 (cached in NVS),
     // falling back to TPS65185 kick-back measurement, then board default EPD_VCOM_MV (1200 mV).
@@ -1490,8 +1515,7 @@ bool initialize(std::string& error) {
     boot_cfg.intr_type = GPIO_INTR_ANYEDGE;
     gpio_config(&boot_cfg);
 
-    // Initialize FT6336U capacitive touch.
-    touch_present.store(init_ft6336(), std::memory_order_relaxed);
+    // FT6336U config runs asynchronously in sample_inputs once Trsi (300ms) elapses.
     gpio_config_t tp_int_cfg{};
     tp_int_cfg.pin_bit_mask = 1ULL << static_cast<unsigned>(TOUCH_INT_PIN);
     tp_int_cfg.mode = GPIO_MODE_INPUT;
@@ -1750,9 +1774,14 @@ bool present(const std::uint8_t* packed, std::size_t size, bool full_clean,
     epd_set_leading_skip(!clear && (page_waveform == PageWaveform::Gray16 ||
                                     page_waveform == PageWaveform::Gray8));
     if (clear) {
-        epd_hl_waveform(&display, &MY_WAVEFORM);
+        // On the very first Deep Sleep wake frame (Lock Screen -> Book), use 32-phase trimmed GC16
+        // after epd_clear() to save ~177ms while keeping a spotless full clean.
+        const bool fast_wake_gc = first_deep_wake_frame && !full_clean && my_waveform_fast() != nullptr;
+        first_deep_wake_frame = false;
+        epd_hl_waveform(&display, fast_wake_gc ? my_waveform_fast() : &MY_WAVEFORM);
         epd_clear();
         draw_result = epd_hl_update_screen_from_white(&display, MODE_GC16, temperature);
+        if (fast_wake_gc) epd_hl_waveform(&display, &MY_WAVEFORM);
     } else {
         // Balanced + AA ON (Text16): 19-phase Direct Zero-Blink 16-gray text (simultaneous erase/draw from frame 0, ~223 ms).
         // Fast + AA ON (Gray4): 15-phase Direct Zero-Blink 4-gray text (strictly monotonic 1-way, ~176 ms).

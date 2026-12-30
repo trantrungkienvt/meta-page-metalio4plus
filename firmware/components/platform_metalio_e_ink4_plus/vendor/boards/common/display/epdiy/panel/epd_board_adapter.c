@@ -691,21 +691,35 @@ void epd_board_adapter_pwr_key_pulse_train(void) {
     }
 }
 
-void epd_board_adapter_tp_reset(void) {
+static int64_t s_tp_ready_at_us = 0;
+
+void epd_board_adapter_tp_reset_async(void) {
     if (!s_ioexp_ok) {
         ESP_LOGW(TAG, "TP RST skipped (no TCA)");
-        vTaskDelay(pdMS_TO_TICKS(300));
+        s_tp_ready_at_us = esp_timer_get_time() + 300000;
         return;
     }
     SemaphoreHandle_t mu = shared_reset_mutex();
     xSemaphoreTake(mu, portMAX_DELAY);
     const esp_err_t low_err = output_update(CFG_PORT_INT, CFG_PIN_TP_RST, 0);
-    vTaskDelay(pdMS_TO_TICKS(10));  // Trst ≥ 5ms
+    vTaskDelay(pdMS_TO_TICKS(10));  // Trst >= 5ms
     const esp_err_t high_err = output_update(CFG_PORT_INT, CFG_PIN_TP_RST, CFG_PIN_TP_RST);
-    vTaskDelay(pdMS_TO_TICKS(300));  // Trsi ≥ 300ms
+    s_tp_ready_at_us = esp_timer_get_time() + 300000;  // Trsi >= 300ms overlapped with SD/book boot
     xSemaphoreGive(mu);
     if (low_err == ESP_OK && high_err == ESP_OK) {
-        ESP_LOGI(TAG, "TP RST pulse on TCA P1%d (io=%d)", EPD_IO_TP_RST & 7, EPD_IO_TP_RST);
+        ESP_LOGI(TAG, "TP RST async pulse on TCA P1%d (io=%d)", EPD_IO_TP_RST & 7, EPD_IO_TP_RST);
+    }
+}
+
+int64_t epd_board_adapter_tp_ready_at_us(void) {
+    return s_tp_ready_at_us;
+}
+
+void epd_board_adapter_tp_reset(void) {
+    epd_board_adapter_tp_reset_async();
+    const int64_t rem = s_tp_ready_at_us - esp_timer_get_time();
+    if (rem > 0) {
+        vTaskDelay(pdMS_TO_TICKS((rem + 999) / 1000));
     }
 }
 
@@ -790,7 +804,7 @@ static void epd_board_init(uint32_t epd_row_width) {
         vTaskDelay(pdMS_TO_TICKS(POWER_RAIL_SETTLE_MS));
     }
     epd_board_adapter_ana_sw_set(true);  // GPIO36 默认高（非虚拟 U 盘）
-    i2c_scan_log(s_ioexp_port);          // 启动即扫；此时 TPS 多半仍 SLEEP，可能只有 TCA
+    (void)i2c_scan_log;                  // Skip 112-addr 100kHz boot scan (~200-250ms faster wake)
     if (!s_ioexp_ok) {
         ESP_LOGE(TAG, "TCA9555 not found; continue (panel power unavailable)");
     }

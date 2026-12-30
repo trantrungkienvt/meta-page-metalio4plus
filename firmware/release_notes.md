@@ -1,6 +1,10 @@
-## Meta Page 2.3.0-beta.3
+## Meta Page 2.3.0-beta.4
 
-- **Xung lật trang Direct Zero-Blink (hết nháy trắng, chữ mới hiện ngay từ Frame 0):**
-  - **Balanced + Anti-aliasing ON (`Text16` 19 phase ≈ 223 ms, giảm 41% từ 376 ms):** Xóa chữ cũ (`18W`) và vẽ chữ mới (`14B`) chạy **đồng thời ngay từ `t = 0 ms`** (xóa sổ hoàn toàn khoảng trắng ~153 ms gây nháy ở `GL32`), mọi mức xám khử răng cưa đi thẳng 1 chiều (bỏ chớp đen `10..14→15` và bỏ đảo cực viền chữ), giữ nền giấy `15→15 = 0` tuyệt đối. Trang có ảnh minh họa vẫn tự động dùng `GL32` đầy đủ.
-  - **Fast + Anti-aliasing ON (`Text4` 15 phase ≈ 176 ms, giảm từ 259 ms):** Nâng cấp sang bảng 4 mức xám `{0, 5, 10, 15}` đẩy thẳng 1 chiều hoàn toàn từ `t = 0 ms`, cực nhanh và không nháy.
-- **Bắt cả sườn lên khi nhấc tay cảm ứng (`TOUCH_INT_PIN ANYEDGE`):** Giảm thêm 5–10 ms độ trễ phản hồi chạm màn hình.
+- **Tăng tốc khởi động khi mở máy từ Deep Sleep (Mức 1 — cắt ~2.5–4 giây, không ảnh hưởng pin chờ):**
+  - **Nhảy thẳng vào sách đang đọc:** Bỏ qua bước quét toàn bộ thư viện sách trên thẻ SD lúc mở lại từ Deep Sleep (chỉ quét khi quay ra Library) và hoãn màn hình "Đang mở sách" để không tốn thêm 1 lần xóa trắng toàn màn hình (~1.5–3s tiết kiệm).
+  - **Bootloader & PSRAM wake nhanh:** Bật `BOOTLOADER_SKIP_VALIDATE_IN_DEEP_SLEEP`, `BOOTLOADER_LOG_LEVEL_WARN`, tắt `SPIRAM_MEMTEST` (~0.5–0.8s tiết kiệm).
+  - **Khởi động cảm ứng FT6336U ngầm & bỏ quét 112 địa chỉ I²C thừa:** Ẩn hoàn toàn 300 ms reset FT6336U song song với mount SD + bỏ `i2c_scan_log()` (~0.5s tiết kiệm).
+  - **Khung đầu tiên sau Deep Sleep dùng `GC16` 32 phase** + bỏ chu kỳ bật/tắt TPS65185 thừa lúc boot (~0.24s tiết kiệm).
+- **Cân bằng DC Balance (16B/16W & 13B/13W) cho chế độ đọc không nháy:**
+  - **Balanced + AA ON (`Text16` 17 phase ≈ 200 ms):** Cân bằng DC lõi chữ về **`0` tuyệt đối (`+16B / -16W`)**, chữ đen sâu hơn, nhanh hơn thêm ~23 ms, giảm lệch DC viền AA gấp 3 lần (≤ -3), giữ 0% nháy trắng.
+  - **Fast + AA ON (`Text4` 14 phase ≈ 165 ms):** Cân bằng DC lõi chữ **`0` tuyệt đối (`+13B / -13W`)**, giảm lệch DC viền AA gấp 3 lần.

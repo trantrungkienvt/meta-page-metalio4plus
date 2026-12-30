@@ -2078,16 +2078,26 @@ struct ReaderApp::Impl final : DisplayBackend {
         }
         scan_fonts();
         load_fonts();
+        const bool fast_resume = resume_last_book && !first_boot && card_available && !last_book.empty();
+        if (fast_resume) {
+            // Defer full SD library scan (~1-2.5s) until user actually returns to Library.
+            library_listing_dirty = true;
+            library_listing_refresh = LibraryListingRefresh::Scan;
+            if (open(last_book)) {
+                // Keep lock screen visible while EPUB loads instead of burning ~1s on a Loading full-clear.
+                if (chapter_feedback_after) {
+                    chapter_feedback_after = std::chrono::steady_clock::now() + std::chrono::milliseconds(2500);
+                }
+                update_boot();
+                return true;
+            }
+        }
         if (card_available) {
             adopt_library_listing(scan_library_directory(store, root, settings, folder, last_book), settings);
             for (const auto* directory : {"Fonts", "LockScreens", "Dictionaries"}) {
                 int error_number = 0;
                 store.create_top_level_directory(directory, error_number);
             }
-        }
-        if (resume_last_book && !first_boot && card_available && !last_book.empty() && open(last_book)) {
-            update_boot();
-            return true;
         }
         draw_library();
         update_boot();

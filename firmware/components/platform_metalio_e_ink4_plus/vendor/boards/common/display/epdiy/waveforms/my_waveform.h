@@ -24,10 +24,10 @@ const EpdWaveform* my_waveform_fast_du(void);
 /** @brief 获取带 3 相白底维护尾部的 17 相 DU 波形（均衡+关闭抗锯齿，防连翻发灰） */
 const EpdWaveform* my_waveform_fast_du_clean(void);
 
-/** @brief 获取 15 相 4 级灰无闪烁直驱文字波形（快速+开启抗锯齿，单向无回拉） */
+/** @brief 获取 14 相 4 级灰 DC 平衡无闪烁直驱文字波形（快速+开启抗锯齿，13B/13W 核心零直流偏置） */
 const EpdWaveform* my_waveform_text4(void);
 
-/** @brief 获取 19 相 16 级灰无闪烁直驱文字波形（均衡+开启抗锯齿，擦旧绘新同相启动） */
+/** @brief 获取 17 相 16 级灰 DC 平衡无闪烁直驱文字波形（均衡+开启抗锯齿，16B/16W 核心零直流偏置） */
 const EpdWaveform* my_waveform_text16(void);
 
 /** @brief 获取黑白切页的条带擦白与重绘波形 */

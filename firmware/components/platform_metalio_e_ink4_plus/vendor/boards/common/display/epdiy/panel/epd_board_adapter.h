@@ -34,6 +34,8 @@ bool epd_board_adapter_ioexp_ok(void);
  * @brief 脉冲 FT6336U RST（TCA P12），低 ≥5ms 后拉高并等待 300ms
  */
 void epd_board_adapter_tp_reset(void);
+void epd_board_adapter_tp_reset_async(void);
+int64_t epd_board_adapter_tp_ready_at_us(void);
 
 /**
  * @brief 租用共享复位脚并确认供电和复位已释放，不改写扩展器输出
