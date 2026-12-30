@@ -2051,10 +2051,10 @@ bool present(const std::uint8_t* packed, std::size_t size, bool full_clean,
         draw_result = epd_hl_update_screen_from_white(&display, MODE_GC16, temperature);
         if (fast_wake_gc) epd_hl_waveform(&display, &MY_WAVEFORM);
     } else {
-        // Balanced + AA ON (Text16): 29-phase Factory-Hybrid Zero-Blink 16-gray text (~340 ms,
-        //   100% factory DU erasure + GL16 15->g curves aligned at frame 0 + 1W paper maintain).
-        // Fast + AA ON (Gray4): 21-phase Factory-Hybrid Zero-Blink 4-gray text (~245 ms,
-        //   16B/16W core + 14W/12W AA erasure + 1W paper maintain).
+        // Balanced + AA ON (Text16): 19-phase Hybrid Direct Zero-Blink 16-gray text (~223 ms,
+        //   100% factory DU erasure + direct monotonic AA draw + 1W paper maintain).
+        // Fast + AA ON (Gray4): 17-phase Hybrid Direct Zero-Blink 4-gray text (~200 ms,
+        //   16W..7W erasure + direct monotonic 16B/5B/2B draw + 1W paper maintain).
         // Image pages / UI / Dark Mode (Gray16/Gray8): trimmed 32-phase GL16.
         // Balanced + AA OFF (MonoDu): 17-phase DU14 + 3 white-maintenance tail (keeps paper bright).
         // Fast + AA OFF (MonoShortDu): 8-phase short_du (maximum physical turn speed).

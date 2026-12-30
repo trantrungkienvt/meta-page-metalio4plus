@@ -1,6 +1,6 @@
-## Meta Page 2.3.0-beta.7
+## Meta Page 2.3.0-beta.8
 
-- **Khắc phục triệt để bóng mờ ở chế độ Balanced + AA ON (`Text16 v2`) và Fast + AA ON (`Text4 v2`) mà vẫn giữ 0% nháy trắng:**
-  - **Balanced + AA ON (`Text16 v2`, 29 phase ≈ 340 ms):** Ghép trực tiếp **100% xung xóa gốc nhà máy E-Ink (`my_waveform_du.h`: `18W..7W`, mạnh gấp 2–2.6× trên viền khử răng cưa AA, 0% viền đen nháy)** với **100% đường cong xám gốc E-Ink (`my_waveform_gl.h`: `15→g`)** căn thẳng về **frame 0** (`18W` xóa và `18B` vẽ chạy đồng thời → **0% nháy trắng**, cân bằng DC `0 ± 1` tuyệt đối trên cả 16 mức xám).
-  - **Fast + AA ON (`Text4 v2`, 21 phase ≈ 245 ms):** Nâng lực xóa lõi chữ `16W` và viền AA `14W / 12W` (mạnh gấp 2–2.4× bản cũ), giữ cân bằng DC `0` tuyệt đối trên cả 4 mức xám và 0% nháy trắng.
-  - **Kích hoạt bù nền giấy trắng toàn trang (`MODE_KEEP_WHITE`):** Sửa lỗi `epd_hl_update_area` tự động bỏ qua xung duy trì `15→15`, giúp 1 xung trắng nhẹ giữ cả trang giấy (kể cả 4 lề) trắng đều không xỉn sau hàng chục trang lật trên `Text16`, `Text4` và `Balanced + AA OFF`.
+- **Tinh chỉnh `Text16 v3` (19 phase ≈ 223 ms) & `Text4 v3` (17 phase ≈ 200 ms) — vừa sạch bóng mờ như `beta.7`, vừa hiện mượt AA trong 1 nhịp duy nhất:**
+  - **Giữ nguyên 100% độ sạch bóng mờ của `beta.7`:** Dùng bộ xóa chuẩn nhà máy E-Ink (`my_waveform_du.h`: `18W..7W`) + 1 xung bù nền giấy trắng toàn trang (`MODE_KEEP_WHITE`, `15→15`).
+  - **Bỏ hẳn hiện tượng "đậm dày lên rồi rút mỏng AA" của `beta.7`:** Thay pha vẽ `15→g` từ `18B + 10W` sang tăng trực tiếp 1 chiều không lố đen (`18B` cho lõi chữ cân bằng DC `0` với `18W` xóa, `1..13B` mịn trực tiếp cho viền AA), đồng thời **tăng tốc lật trang nhanh hơn `beta.7` ~117 ms** (`223 ms` thay vì `340 ms`, giữ 0% nháy trắng).
+  - **Fast + AA ON (`Text4 v3`, 17 phase ≈ 200 ms):** Áp dụng cùng kiến trúc xóa mạnh `16W..7W` + vẽ mượt trực tiếp `16B / 5B / 2B` + bù nền trắng toàn trang.
