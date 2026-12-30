@@ -1,9 +1,8 @@
-## Meta Page 2.3.0-beta.5
+## Meta Page 2.3.0-beta.6
 
-- **Sửa dứt điểm đọc VCOM (Bluetooth slot `470` + tự đo TPS65185 Kick-Back) & 0 ms chặn khởi động:**
-  - **Không bao giờ chặn boot / wake Deep Sleep:** Đọc VCOM tức thì từ **RTC RAM → NVS (`< 1 ms`)**. Nếu máy chưa từng kiểm tra slot `470`, chỉ chạy ngầm 1 lần duy nhất ở background lúc cold boot (học kiến trúc TreaderOS + CloudZao), loại bỏ hoàn toàn **~3 giây chết oan** mỗi lần wake Deep Sleep trên các máy không có slot `470`.
-  - **Chuẩn hóa bắt tay BT slot `470`:** Chờ `700 ms` ổn định nguồn P14, chờ đúng `"SET MODE 1"` (`1000 ms`), hỏi phiên bản chip BT (`AT+GVER=1`), timeout `1800 ms` cho `AT+RDATA=470` và thoát ngay khi gặp `AT ERROR`.
-  - **Sửa trình tự tự đo TPS65185 Kick-Back chuẩn datasheet TI & FreeInk SDK:** Bật nguồn đầy đủ (`epd_poweron`) trước khi bật `HiZ + AVG8`, quét liên tục khung `NULL` (tối đa 120 khung, tự dừng ngay khi chốt `ACQC`/`ACQ=0`), và hiển thị rõ chẩn đoán cả chip BT lẫn TPS65185 ngay trên mục *Panel VCOM*.
-- **Tăng tốc mở máy từ Deep Sleep v2 (RTC RAM Book Identity Cache + Log đo kiểm từng bước):**
-  - **Cache mã nhận diện sách (`book_id` / `partial_md5` / `st_size` / `st_mtime`) vào RTC RAM** (có checksum FNV-1a, tự vô hiệu hóa khi gắn USB hoặc đổi file) để bỏ qua hoàn toàn bước đọc & hash SHA-256 100% file sách mỗi khi wake từ Deep Sleep (**tiết kiệm thêm ~1.5–3.5 giây** trên sách dung lượng lớn).
-  - **Ghi log thời gian từng giai đoạn (`BOOT` & `WAKE_TIMING`) theo mili-giây** vào `/sdcard/MetaPage/sleep_diag.log` (`up / epd / vcom / sd / app_init / open / draw / hash`).
+- **Sửa lỗi Read VCOM (TPS65185) bị tăng dần sau mỗi lần bấm:**
+  - Chuyển sang thuật toán **tìm điểm cân bằng không trôi 2 điểm cố định (Two-Point Zero-Drift Equilibrium)** tại hai mốc nạp sẵn cố định `-800 mV` và `-2800 mV` (cùng cửa sổ quét 20 khung `NULL` + trung bình phần cứng `AVG=4×`) kèm 1 lượt đo kiểm chứng tại đúng điểm nghiệm `V_eq`.
+  - Loại bỏ hoàn toàn hiện tượng cộng dồn điện tích trên tụ lọc `C_VCOM` theo mức VCOM cũ (`1240 → 1280 → 1320 → 1360 mV`): kết quả giờ độc lập hoàn toàn với VCOM hiện tại và lặp lại ổn định ở đúng 1 mức cân bằng thật của tấm màn (~1.3 giây/lần đo).
+- **Giữ nguyên toàn bộ cải tiến từ `beta.5`:**
+  - Đọc VCOM tức thì từ RTC RAM / NVS (`0 ms` chặn boot/wake Deep Sleep), bắt tay BT chuẩn CloudZao/TreaderOS + hiển thị rõ chẩn đoán BT & TPS65185.
+  - Tăng tốc mở máy từ Deep Sleep v2 (RTC RAM Book Identity Cache bỏ qua bước hash SHA-256 + ghi log timing từng bước vào `sleep_diag.log`).

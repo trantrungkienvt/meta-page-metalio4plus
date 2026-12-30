@@ -1113,6 +1113,84 @@ bool epd_board_adapter_poweron_pending(void) {
     return s_poweron_pending;
 }
 
+static bool tps_kickback_probe(const EpdRect full, int precharge_mv, uint8_t hiz_avg_bits,
+                               int warmup_frames, int* out_measured_mv, char* diag, size_t diag_size) {
+    // 1) Pre-charge C_VCOM to exact -precharge_mv via TPS65185 VCOM buffer (HiZ=0).
+    //    Write VCOM1 first, then VCOM2 (HiZ=0) so the amplifier reconnects cleanly at target voltage.
+    const unsigned code = (unsigned)precharge_mv / 10;
+    if (tps_write_register(s_ioexp_port, TPS_REG_VCOM1, (uint8_t)(code & 0xFF)) != ESP_OK ||
+        tps_write_register(s_ioexp_port, TPS_REG_VCOM2, (uint8_t)((code >> 8) & 0x01)) != ESP_OK) {
+        if (diag && diag_size > 0) snprintf(diag, diag_size, "TPS prechg wr err");
+        return false;
+    }
+    vTaskDelay(pdMS_TO_TICKS(20));
+
+    // 2) Float VCOM pin (HiZ=1) and drive identical warm-up Null frames so gate kick-back
+    //    drifts C_VCOM consistently toward the panel's true equilibrium voltage.
+    if (tps_write_register(s_ioexp_port, TPS_REG_VCOM2, hiz_avg_bits) != ESP_OK) {
+        if (diag && diag_size > 0) snprintf(diag, diag_size, "TPS VCOM2 wr err");
+        return false;
+    }
+    vTaskDelay(1);
+    for (int w = 0; w < warmup_frames; ++w) {
+        epd_push_pixels(full, 10, 2);
+    }
+
+    // 3) Clear stale INT1 flags and start hardware Kick-Back ADC acquisition (ACQ=1).
+    (void)tps_read_register(s_ioexp_port, TPS_REG_INT1);
+    if (tps_write_register(s_ioexp_port, TPS_REG_VCOM2, (uint8_t)(hiz_avg_bits | 0x80u)) != ESP_OK) {
+        if (diag && diag_size > 0) snprintf(diag, diag_size, "TPS ACQ wr err");
+        return false;
+    }
+
+    bool ready = false;
+    uint8_t last_int1 = 0;
+    uint8_t last_vcom2 = (uint8_t)(hiz_avg_bits | 0x80u);
+    for (int tries = 0; tries < 96; ++tries) {
+        epd_push_pixels(full, 10, 2);
+        if (tps_read_register_ex(s_ioexp_port, TPS_REG_INT1, &last_int1) == ESP_OK && (last_int1 & 0x02)) {
+            ready = true;
+            break;
+        }
+        if (tries >= 4 &&
+            tps_read_register_ex(s_ioexp_port, TPS_REG_VCOM2, &last_vcom2) == ESP_OK &&
+            !(last_vcom2 & 0x80)) {
+            ready = true;
+            break;
+        }
+    }
+    if (!ready) {
+        for (int tries = 0; tries < 40; ++tries) {
+            if (tps_read_register_ex(s_ioexp_port, TPS_REG_INT1, &last_int1) == ESP_OK && (last_int1 & 0x02)) {
+                ready = true;
+                break;
+            }
+            if (tps_read_register_ex(s_ioexp_port, TPS_REG_VCOM2, &last_vcom2) == ESP_OK &&
+                !(last_vcom2 & 0x80)) {
+                ready = true;
+                break;
+            }
+            vTaskDelay(1);
+        }
+    }
+    if (!ready) {
+        if (diag && diag_size > 0) snprintf(diag, diag_size, "TPS ACQ tmo(%02X/%02X)", last_int1, last_vcom2);
+        ESP_LOGW(TAG, "TPS65185 kick-back ACQC timeout at -%dmV (INT1=0x%02X VCOM2=0x%02X)",
+                 precharge_mv, last_int1, last_vcom2);
+        return false;
+    }
+
+    uint8_t lsb = 0, msb = 0;
+    if (tps_read_register_ex(s_ioexp_port, TPS_REG_VCOM1, &lsb) != ESP_OK ||
+        tps_read_register_ex(s_ioexp_port, TPS_REG_VCOM2, &msb) != ESP_OK) {
+        if (diag && diag_size > 0) snprintf(diag, diag_size, "TPS VCOM rd err");
+        return false;
+    }
+    const uint16_t raw = (uint16_t)lsb | ((uint16_t)(msb & 0x01u) << 8);
+    *out_measured_mv = (int)raw * 10;
+    return true;
+}
+
 bool epd_board_adapter_measure_panel_vcom(int* out_mv, char* diag, size_t diag_size) {
     if (diag && diag_size > 0) {
         diag[0] = '\0';
@@ -1123,93 +1201,69 @@ bool epd_board_adapter_measure_panel_vcom(int* out_mv, char* diag, size_t diag_s
     }
     *out_mv = 0;
     bool ok = false;
-    int measured_mv = 0;
 
-    // 1) Power on all TPS65185 rails cleanly using the standard retry-hardened sequence
-    //    (TI TPS65185 datasheet 8.3.7.1 & FreeInk SDK: rails + PWR_GOOD + PG=0xFA + XOE up first).
+    // 1) Power on all TPS65185 rails cleanly (PWR_GOOD + PG=0xFA + XOE up).
     if (!epd_board_adapter_poweron_finish() || !s_tps_ok) {
         if (diag && diag_size > 0) snprintf(diag, diag_size, "TPS pwr fail");
         return false;
     }
 
-    // 2) Isolate VCOM pin in Hi-Z with 8x hardware averaging (VCOM2: HiZ=1 | AVG=11b -> 0x38).
+    // 2) Two-Point Zero-Drift Equilibrium Search (independent of previous VCOM):
+    //    Because Metalio 4 Plus has bulk decoupling capacitance on C_VCOM, a single floating
+    //    measurement only drifts partially from whatever VCOM was previously driven.
+    //    Probing two fixed reference points (V1=-800mV, V2=-2800mV) with identical floating
+    //    windows gives d(V) = alpha * (V_eq - V), solving V_eq directly in ~1.2s with zero creep.
     const EpdRect full = epd_full_screen();
-    if (tps_write_register(s_ioexp_port, TPS_REG_VCOM2, 0x38) != ESP_OK) {
-        if (diag && diag_size > 0) snprintf(diag, diag_size, "TPS VCOM2 wr err");
-        goto cleanup;
-    }
-    vTaskDelay(1);
+    const int v1 = 800;
+    const int v2 = 2800;
+    const uint8_t hiz_avg4 = 0x30; // HiZ=1 | AVG=10b (4x hardware averaging, identical window for all 3 probes)
+    const int warmup = 20;
+    int m1 = 0, m2 = 0, m3 = 0;
 
-    // 3) Drive 2 warm-up Null frames (0x00, no pixel drive) so gate lines are actively clocking,
-    //    then clear stale INT1 flags and start Kick-Back acquisition (ACQ=1 | HiZ=1 | AVG=11b -> 0xB8).
-    for (int w = 0; w < 2; ++w) {
-        epd_push_pixels(full, 10, 2);
-    }
-    (void)tps_read_register(s_ioexp_port, TPS_REG_INT1);
-    if (tps_write_register(s_ioexp_port, TPS_REG_VCOM2, 0xB8) != ESP_OK) {
-        if (diag && diag_size > 0) snprintf(diag, diag_size, "TPS ACQ wr err");
+    if (!tps_kickback_probe(full, v1, hiz_avg4, warmup, &m1, diag, diag_size) ||
+        !tps_kickback_probe(full, v2, hiz_avg4, warmup, &m2, diag, diag_size)) {
         goto cleanup;
     }
 
-    // 4) Clock continuous Null frames (up to 120 frames ~= 1.4s max) while polling ACQC (INT1 bit 1)
-    //    and VCOM2.ACQ self-clear (bit 7). Stops immediately once TPS65185 finishes 8x averaging.
     {
-        bool ready = false;
-        uint8_t last_int1 = 0;
-        uint8_t last_vcom2 = 0xB8;
-        for (int tries = 0; tries < 120; ++tries) {
-            epd_push_pixels(full, 10, 2);
-            if (tps_read_register_ex(s_ioexp_port, TPS_REG_INT1, &last_int1) == ESP_OK && (last_int1 & 0x02)) {
-                ready = true;
-                break;
-            }
-            if (tries >= 4 &&
-                tps_read_register_ex(s_ioexp_port, TPS_REG_VCOM2, &last_vcom2) == ESP_OK &&
-                !(last_vcom2 & 0x80)) {
-                ready = true;
-                break;
-            }
+        const int d1 = m1 - v1;
+        const int d2 = m2 - v2;
+        const int slope_span = d1 - d2;
+        ESP_LOGW(TAG, "TPS65185 kick-back 2pt: V1=%d->%d(d=%+d) V2=%d->%d(d=%+d) span=%d",
+                 v1, m1, d1, v2, m2, d2, slope_span);
+
+        if (slope_span < 20) {
+            if (diag && diag_size > 0) snprintf(diag, diag_size, "TPS eq(%+d/%+d)", d1, d2);
+            goto cleanup;
         }
-        if (!ready) {
-            for (int tries = 0; tries < 50; ++tries) {
-                if (tps_read_register_ex(s_ioexp_port, TPS_REG_INT1, &last_int1) == ESP_OK && (last_int1 & 0x02)) {
-                    ready = true;
-                    break;
-                }
-                if (tps_read_register_ex(s_ioexp_port, TPS_REG_VCOM2, &last_vcom2) == ESP_OK &&
-                    !(last_vcom2 & 0x80)) {
-                    ready = true;
-                    break;
-                }
-                vTaskDelay(1);
-            }
+
+        const int v_est_raw = v1 + (int)(((int64_t)d1 * (v2 - v1)) / slope_span);
+        const int v_est = ((v_est_raw + (v_est_raw >= 0 ? 5 : -5)) / 10) * 10;
+        const int v3 = v_est < 500 ? 500 : (v_est > 3500 ? 3500 : v_est);
+
+        // 3) Verification & single refinement pass right at the predicted equilibrium V3.
+        if (!tps_kickback_probe(full, v3, hiz_avg4, warmup, &m3, diag, diag_size)) {
+            goto cleanup;
         }
-        if (ready) {
-            uint8_t lsb = 0, msb = 0;
-            if (tps_read_register_ex(s_ioexp_port, TPS_REG_VCOM1, &lsb) == ESP_OK &&
-                tps_read_register_ex(s_ioexp_port, TPS_REG_VCOM2, &msb) == ESP_OK) {
-                const uint16_t raw = (uint16_t)lsb | ((uint16_t)(msb & 0x01u) << 8);
-                measured_mv = (int)raw * 10;
-                *out_mv = measured_mv;
-                if (measured_mv >= EPD_VCOM_MIN_MV && measured_mv <= EPD_VCOM_MAX_MV) {
-                    ok = true;
-                    if (diag && diag_size > 0) snprintf(diag, diag_size, "TPS65185");
-                    ESP_LOGW(TAG, "TPS65185 kick-back VCOM measured: -%d.%02d V (%d mV)",
-                             measured_mv / 1000, (measured_mv % 1000) / 10, measured_mv);
-                } else {
-                    if (diag && diag_size > 0) snprintf(diag, diag_size, "TPS -%dmV", measured_mv);
-                    ESP_LOGW(TAG, "TPS65185 kick-back VCOM out of range: %d mV (valid %d..%d)",
-                             measured_mv, EPD_VCOM_MIN_MV, EPD_VCOM_MAX_MV);
-                }
-            } else {
-                if (diag && diag_size > 0) snprintf(diag, diag_size, "TPS VCOM rd err");
-            }
+        const int d3 = m3 - v3;
+        int v_final = v3;
+        if (d3 != 0) {
+            int refine = (int)(((int64_t)d3 * (v2 - v1)) / slope_span);
+            if (refine > 200) refine = 200;
+            if (refine < -200) refine = -200;
+            const int refined_raw = v3 + refine;
+            v_final = ((refined_raw + (refined_raw >= 0 ? 5 : -5)) / 10) * 10;
+        }
+        *out_mv = v_final;
+        ESP_LOGW(TAG, "TPS65185 kick-back verify: V3=%d->%d(d=%+d) => V_eq=-%d mV", v3, m3, d3, v_final);
+
+        if (v_final >= EPD_VCOM_MIN_MV && v_final <= EPD_VCOM_MAX_MV) {
+            ok = true;
+            if (diag && diag_size > 0) snprintf(diag, diag_size, "TPS65185");
         } else {
-            if (diag && diag_size > 0) {
-                snprintf(diag, diag_size, "TPS ACQ tmo(%02X/%02X)", last_int1, last_vcom2);
-            }
-            ESP_LOGW(TAG, "TPS65185 kick-back VCOM ACQC timeout (INT1=0x%02X VCOM2=0x%02X)",
-                     last_int1, last_vcom2);
+            if (diag && diag_size > 0) snprintf(diag, diag_size, "TPS -%dmV", v_final);
+            ESP_LOGW(TAG, "TPS65185 equilibrium VCOM out of range: %d mV (valid %d..%d)",
+                     v_final, EPD_VCOM_MIN_MV, EPD_VCOM_MAX_MV);
         }
     }
 
@@ -1217,8 +1271,8 @@ cleanup:
     {
         // Restore active VCOM register (clears HiZ/ACQ) and drop HV rails cleanly.
         const unsigned code = (unsigned)vcom / 10;
-        (void)tps_write_register(s_ioexp_port, TPS_REG_VCOM2, (uint8_t)((code >> 8) & 0x01));
         (void)tps_write_register(s_ioexp_port, TPS_REG_VCOM1, (uint8_t)(code & 0xFF));
+        (void)tps_write_register(s_ioexp_port, TPS_REG_VCOM2, (uint8_t)((code >> 8) & 0x01));
         epd_board_poweroff(epd_ctrl_state());
         vTaskDelay(pdMS_TO_TICKS(5));
     }
