@@ -1,7 +1,102 @@
 #include "app_impl.h"
 #include "pico_page/clock_time.h"
+#include <cstddef>
+#ifdef ESP_PLATFORM
+#include <esp_attr.h>
+#include <esp_system.h>
+#endif
 
 namespace pico_page {
+
+#ifdef ESP_PLATFORM
+namespace {
+constexpr std::uint32_t kRtcBookIdentityMagic = 0x4D424931u; // "MBI1"
+struct RtcBookIdentity {
+    std::uint32_t magic;
+    std::uint32_t checksum;
+    std::int64_t size;
+    std::int64_t modified;
+    std::uint64_t inode;
+    char path[256];
+    char book_id[65];
+    char partial_md5[33];
+};
+RTC_NOINIT_ATTR RtcBookIdentity s_rtc_book_identity;
+
+std::uint32_t rtc_book_identity_checksum(const RtcBookIdentity& r) {
+    const auto* bytes = reinterpret_cast<const std::uint8_t*>(&r.size);
+    const std::size_t len = sizeof(RtcBookIdentity) - offsetof(RtcBookIdentity, size);
+    std::uint32_t h = 2166136261u;
+    for (std::size_t i = 0; i < len; ++i) {
+        h ^= bytes[i];
+        h *= 16777619u;
+    }
+    return h;
+}
+
+bool is_lower_hex(const char* s, std::size_t expected_len) {
+    for (std::size_t i = 0; i < expected_len; ++i) {
+        const char c = s[i];
+        if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))) return false;
+    }
+    return s[expected_len] == '\0';
+}
+}
+
+void rtc_book_identity_save(const std::string& path, off_t size, time_t modified, ino_t inode,
+                            const DocumentMetadata& metadata) {
+    if (path.empty() || path.size() >= sizeof(s_rtc_book_identity.path) ||
+        metadata.book_id.size() != 64 || metadata.partial_md5.size() != 32) {
+        return;
+    }
+    s_rtc_book_identity.magic = 0;
+    std::memset(&s_rtc_book_identity.size, 0, sizeof(RtcBookIdentity) - offsetof(RtcBookIdentity, size));
+    s_rtc_book_identity.size = static_cast<std::int64_t>(size);
+    s_rtc_book_identity.modified = static_cast<std::int64_t>(modified);
+    s_rtc_book_identity.inode = static_cast<std::uint64_t>(inode);
+    std::memcpy(s_rtc_book_identity.path, path.data(), path.size());
+    std::memcpy(s_rtc_book_identity.book_id, metadata.book_id.data(), 64);
+    std::memcpy(s_rtc_book_identity.partial_md5, metadata.partial_md5.data(), 32);
+    s_rtc_book_identity.checksum = rtc_book_identity_checksum(s_rtc_book_identity);
+    s_rtc_book_identity.magic = kRtcBookIdentityMagic;
+}
+
+void rtc_book_identity_clear() {
+    s_rtc_book_identity.magic = 0;
+}
+
+bool rtc_book_identity_load(std::string& path_out, off_t& size_out, time_t& mod_out, ino_t& ino_out,
+                            DocumentMetadata& meta_out) {
+    if (esp_reset_reason() != ESP_RST_DEEPSLEEP) {
+        s_rtc_book_identity.magic = 0;
+        return false;
+    }
+    if (s_rtc_book_identity.magic != kRtcBookIdentityMagic) return false;
+    if (s_rtc_book_identity.checksum != rtc_book_identity_checksum(s_rtc_book_identity)) {
+        s_rtc_book_identity.magic = 0;
+        return false;
+    }
+    s_rtc_book_identity.path[sizeof(s_rtc_book_identity.path) - 1] = '\0';
+    if (s_rtc_book_identity.path[0] == '\0' ||
+        !is_lower_hex(s_rtc_book_identity.book_id, 64) ||
+        !is_lower_hex(s_rtc_book_identity.partial_md5, 32)) {
+        s_rtc_book_identity.magic = 0;
+        return false;
+    }
+    path_out = s_rtc_book_identity.path;
+    size_out = static_cast<off_t>(s_rtc_book_identity.size);
+    mod_out = static_cast<time_t>(s_rtc_book_identity.modified);
+    ino_out = static_cast<ino_t>(s_rtc_book_identity.inode);
+    meta_out = {};
+    meta_out.book_id.assign(s_rtc_book_identity.book_id, 64);
+    meta_out.partial_md5.assign(s_rtc_book_identity.partial_md5, 32);
+    return true;
+}
+#else
+void rtc_book_identity_save(const std::string&, off_t, time_t, ino_t, const DocumentMetadata&) {}
+void rtc_book_identity_clear() {}
+bool rtc_book_identity_load(std::string&, off_t&, time_t&, ino_t&, DocumentMetadata&) { return false; }
+#endif
 
 void ReaderApp::Impl::poll_save() {
     if (!save_job) return;
@@ -160,6 +255,7 @@ void ReaderApp::invalidate_identity_cache() {
     impl_->invalidate_library_metadata();
     impl_->abandon_content(); impl_->foreground_job.reset(); impl_->drain_save(); impl_->stop_covers();
     impl_->clear_prefetch(); impl_->stop_counting_job(); impl_->identities.clear();
+    rtc_book_identity_clear();
     impl_->font_identity.clear(); impl_->font_scan.reset(); impl_->effective_font.clear();
     impl_->reset_dictionary_contact();
     impl_->dictionary_session.reset(); impl_->dictionary_definition.reset();
@@ -190,6 +286,9 @@ bool ReaderApp::open_book(const std::string &path) {
 }
 bool ReaderApp::in_book() const {
     return impl_->has_book() && impl_->view != View::Library;
+}
+std::uint64_t ReaderApp::identity_hash_scans() const {
+    return pico_page::identity_hash_count();
 }
 bool ReaderApp::resume_last_book() {
     if (impl_->last_book.empty()) return false;
@@ -924,6 +1023,7 @@ bool ReaderApp::close_power_files() {
     impl_->library_font.close(); impl_->library_font_path.clear();
     impl_->library_uses_body = false;
     impl_->identities.clear(); impl_->font_scan.reset(); impl_->font_identity.clear();
+    rtc_book_identity_clear();
     return true;
 }
 void ReaderApp::show_power_off_help() {

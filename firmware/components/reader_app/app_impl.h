@@ -38,6 +38,11 @@
 #endif
 
 namespace pico_page {
+void rtc_book_identity_save(const std::string& path, off_t size, time_t modified, ino_t inode,
+                            const DocumentMetadata& metadata);
+void rtc_book_identity_clear();
+bool rtc_book_identity_load(std::string& path_out, off_t& size_out, time_t& mod_out, ino_t& ino_out,
+                            DocumentMetadata& meta_out);
 namespace app_detail {
 using graphics::decode_utf8;
 inline constexpr int footer_top = 1172, toolbar_top = 1080;
@@ -322,6 +327,9 @@ struct ReaderApp::Impl final : DisplayBackend {
             if (oldest != identities.end()) identities.erase(oldest);
         }
         identities[path] = {size, modified, inode, loaded.metadata(), std::move(index), ++identity_touch};
+        if (!txt_name(path)) {
+            rtc_book_identity_save(path, size, modified, inode, loaded.metadata());
+        }
         std::size_t retained_indexes = 0;
         for (const auto& item : identities) if (item.second.book_index) ++retained_indexes;
         while (retained_indexes > kBookIndexCacheSlots) {
@@ -2078,6 +2086,16 @@ struct ReaderApp::Impl final : DisplayBackend {
         }
         scan_fonts();
         load_fonts();
+        {
+            std::string rtc_path;
+            off_t rtc_size = 0;
+            time_t rtc_mod = 0;
+            ino_t rtc_ino = 0;
+            DocumentMetadata rtc_meta;
+            if (controlled_storage && rtc_book_identity_load(rtc_path, rtc_size, rtc_mod, rtc_ino, rtc_meta)) {
+                identities[rtc_path] = {rtc_size, rtc_mod, rtc_ino, std::move(rtc_meta), {}, ++identity_touch};
+            }
+        }
         const bool fast_resume = resume_last_book && !first_boot && card_available && !last_book.empty();
         if (fast_resume) {
             // Defer full SD library scan (~1-2.5s) until user actually returns to Library.

@@ -1112,6 +1112,7 @@ void ReaderApp::Impl::manage_book() {
     abandon_content(); foreground_job.reset(); stop_covers(); clear_prefetch();
     stop_counting_job();
     identities.clear();
+    rtc_book_identity_clear();
     font_identity.clear(); font_scan.reset(); effective_font.clear();
     const auto result = store.manage_book(management_snapshot, delete_original, detail_metadata.book_id, revision_for(detail_path, detail_metadata));
     if (result != StoreStatus::Ok) {

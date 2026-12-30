@@ -30,6 +30,7 @@ extern "C" {
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
+#include <mutex>
 #include <sys/stat.h>
 
 #include "driver/gpio.h"
@@ -81,12 +82,144 @@ std::atomic<bool> haptic_enabled{false};
 std::atomic<bool> haptic_stopped{false};
 std::atomic<int> screen_offset_x{0};
 std::atomic<int> screen_offset_y{0};
-pico_page::platform::PanelVcomInfo detected_vcom{1200, "default", false};
 
-bool probe_panel_vcom(int bt_attempts, pico_page::platform::PanelVcomInfo& out) {
+constexpr std::uint32_t kRtcVcomMagic = 0x4D564332u; // "MVC2"
+struct RtcVcomCache {
+    std::uint32_t magic;
+    std::uint32_t mv;
+    std::uint32_t inv_mv;
+    std::uint32_t flags; // bit0=detected, bit1=probed_done
+};
+RTC_NOINIT_ATTR RtcVcomCache rtc_vcom_cache;
+
+std::mutex vcom_mutex;
+pico_page::platform::PanelVcomInfo detected_vcom{1200, "default", false};
+std::atomic<std::uint32_t> vcom_revision{1};
+std::atomic<bool> vcom_bg_running{false};
+std::atomic<bool> vcom_bg_cancel{false};
+std::atomic<bool> vcom_nvs_dirty{false};
+std::int64_t boot_rail_ready_us = 0;
+
+void retain_rtc_vcom(int mv, bool detected, bool probed_done) {
+    rtc_vcom_cache.magic = 0;
+    const std::uint32_t u = static_cast<std::uint32_t>(std::clamp(mv, EPD_VCOM_MIN_MV, EPD_VCOM_MAX_MV));
+    rtc_vcom_cache.mv = u;
+    rtc_vcom_cache.inv_mv = ~u;
+    rtc_vcom_cache.flags = (detected ? 1u : 0u) | (probed_done ? 2u : 0u);
+    rtc_vcom_cache.magic = kRtcVcomMagic;
+}
+
+bool load_rtc_vcom(int& mv_out, bool& detected_out, bool& probed_done_out) {
+    if (rtc_vcom_cache.magic == kRtcVcomMagic &&
+        rtc_vcom_cache.inv_mv == ~rtc_vcom_cache.mv &&
+        rtc_vcom_cache.mv >= static_cast<std::uint32_t>(EPD_VCOM_MIN_MV) &&
+        rtc_vcom_cache.mv <= static_cast<std::uint32_t>(EPD_VCOM_MAX_MV)) {
+        mv_out = static_cast<int>(rtc_vcom_cache.mv);
+        detected_out = (rtc_vcom_cache.flags & 1u) != 0;
+        probed_done_out = (rtc_vcom_cache.flags & 2u) != 0;
+        return true;
+    }
+    return false;
+}
+
+void save_vcom_nvs(int mv, const std::string& src, bool detected, bool probed_done) {
+    retain_rtc_vcom(mv, detected, probed_done);
+    nvs_handle_t nvs = 0;
+    if (nvs_open("meta_vcom", NVS_READWRITE, &nvs) == ESP_OK) {
+        if (detected && mv >= EPD_VCOM_MIN_MV && mv <= EPD_VCOM_MAX_MV) {
+            nvs_set_i32(nvs, "mv", static_cast<std::int32_t>(mv));
+        }
+        if (!src.empty()) {
+            const std::string trimmed = src.size() > 47 ? src.substr(0, 47) : src;
+            nvs_set_str(nvs, "src", trimmed.c_str());
+        }
+        nvs_set_u8(nvs, "done", probed_done ? 1 : 0);
+        nvs_commit(nvs);
+        nvs_close(nvs);
+    }
+}
+
+bool bt_wait_ms(int ms, const std::atomic<bool>* cancel) {
+    while (ms > 0) {
+        if (cancel && cancel->load(std::memory_order_relaxed)) return false;
+        const int slice = ms < 10 ? ms : 10;
+        vTaskDelay(pdMS_TO_TICKS(slice));
+        ms -= slice;
+    }
+    return !(cancel && cancel->load(std::memory_order_relaxed));
+}
+
+bool bt_send_cmd(const char* cmd) {
+    const std::size_t len = std::strlen(cmd);
+    return uart_write_bytes(UART_NUM_1, cmd, len) == static_cast<int>(len) &&
+           uart_wait_tx_done(UART_NUM_1, pdMS_TO_TICKS(100)) == ESP_OK;
+}
+
+// Reads one complete CR/LF-terminated ASCII line from UART1 before deadline_us.
+// Returns: 1 = complete line read, 0 = timeout/cancelled.
+int bt_read_line(char* out, std::size_t cap, std::int64_t deadline_us, const std::atomic<bool>* cancel) {
+    std::size_t used = 0;
+    bool overflow = false;
+    while (esp_timer_get_time() < deadline_us) {
+        if (cancel && cancel->load(std::memory_order_relaxed)) return 0;
+        const std::int64_t left_ms = (deadline_us - esp_timer_get_time()) / 1000;
+        if (left_ms <= 0) break;
+        const TickType_t wait = pdMS_TO_TICKS(left_ms < 20 ? left_ms : 20);
+        unsigned char ch = 0;
+        const int n = uart_read_bytes(UART_NUM_1, &ch, 1, wait);
+        if (n <= 0) continue;
+        if (ch == '\r' || ch == '\n') {
+            if (used > 0 && !overflow) {
+                out[used] = '\0';
+                return 1;
+            }
+            used = 0;
+            overflow = false;
+        } else if (ch >= 32 && ch < 127) {
+            if (used + 1 < cap) out[used++] = static_cast<char>(ch);
+            else overflow = true;
+        }
+    }
+    if (used > 0 && !overflow) {
+        out[used] = '\0';
+        return 1;
+    }
+    return 0;
+}
+
+bool parse_slot470_line(const char* line, int& out_mv) {
+    if (const char* marker = std::strstr(line, "AT+RDATA=470,V1|")) {
+        const char* num = marker + 16;
+        char* end = nullptr;
+        const long mv = std::strtol(num, &end, 10);
+        if (end && *end == '|' &&
+            mv <= -EPD_VCOM_MIN_MV && mv >= -EPD_VCOM_MAX_MV && (mv % 10) == 0) {
+            out_mv = static_cast<int>(-mv);
+            return true;
+        }
+    } else if (const char* alt = std::strstr(line, "AT+RDATA=470,")) {
+        const char* p = alt + 13;
+        while (*p && *p != '-' && *p != '\r' && *p != '\n') ++p;
+        if (*p == '-') {
+            char* end = nullptr;
+            const long mv = std::strtol(p, &end, 10);
+            if (end && end != p &&
+                mv <= -EPD_VCOM_MIN_MV && mv >= -EPD_VCOM_MAX_MV && (mv % 10) == 0) {
+                out_mv = static_cast<int>(-mv);
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+bool probe_bt_slot470(int bt_attempts, int settle_ms, const std::atomic<bool>* cancel,
+                      pico_page::platform::PanelVcomInfo& out, std::string& bt_diag) {
     out = {EPD_VCOM_MV, "default", false};
+    bt_diag = "BT no reply";
 #if defined(BOARD_HAS_VCOM) && BOARD_HAS_VCOM
-    std::string bt_diag = "BT no reply";
+    if (settle_ms > 0 && !bt_wait_ms(settle_ms, cancel)) return false;
+
     uart_config_t ucfg{};
     ucfg.baud_rate = 115200;
     ucfg.data_bits = UART_DATA_8_BITS;
@@ -94,98 +227,161 @@ bool probe_panel_vcom(int bt_attempts, pico_page::platform::PanelVcomInfo& out) 
     ucfg.stop_bits = UART_STOP_BITS_1;
     ucfg.flow_ctrl = UART_HW_FLOWCTRL_DISABLE;
     ucfg.source_clk = UART_SCLK_DEFAULT;
-    if (uart_driver_install(UART_NUM_1, 512, 0, 0, nullptr, 0) == ESP_OK) {
-        if (uart_param_config(UART_NUM_1, &ucfg) == ESP_OK &&
-            uart_set_pin(UART_NUM_1, BT_AUDIO_TX_PIN, BT_AUDIO_RX_PIN,
-                         UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE) == ESP_OK) {
-            // Sync BT chip AT mode (exact CloudZao ApplyMode timing: 700ms after AT+RX=2).
+    if (uart_driver_install(UART_NUM_1, 1024, 0, 0, nullptr, 0) != ESP_OK) {
+        bt_diag = "BT UART busy";
+        return false;
+    }
+
+    std::string bt_ver;
+    std::string last_reply;
+    bool mode_ok = false;
+
+    if (uart_param_config(UART_NUM_1, &ucfg) == ESP_OK &&
+        uart_set_pin(UART_NUM_1, BT_AUDIO_TX_PIN, BT_AUDIO_RX_PIN,
+                     UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE) == ESP_OK) {
+        char line[192]{};
+        // 1) CloudZao / TreaderOS AT handshake: AT+RX=2 -> 700ms -> AT+MODE=1 -> wait "SET MODE 1" (up to 1000ms).
+        for (int m_try = 0; m_try < 2 && !mode_ok; ++m_try) {
+            if (cancel && cancel->load(std::memory_order_relaxed)) break;
             uart_flush_input(UART_NUM_1);
-            uart_write_bytes(UART_NUM_1, "AT+RX=2\r\n", 9);
-            vTaskDelay(pdMS_TO_TICKS(700));
+            if (!bt_send_cmd("AT+RX=2\r\n")) break;
+            if (!bt_wait_ms(700, cancel)) break;
             uart_flush_input(UART_NUM_1);
-            uart_write_bytes(UART_NUM_1, "AT+MODE=1\r\n", 11);
-            vTaskDelay(pdMS_TO_TICKS(400));
-            const char cmd[] = "AT+RDATA=470\r\n";
-            char buf[256];
-            bool any_rx = false;
-            for (int attempt = 0; attempt < bt_attempts && !out.detected; ++attempt) {
-                uart_flush_input(UART_NUM_1);
-                uart_write_bytes(UART_NUM_1, cmd, sizeof(cmd) - 1);
-                std::size_t used = 0;
-                buf[0] = '\0';
-                const std::int64_t deadline = esp_timer_get_time() + 500'000;
-                while (esp_timer_get_time() < deadline && used + 1 < sizeof(buf)) {
-                    const int n = uart_read_bytes(UART_NUM_1, buf + used,
-                                                  sizeof(buf) - 1 - used, pdMS_TO_TICKS(50));
-                    if (n > 0) {
-                        any_rx = true;
-                        used += static_cast<std::size_t>(n);
-                        buf[used] = '\0';
-                        const char* marker = std::strstr(buf, "AT+RDATA=470,V1|");
-                        if (marker) {
-                            const char* num = marker + 16;
-                            char* end = nullptr;
-                            const long mv = std::strtol(num, &end, 10);
-                            if (end && *end == '|' &&
-                                mv <= -EPD_VCOM_MIN_MV && mv >= -EPD_VCOM_MAX_MV && (mv % 10) == 0) {
-                                out = {static_cast<int>(-mv), "BT slot 470", true};
-                                break;
-                            }
-                        } else if (const char* alt = std::strstr(buf, "AT+RDATA=470,")) {
-                            const char* p = alt + 13;
-                            while (*p && *p != '-' && *p != '\r' && *p != '\n') ++p;
-                            if (*p == '-') {
-                                char* end = nullptr;
-                                const long mv = std::strtol(p, &end, 10);
-                                if (end && end != p &&
-                                    mv <= -EPD_VCOM_MIN_MV && mv >= -EPD_VCOM_MAX_MV && (mv % 10) == 0) {
-                                    out = {static_cast<int>(-mv), "BT slot 470", true};
-                                    break;
-                                }
-                            }
-                        }
-                    }
+            if (!bt_send_cmd("AT+MODE=1\r\n")) break;
+            const std::int64_t mode_deadline = esp_timer_get_time() + 1'000'000;
+            while (bt_read_line(line, sizeof(line), mode_deadline, cancel) > 0) {
+                if (std::strstr(line, "SET MODE 1")) {
+                    mode_ok = true;
+                    break;
                 }
-                if (!out.detected && attempt == bt_attempts - 1) {
-                    ESP_LOGW(tag, "VCOM slot 470 not found (rx=%u bytes: %.64s)",
-                             static_cast<unsigned>(used), buf);
-                    if (any_rx) {
-                        std::string snippet;
-                        for (std::size_t i = 0; i < used && snippet.size() < 26; ++i) {
-                            const unsigned char ch = static_cast<unsigned char>(buf[i]);
-                            if (ch >= 32 && ch < 127) snippet.push_back(static_cast<char>(ch));
-                            else if ((ch == '\r' || ch == '\n') && !snippet.empty() && snippet.back() != ' ')
-                                snippet.push_back(' ');
-                        }
-                        while (!snippet.empty() && snippet.back() == ' ') snippet.pop_back();
-                        bt_diag = snippet.empty() ? "BT slot empty" : ("BT: " + snippet);
-                    }
+                if (std::strstr(line, "ERROR") || std::strstr(line, "FAIL")) {
+                    last_reply = line;
+                    break;
                 }
             }
         }
-        uart_driver_delete(UART_NUM_1);
+
+        // 2) Best-effort BT firmware version query (slot 470 requires >= V1.08 per CloudZao docs).
+        if (!(cancel && cancel->load(std::memory_order_relaxed))) {
+            uart_flush_input(UART_NUM_1);
+            if (bt_send_cmd("AT+GVER=1\r\n")) {
+                const std::int64_t ver_deadline = esp_timer_get_time() + 300'000;
+                while (bt_read_line(line, sizeof(line), ver_deadline, cancel) > 0) {
+                    if (const char* gv = std::strstr(line, "AT+GVER=")) {
+                        const char* v = gv + 8;
+                        std::string parsed_v;
+                        while (*v && *v != ' ' && parsed_v.size() < 12) parsed_v.push_back(*v++);
+                        if (!parsed_v.empty()) {
+                            bt_ver = parsed_v;
+                            break;
+                        }
+                    }
+                    if (std::strstr(line, "ERROR") || std::strstr(line, "FAIL")) break;
+                }
+            }
+        }
+
+        // 3) Read factory VCOM slot 470 (1800ms timeout per CloudZao/TreaderOS; abort immediately on ERROR/FAIL).
+        for (int attempt = 0; attempt < bt_attempts && !out.detected; ++attempt) {
+            if (cancel && cancel->load(std::memory_order_relaxed)) break;
+            if (attempt > 0 && !bt_wait_ms(60, cancel)) break;
+            uart_flush_input(UART_NUM_1);
+            if (!bt_send_cmd("AT+RDATA=470\r\n")) break;
+            const std::int64_t read_deadline = esp_timer_get_time() + 1'800'000;
+            bool got_error = false;
+            while (bt_read_line(line, sizeof(line), read_deadline, cancel) > 0) {
+                int mv = 0;
+                if (parse_slot470_line(line, mv)) {
+                    out = {mv, "BT slot 470", true};
+                    break;
+                }
+                last_reply = line;
+                if (std::strstr(line, "ERROR") || std::strstr(line, "FAIL")) {
+                    got_error = true;
+                    break;
+                }
+                if (std::strstr(line, "AT+RDATA=470,")) {
+                    break; // Empty or invalid slot 470 record
+                }
+            }
+            if (got_error && mode_ok) break; // Chip responded in Mode 1 with explicit AT ERROR; retrying won't help.
+        }
     }
+
+    (void)uart_wait_tx_done(UART_NUM_1, pdMS_TO_TICKS(50));
+    uart_driver_delete(UART_NUM_1);
+    // Keep BT TX pin pulled high when idle so the chip never sees a spurious break.
+    gpio_reset_pin(BT_AUDIO_TX_PIN);
+    gpio_set_direction(BT_AUDIO_TX_PIN, GPIO_MODE_INPUT);
+    gpio_set_pull_mode(BT_AUDIO_TX_PIN, GPIO_PULLUP_ONLY);
+
     if (!out.detected) {
-        int measured_mv = 0;
-        if (epd_board_adapter_measure_panel_vcom(&measured_mv)) {
-            out = {measured_mv, "TPS65185", true};
+        if (last_reply.size() > 14) last_reply.resize(14);
+        if (!bt_ver.empty()) {
+            bt_diag = "BT " + bt_ver + (last_reply.empty() ? " no470" : (" " + last_reply));
+        } else if (!last_reply.empty()) {
+            bt_diag = "BT " + last_reply;
         } else {
-            out.source = bt_diag;
+            bt_diag = "BT no reply";
         }
-    }
-    if (out.detected) {
-        nvs_handle_t nvs = 0;
-        if (nvs_open("meta_vcom", NVS_READWRITE, &nvs) == ESP_OK) {
-            nvs_set_i32(nvs, "mv", static_cast<std::int32_t>(out.mv));
-            nvs_set_str(nvs, "src", out.source.c_str());
-            nvs_commit(nvs);
-            nvs_close(nvs);
-        }
+        ESP_LOGW(tag, "BT slot 470 unavailable: %s (mode_ok=%d)", bt_diag.c_str(), mode_ok ? 1 : 0);
     }
 #else
-    (void)bt_attempts;
+    (void)bt_attempts; (void)settle_ms; (void)cancel;
 #endif
     return out.detected;
+}
+
+void vcom_bg_worker(void*) {
+    const std::int64_t elapsed_ms = (esp_timer_get_time() - boot_rail_ready_us) / 1000;
+    const int settle_ms = elapsed_ms < 700 ? static_cast<int>(700 - elapsed_ms) : 0;
+    pico_page::platform::PanelVcomInfo probed{};
+    std::string bt_diag;
+    const bool ok = probe_bt_slot470(1, settle_ms, &vcom_bg_cancel, probed, bt_diag);
+    if (!vcom_bg_cancel.load(std::memory_order_relaxed)) {
+        if (ok) {
+            {
+                std::lock_guard<std::mutex> lock(vcom_mutex);
+                detected_vcom = probed;
+            }
+            epd_set_vcom(probed.mv);
+            retain_rtc_vcom(probed.mv, true, true);
+            vcom_nvs_dirty.store(true, std::memory_order_release);
+            vcom_revision.fetch_add(1, std::memory_order_release);
+            ESP_LOGW(tag, "Async BT VCOM loaded: -%d mV (%s)", probed.mv, probed.source.c_str());
+        } else {
+            int cur_mv = EPD_VCOM_MV;
+            {
+                std::lock_guard<std::mutex> lock(vcom_mutex);
+                cur_mv = detected_vcom.mv;
+                if (!detected_vcom.detected) detected_vcom.source = bt_diag;
+            }
+            retain_rtc_vcom(cur_mv, false, true);
+            vcom_nvs_dirty.store(true, std::memory_order_release);
+            vcom_revision.fetch_add(1, std::memory_order_release);
+        }
+    }
+    vcom_bg_running.store(false, std::memory_order_release);
+    vTaskDelete(nullptr);
+}
+
+void flush_vcom_nvs_if_dirty() {
+    if (!vcom_nvs_dirty.exchange(false, std::memory_order_acq_rel)) return;
+    pico_page::platform::PanelVcomInfo snap{};
+    {
+        std::lock_guard<std::mutex> lock(vcom_mutex);
+        snap = detected_vcom;
+    }
+    save_vcom_nvs(snap.mv, snap.source, snap.detected, true);
+}
+
+void stop_vcom_bg() {
+    if (!vcom_bg_running.load(std::memory_order_acquire)) return;
+    vcom_bg_cancel.store(true, std::memory_order_release);
+    for (int i = 0; i < 250 && vcom_bg_running.load(std::memory_order_acquire); ++i) {
+        vTaskDelay(pdMS_TO_TICKS(10));
+    }
+    vcom_bg_cancel.store(false, std::memory_order_release);
 }
 SemaphoreHandle_t haptic_mutex = nullptr;
 TaskHandle_t haptic_task = nullptr;
@@ -1387,6 +1583,7 @@ bool initialize(std::string& error) {
     }
     attempted = true;
     owner = xTaskGetCurrentTaskHandle();
+    const std::int64_t t_init_start = esp_timer_get_time();
 
     S31SleepCaptureReset();
     const auto reset_reason = esp_reset_reason();
@@ -1408,6 +1605,7 @@ bool initialize(std::string& error) {
     // Keep CPU at low frequency while epd_init() energizes P5/P14 after Deep Sleep,
     // then boost to 320 MHz once rails have settled.
     epd_init(&epd_board_adapter, &E0470A14_AF, EPD_LUT_1K);
+    boot_rail_ready_us = esp_timer_get_time();
 
     // ESP32-S31 supports up to 320 MHz; keep 80 MHz minimum when idle.
     esp_pm_config_t power{320, 80, false};
@@ -1434,6 +1632,7 @@ bool initialize(std::string& error) {
 
     // Start FT6336U hardware reset pulse early (10ms) so its 300ms Trsi boot overlaps with VCOM/SD/book init.
     epd_board_adapter_tp_reset_async();
+    const std::int64_t t_epd_done = esp_timer_get_time();
 
     // Probe TPS65185 on cold boot; skip redundant power-cycle on Deep Sleep wake (~60ms saved).
     if (!woke_from_deep_sleep) {
@@ -1447,17 +1646,31 @@ bool initialize(std::string& error) {
             return failure(error, "TPS65185 panel PMIC not ready", ESP_ERR_INVALID_STATE);
         }
     }
-    // Load per-panel factory-calibrated VCOM from ble_chip slot 470 (cached in NVS),
-    // falling back to TPS65185 kick-back measurement, then board default EPD_VCOM_MV (1200 mV).
+    // Zero-blocking VCOM load (TreaderOS/CloudZao pattern):
+    // 1) Instant RTC RAM cache on Deep Sleep wake, then NVS "meta_vcom" cache (<1ms).
+    // 2) Never block boot/wake on BT UART or TPS65185 kick-back; if never probed before on cold boot,
+    //    spawn one-shot background task `vcom_bg` to read BT slot 470 asynchronously.
     {
+        int factory_vcom_mv = EPD_VCOM_MV;
+        bool found_vcom = false;
+        bool probed_done = false;
+        std::string vcom_source = "default";
+
+        bool rtc_hit = false;
+        if (woke_from_deep_sleep) {
+            rtc_hit = load_rtc_vcom(factory_vcom_mv, found_vcom, probed_done);
+            if (rtc_hit) {
+                vcom_source = found_vcom ? "Factory cache" : "default";
+            }
+        } else {
+            rtc_vcom_cache.magic = 0;
+        }
+
         esp_err_t nvs_err = nvs_flash_init();
         if (nvs_err == ESP_ERR_NVS_NO_FREE_PAGES || nvs_err == ESP_ERR_NVS_NEW_VERSION_FOUND) {
             (void)nvs_flash_erase();
             nvs_err = nvs_flash_init();
         }
-        int factory_vcom_mv = EPD_VCOM_MV;
-        bool found_vcom = false;
-        std::string vcom_source = "default";
         nvs_handle_t nvs = 0;
         if (nvs_err == ESP_OK && nvs_open("meta_vcom", NVS_READONLY, &nvs) == ESP_OK) {
             std::int32_t cached = 0;
@@ -1465,32 +1678,42 @@ bool initialize(std::string& error) {
                 cached >= EPD_VCOM_MIN_MV && cached <= EPD_VCOM_MAX_MV) {
                 factory_vcom_mv = static_cast<int>(cached);
                 found_vcom = true;
-                char src_buf[32]{};
-                std::size_t src_len = sizeof(src_buf);
-                if (nvs_get_str(nvs, "src", src_buf, &src_len) == ESP_OK && src_buf[0] != '\0') {
-                    vcom_source = src_buf;
-                } else {
-                    vcom_source = "Factory cache";
-                }
+                probed_done = true;
+            }
+            std::uint8_t done_flag = 0;
+            if (nvs_get_u8(nvs, "done", &done_flag) == ESP_OK && done_flag != 0) {
+                probed_done = true;
+            }
+            char src_buf[48]{};
+            std::size_t src_len = sizeof(src_buf);
+            if (nvs_get_str(nvs, "src", src_buf, &src_len) == ESP_OK && src_buf[0] != '\0') {
+                vcom_source = src_buf;
+            } else if (found_vcom) {
+                vcom_source = "Factory cache";
             }
             nvs_close(nvs);
         }
-#if defined(BOARD_HAS_VCOM) && BOARD_HAS_VCOM
-        if (!found_vcom) {
-            PanelVcomInfo probed{};
-            if (probe_panel_vcom(3, probed)) {
-                factory_vcom_mv = probed.mv;
-                vcom_source = probed.source;
-                found_vcom = true;
-            }
+        retain_rtc_vcom(factory_vcom_mv, found_vcom, probed_done);
+        {
+            std::lock_guard<std::mutex> lock(vcom_mutex);
+            detected_vcom = {factory_vcom_mv, vcom_source, found_vcom};
         }
-#endif
-        detected_vcom = {factory_vcom_mv, vcom_source, found_vcom};
         if (factory_vcom_mv != EPD_VCOM_MV) {
             epd_set_vcom(factory_vcom_mv);
         }
-        ESP_LOGW(tag, "Panel VCOM active: -%d mV (%s)", factory_vcom_mv, vcom_source.c_str());
+#if defined(BOARD_HAS_VCOM) && BOARD_HAS_VCOM
+        if (!found_vcom && !probed_done && !woke_from_deep_sleep && !vcom_bg_running.load()) {
+            vcom_bg_cancel.store(false, std::memory_order_relaxed);
+            vcom_bg_running.store(true, std::memory_order_release);
+            if (xTaskCreate(vcom_bg_worker, "vcom_bg", 4096, nullptr, 2, nullptr) != pdPASS) {
+                vcom_bg_running.store(false, std::memory_order_release);
+            }
+        }
+#endif
+        ESP_LOGW(tag, "Panel VCOM active: -%d mV (%s, rtc=%d done=%d)",
+                 factory_vcom_mv, vcom_source.c_str(), rtc_hit ? 1 : 0, probed_done ? 1 : 0);
     }
+    const std::int64_t t_vcom_done = esp_timer_get_time();
     display_ready = true;
 
     const power_i2c_t power_bus = {kI2cPort, shared_i2c_bus_lock, shared_i2c_bus_unlock,
@@ -1541,17 +1764,24 @@ bool initialize(std::string& error) {
     }
 
     std::string card_err;
+    const std::int64_t t_sd_start = esp_timer_get_time();
     mount_sd_card(card_err);
+    const std::int64_t t_sd_done = esp_timer_get_time();
     if (mounted) {
         last_battery_poll = 0;
-        poll_battery(esp_timer_get_time());
+        poll_battery(t_sd_done);
         const auto diag = S31SleepGetDiagSnapshot();
-        char line[192];
+        const auto vcom_snap = panel_vcom_info();
+        char line[240];
         std::snprintf(line, sizeof(line),
-                      "rst=%d raw0=%d raw1=%d deep=%d resume=%d cycle=%lu phase=%lu vbat=%dmV soc=%d%%",
+                      "rst=%d raw0=%d raw1=%d deep=%d resume=%d up=%ldms epd=%ldms vcom=%ldms(%dmV:%d) sd=%ldms vbat=%dmV soc=%d%%",
                       diag.reset_reason, diag.raw_cpu0, diag.raw_cpu1,
                       woke_from_deep_sleep ? 1 : 0, pending_deep_sleep_resume_book ? 1 : 0,
-                      static_cast<unsigned long>(diag.cycle), static_cast<unsigned long>(diag.phase),
+                      static_cast<long>(t_init_start / 1000),
+                      static_cast<long>((t_epd_done - t_init_start) / 1000),
+                      static_cast<long>((t_vcom_done - t_epd_done) / 1000),
+                      vcom_snap.mv, vcom_snap.detected ? 1 : 0,
+                      static_cast<long>((t_sd_done - t_sd_start) / 1000),
                       battery_state.millivolts, battery_state.percent);
         append_sleep_diag_log("BOOT", line);
     }
@@ -1601,23 +1831,59 @@ void set_frontlight(const FrontlightState& state) {
     apply_frontlight_pwm(frontlight_state.enabled, frontlight_state.brightness, frontlight_state.warmth);
 }
 PanelVcomInfo panel_vcom_info() {
+    if (owner && xTaskGetCurrentTaskHandle() == owner) {
+        flush_vcom_nvs_if_dirty();
+    }
+    std::lock_guard<std::mutex> lock(vcom_mutex);
     return detected_vcom;
 }
+std::uint32_t panel_vcom_revision() {
+    return vcom_revision.load(std::memory_order_acquire);
+}
 PanelVcomInfo read_panel_vcom() {
-    PanelVcomInfo probed{};
-    if (probe_panel_vcom(6, probed)) {
-        detected_vcom = probed;
-        epd_set_vcom(detected_vcom.mv);
+    stop_vcom_bg();
+    PanelVcomInfo probed{EPD_VCOM_MV, "default", false};
+#if defined(BOARD_HAS_VCOM) && BOARD_HAS_VCOM
+    std::string bt_diag;
+    if (!probe_bt_slot470(2, 0, nullptr, probed, bt_diag)) {
+        int measured_mv = 0;
+        char tps_diag[48]{};
+        const bool tps_ok = epd_board_adapter_measure_panel_vcom(&measured_mv, tps_diag, sizeof(tps_diag));
+        std::string ignored;
+        finish_panel_shutdown(ignored);
+        if (tps_ok) {
+            probed = {measured_mv, "TPS65185", true};
+        } else {
+            probed.detected = false;
+            probed.source = tps_diag[0] ? (bt_diag + " | " + tps_diag) : bt_diag;
+        }
+    }
+#endif
+    if (probed.detected) {
+        {
+            std::lock_guard<std::mutex> lock(vcom_mutex);
+            detected_vcom = probed;
+        }
+        epd_set_vcom(probed.mv);
+        save_vcom_nvs(probed.mv, probed.source, true, true);
+        vcom_revision.fetch_add(1, std::memory_order_release);
         std::string ignored;
         finish_panel_shutdown(ignored);
         ESP_LOGW(tag, "Panel VCOM readback succeeded: -%d mV (%s)",
-                 detected_vcom.mv, detected_vcom.source.c_str());
+                 probed.mv, probed.source.c_str());
     } else {
-        detected_vcom.source = probed.source;
-        detected_vcom.detected = false;
-        ESP_LOGW(tag, "Panel VCOM readback failed: %s", detected_vcom.source.c_str());
+        int cur_mv = EPD_VCOM_MV;
+        {
+            std::lock_guard<std::mutex> lock(vcom_mutex);
+            detected_vcom.source = probed.source;
+            detected_vcom.detected = false;
+            cur_mv = detected_vcom.mv;
+        }
+        save_vcom_nvs(cur_mv, probed.source, false, true);
+        vcom_revision.fetch_add(1, std::memory_order_release);
+        ESP_LOGW(tag, "Panel VCOM readback failed: %s", probed.source.c_str());
     }
-    return detected_vcom;
+    return panel_vcom_info();
 }
 void set_panel_vcom(int mv) {
     const int clamped = std::clamp(mv, 1000, 3000);
@@ -1666,6 +1932,8 @@ std::int64_t take_clock_sync() { return rtc_clock::take_synchronized_at(); }
 bool power_off(std::string& error) {
     error.clear();
     if (!on_owner(error) || !ready || usb_owns_card) return false;
+    stop_vcom_bg();
+    flush_vcom_nvs_if_dirty();
     if (motion_mode.load(std::memory_order_relaxed) > 0) set_motion_gesture_mode(0, 2);
     if (!shutdown_panel(error)) return false;
     if (mounted) {
@@ -2025,6 +2293,12 @@ bool take_deep_sleep_resume_book() {
     return v;
 }
 
+void log_wake_timing(const char* detail) {
+    if (detail && detail[0] != '\0') {
+        append_sleep_diag_log("WAKE_TIMING", detail);
+    }
+}
+
 void set_haptic_enabled(bool enabled) {
     haptic_enabled.store(enabled, std::memory_order_relaxed);
     if (!enabled && haptic_mutex) {
@@ -2057,6 +2331,8 @@ bool sleep(std::string& error, bool& entered_sleep) {
         error = "USB storage must stop before sleep";
         return false;
     }
+    stop_vcom_bg();
+    flush_vcom_nvs_if_dirty();
     if (!shutdown_panel(error)) return false;
     if (motion_mode.load(std::memory_order_relaxed) > 0) set_motion_gesture_mode(0, 2);
 

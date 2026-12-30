@@ -96,6 +96,8 @@ struct PanelVcomInfo {
 };
 /** Returns the panel VCOM detected at boot (BT slot 470, TPS65185 kick-back readback, or board default). */
 PanelVcomInfo panel_vcom_info();
+/** Monotonic revision counter incremented whenever async/on-demand VCOM info updates. */
+std::uint32_t panel_vcom_revision();
 /** Queries BT slot 470 (and TPS65185 fallback) on demand, updating cached factory VCOM if found. */
 PanelVcomInfo read_panel_vcom();
 /** Sets runtime E-Ink panel VCOM magnitude in mV (1000..3000 -> -1000..-3000 mV) and drops panel rails so the next refresh applies it. */

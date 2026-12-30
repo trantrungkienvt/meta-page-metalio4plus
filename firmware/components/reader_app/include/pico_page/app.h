@@ -202,6 +202,8 @@ class ReaderApp {
     bool open_book(const std::string &relative_path);
     /** True when a book is currently open (used to auto-resume after deep sleep wake). */
     bool in_book() const;
+    /** Number of full-file identity hash scans performed since boot (0 means RTC cache hit). */
+    std::uint64_t identity_hash_scans() const;
     /** Reopens the last recorded book if present. */
     bool resume_last_book();
     /** Updates the battery reading; nullopt means unknown. Call regularly on the owning task.

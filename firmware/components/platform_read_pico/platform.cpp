@@ -599,6 +599,11 @@ bool set_page_effect_waveform(PageWaveform waveform, std::string& error) {
 PresentTiming present_timing() { return timing; }
 bool frontlight_supported() { return false; }
 void set_frontlight(const FrontlightState&) {}
+PanelVcomInfo panel_vcom_info() { return {panel_vcom > 0 ? panel_vcom : 1200, "PMU", panel_vcom > 0}; }
+std::uint32_t panel_vcom_revision() { return 0; }
+PanelVcomInfo read_panel_vcom() { return panel_vcom_info(); }
+void set_panel_vcom(int) {}
+void set_screen_offset(int, int) {}
 const char* card_mount_path() { return "/sdcard"; }
 const char* card_root() { return mounted ? card_mount_path() : nullptr; }
 pico_page::CardIssue card_start_issue() { return card_issue; }
@@ -873,6 +878,7 @@ bool input_waiting_before(std::int64_t time_us) {
 void set_auto_power_off_minutes(int) {}
 void set_sleep_resume_book(bool) {}
 bool take_deep_sleep_resume_book() { return false; }
+void log_wake_timing(const char*) {}
 void set_haptic_enabled(bool) {}
 void haptic_click() {}
 

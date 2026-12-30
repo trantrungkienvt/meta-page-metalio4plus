@@ -714,6 +714,7 @@ void pico_page::runtime::run() {
             pico_page::platform::set_frontlight({enabled, brightness, warmth});
         });
     const auto vcom_info = pico_page::platform::panel_vcom_info();
+    std::uint32_t seen_vcom_rev = pico_page::platform::panel_vcom_revision();
     app->set_panel_vcom_info(vcom_info.mv, vcom_info.source, vcom_info.detected);
     app->set_panel_vcom_read_handler([]() -> pico_page::ReaderApp::PanelVcomReadResult {
         const auto info = pico_page::platform::read_panel_vcom();
@@ -731,12 +732,28 @@ void pico_page::runtime::run() {
         return;
     }
     const bool deep_sleep_resume = pico_page::platform::take_deep_sleep_resume_book();
+    const std::int64_t t_app_start = esp_timer_get_time();
     if (!app->initialize(deep_sleep_resume && card && !unconfirmed)) {
         ESP_LOGE(tag, "Reader initialization failed");
         if (unconfirmed) reject_startup_firmware();
         return;
     }
+    const std::int64_t t_app_init = esp_timer_get_time();
     auto first_frame = present(*app);
+    const std::int64_t t_first_present = esp_timer_get_time();
+    bool wake_timing_pending = true;
+    if (first_frame == Presentation::Presented && !deep_sleep_resume) {
+        char buf[160];
+        std::snprintf(buf, sizeof(buf),
+                      "resume=0 view=%d app_init=%ldms draw=%ldms total=%ldms hash=%llu",
+                      static_cast<int>(app->view()),
+                      static_cast<long>((t_app_init - t_app_start) / 1000),
+                      static_cast<long>((t_first_present - t_app_init) / 1000),
+                      static_cast<long>(t_first_present / 1000),
+                      static_cast<unsigned long long>(app->identity_hash_scans()));
+        pico_page::platform::log_wake_timing(buf);
+        wake_timing_pending = false;
+    }
     if (unconfirmed) {
         const auto deadline_us = esp_timer_get_time() + 1'000'000;
         while (first_frame == Presentation::Deferred && esp_timer_get_time() < deadline_us) {
@@ -839,6 +856,12 @@ void pico_page::runtime::run() {
         return true;
     };
     for (;;) {
+        const auto cur_vcom_rev = pico_page::platform::panel_vcom_revision();
+        if (cur_vcom_rev != seen_vcom_rev) {
+            seen_vcom_rev = cur_vcom_rev;
+            const auto updated_vcom = pico_page::platform::panel_vcom_info();
+            app->set_panel_vcom_info(updated_vcom.mv, updated_vcom.source, updated_vcom.detected);
+        }
         const bool in_reading = app->view() == pico_page::View::Reading && !sleep_requested && !usb_mode;
         pico_page::platform::set_motion_gesture_mode(in_reading ? app->motion_gesture_mode() : 0,
                                                      app->double_tap_sensitivity_level());
@@ -850,7 +873,24 @@ void pico_page::runtime::run() {
             !sleep_requested && !resume_input.active() && !physical_source &&
             !pico_page::platform::input_waiting_before(std::numeric_limits<std::int64_t>::max()),
             battery.millivolts);
+        const std::int64_t t_before_present = wake_timing_pending ? esp_timer_get_time() : 0;
         const auto presentation = present(*app);
+        if (wake_timing_pending && presentation == Presentation::Presented &&
+            (app->view() == pico_page::View::Reading || app->view() == pico_page::View::Library)) {
+            const std::int64_t t_after_present = esp_timer_get_time();
+            char buf[160];
+            std::snprintf(buf, sizeof(buf),
+                          "resume=%d view=%d app_init=%ldms open=%ldms draw=%ldms total=%ldms hash=%llu",
+                          deep_sleep_resume ? 1 : 0,
+                          static_cast<int>(app->view()),
+                          static_cast<long>((t_app_init - t_app_start) / 1000),
+                          static_cast<long>((t_before_present - t_app_init) / 1000),
+                          static_cast<long>((t_after_present - t_before_present) / 1000),
+                          static_cast<long>(t_after_present / 1000),
+                          static_cast<unsigned long long>(app->identity_hash_scans()));
+            pico_page::platform::log_wake_timing(buf);
+            wake_timing_pending = false;
+        }
         if (presentation == Presentation::Failed && sleep_requested) {
             app->cancel_sleep();
             sleep_requested = false;

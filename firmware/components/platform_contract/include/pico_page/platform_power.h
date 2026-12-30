@@ -35,6 +35,8 @@ void set_auto_power_off_minutes(int minutes);
 void set_sleep_resume_book(bool reading);
 /** Returns true once on boot if waking from deep sleep while reading a book. */
 bool take_deep_sleep_resume_book();
+/** Appends a millisecond wake-stage telemetry entry to sleep_diag.log (no-op on boards without diag log). */
+void log_wake_timing(const char* detail);
 
 /** Enables or disables haptic vibration feedback on button/touch clicks. */
 void set_haptic_enabled(bool enabled);

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <stdbool.h>
+#include <stddef.h>
 #include "epd_board.h"
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
@@ -21,9 +22,12 @@ bool epd_board_adapter_tps_ok(void);
 /**
  * @brief Measure panel optimal VCOM (mV, positive magnitude e.g. 1650 -> -1.65V)
  *        using TPS65185 Kick-Back Voltage Measurement (Datasheet 8.3.7.1).
+ * @param out_mv Receives raw measured magnitude in mV (0 if acquisition failed).
+ * @param diag Optional diagnostic buffer describing the measurement result/failure.
+ * @param diag_size Capacity of diag buffer in bytes.
  * @return true if measured value is valid within [EPD_VCOM_MIN_MV, EPD_VCOM_MAX_MV].
  */
-bool epd_board_adapter_measure_panel_vcom(int* out_mv);
+bool epd_board_adapter_measure_panel_vcom(int* out_mv, char* diag, size_t diag_size);
 
 /**
  * @brief TCA9555 是否已探测并配置成功
