@@ -248,19 +248,23 @@ bool ReaderApp::set_diagnostic_transfer(bool active) {
     return true;
 }
 
+void ReaderApp::Impl::clear_runtime_caches() {
+    library_font_reload = true;
+    library_listing_dirty = card_available;
+    library_listing_refresh = Impl::LibraryListingRefresh::Scan;
+    invalidate_library_metadata();
+    abandon_content(); foreground_job.reset(); drain_save(); stop_covers();
+    clear_prefetch(); stop_counting_job(); identities.clear();
+    font_identity.clear(); font_scan.reset(); effective_font.clear();
+    reset_dictionary_contact();
+    dictionary_session.reset(); dictionary_definition.reset();
+    dictionary_failed_sources.clear();
+    dictionary_pages.clear(); dictionary_page = {};
+}
+
 void ReaderApp::invalidate_identity_cache() {
-    impl_->library_font_reload = true;
-    impl_->library_listing_dirty = impl_->card_available;
-    impl_->library_listing_refresh = Impl::LibraryListingRefresh::Scan;
-    impl_->invalidate_library_metadata();
-    impl_->abandon_content(); impl_->foreground_job.reset(); impl_->drain_save(); impl_->stop_covers();
-    impl_->clear_prefetch(); impl_->stop_counting_job(); impl_->identities.clear();
+    impl_->clear_runtime_caches();
     rtc_book_identity_clear();
-    impl_->font_identity.clear(); impl_->font_scan.reset(); impl_->effective_font.clear();
-    impl_->reset_dictionary_contact();
-    impl_->dictionary_session.reset(); impl_->dictionary_definition.reset();
-    impl_->dictionary_failed_sources.clear();
-    impl_->dictionary_pages.clear(); impl_->dictionary_page = {};
 }
 ReaderApp::~ReaderApp() {
     network::release(impl_->manual_hold);
@@ -1110,7 +1114,9 @@ bool ReaderApp::prepare_sleep() {
         } else impl_->sleep_cover_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
         return false;
     }
-    invalidate_identity_cache();
+    // Preserve s_rtc_book_identity across sleep so Deep Sleep wake hits RTC cache
+    // (hash=0, skipping ~600-800ms full-EPUB SHA-256 while stat still verifies the file).
+    impl_->clear_runtime_caches();
     impl_->link_return = impl_->confirmed_link_return;
     impl_->sync_return = impl_->confirmed_sync_return;
     if (!impl_->persist()) return false;

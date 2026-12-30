@@ -2042,9 +2042,9 @@ bool present(const std::uint8_t* packed, std::size_t size, bool full_clean,
     epd_set_leading_skip(!clear && (page_waveform == PageWaveform::Gray16 ||
                                     page_waveform == PageWaveform::Gray8));
     if (clear) {
-        // On the very first Deep Sleep wake frame (Lock Screen -> Book), use 32-phase trimmed GC16
-        // after epd_clear() to save ~177ms while keeping a spotless full clean.
-        const bool fast_wake_gc = first_deep_wake_frame && !full_clean && my_waveform_fast() != nullptr;
+        // On the very first Deep Sleep wake frame (Lock Screen -> Book / Library), use 32-phase
+        // trimmed GC16 after epd_clear() to save ~200ms while keeping a spotless full clean.
+        const bool fast_wake_gc = first_deep_wake_frame && my_waveform_fast() != nullptr;
         first_deep_wake_frame = false;
         epd_hl_waveform(&display, fast_wake_gc ? my_waveform_fast() : &MY_WAVEFORM);
         epd_clear();

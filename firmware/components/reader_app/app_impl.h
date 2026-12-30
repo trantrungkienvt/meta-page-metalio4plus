@@ -317,6 +317,7 @@ struct ReaderApp::Impl final : DisplayBackend {
     static constexpr std::size_t kBookIndexMaxEntries = 1024;
     std::uint64_t identity_touch = 0;
     std::map<std::string, VerifiedFile> identities;
+    void clear_runtime_caches();
     void cache_verified_file(const std::string& path, off_t size, time_t modified, ino_t inode,
                              const EpubDocument& loaded) {
         auto index = loaded.spine().size() + loaded.toc().size() <= kBookIndexMaxEntries

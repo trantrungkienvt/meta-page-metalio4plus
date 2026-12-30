@@ -1,6 +1,5 @@
-## Meta Page 2.3.0-beta.8
+## Meta Page 2.3.0-beta.9
 
-- **Tinh chỉnh `Text16 v3` (19 phase ≈ 223 ms) & `Text4 v3` (17 phase ≈ 200 ms) — vừa sạch bóng mờ như `beta.7`, vừa hiện mượt AA trong 1 nhịp duy nhất:**
-  - **Giữ nguyên 100% độ sạch bóng mờ của `beta.7`:** Dùng bộ xóa chuẩn nhà máy E-Ink (`my_waveform_du.h`: `18W..7W`) + 1 xung bù nền giấy trắng toàn trang (`MODE_KEEP_WHITE`, `15→15`).
-  - **Bỏ hẳn hiện tượng "đậm dày lên rồi rút mỏng AA" của `beta.7`:** Thay pha vẽ `15→g` từ `18B + 10W` sang tăng trực tiếp 1 chiều không lố đen (`18B` cho lõi chữ cân bằng DC `0` với `18W` xóa, `1..13B` mịn trực tiếp cho viền AA), đồng thời **tăng tốc lật trang nhanh hơn `beta.7` ~117 ms** (`223 ms` thay vì `340 ms`, giữ 0% nháy trắng).
-  - **Fast + AA ON (`Text4 v3`, 17 phase ≈ 200 ms):** Áp dụng cùng kiến trúc xóa mạnh `16W..7W` + vẽ mượt trực tiếp `16B / 5B / 2B` + bù nền trắng toàn trang.
+- **Tối ưu tốc độ mở máy từ Deep Sleep xuống còn ~1.4 – 1.5 giây (cắt giảm ~800 – 1000 ms so với `beta.8`):**
+  - **Sửa lỗi tự xóa RTC Book Identity Cache khi vào ngủ (`prepare_sleep()`):** Giữ lại cache nhận diện sách trong RTC RAM qua giấc ngủ sâu để khi tỉnh dậy bỏ qua hoàn toàn bước băm SHA-256 lại file EPUB (`hash=0` thay vì `hash=1`, tiết kiệm **~600 – 800 ms** ở bước `open`, vẫn kiểm tra `size`/`mtime`/`inode` và xóa cache ngay khi cắm USB, truyền Wi-Fi, xóa sách hoặc rút thẻ).
+  - **Kích hoạt GC16 rút gọn 32 phase cho khung hình đầu tiên sau Deep Sleep:** Sửa điều kiện `first_deep_wake_frame` để áp dụng waveform `GC16` 32 phase ngay sau `epd_clear()` dù khung đầu yêu cầu làm sạch toàn phần (`full_clean`), tiết kiệm thêm **~200 ms** ở bước `draw` (`~925 ms` → `~720 ms`) mà trang sách đầu vẫn sạch hoàn toàn không bóng mờ.
