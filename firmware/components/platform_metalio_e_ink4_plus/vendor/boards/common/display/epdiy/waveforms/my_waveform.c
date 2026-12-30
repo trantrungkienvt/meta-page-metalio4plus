@@ -285,12 +285,12 @@ static const EpdWaveform s_fast_du_clean_waveform = {
 };
 const EpdWaveform* my_waveform_fast_du_clean(void) { return &s_fast_du_clean_waveform; }
 
-// 14-phase DC-balanced Direct Zero-Blink 4-gray text waveform ({0, 5, 10, 15}):
-// Exact 0 net DC on black/white core (+13B / -13W) and transitive 15->g->0->15 cycles,
-// 3x lower AA edge DC bias (<= -3), strictly monotonic from frame 0 (~165 ms).
-static uint8_t s_text4_data[14][16][4];
+// 21-phase Factory-Hybrid DC-balanced Zero-Blink 4-gray text waveform ({0, 5, 10, 15})
+// for Fast + AA ON (~245 ms): 16B/16W core, 16B+2W/14W & 16B+4W/12W AA (2-2.4x stronger
+// erasure, exact 0 net DC on all 4 levels), simultaneous at frame 0, 1W white-paper tick.
+static uint8_t s_text4_data[21][16][4];
 static const EpdWaveformPhases s_text4_phases = {
-    .phases=14, .phase_times=NULL, .luts=(const uint8_t*)s_text4_data,
+    .phases=21, .phase_times=NULL, .luts=(const uint8_t*)s_text4_data,
 };
 static const EpdWaveformPhases* s_text4_ranges[] = { &s_text4_phases };
 static const EpdWaveformMode s_text4_mode = {
@@ -303,13 +303,14 @@ static const EpdWaveform s_text4_waveform = {
 };
 const EpdWaveform* my_waveform_text4(void) { return &s_text4_waveform; }
 
-// 17-phase DC-balanced Direct Zero-Blink 16-gray text waveform (Balanced + AA ON):
-// Exact 0 net DC on black/white core (+16B / -16W) and transitive 15->g->0->15 cycles,
-// 3x lower AA edge DC bias (<= -3), simultaneous erase/draw from frame 0, zero paper
-// flicker (15->15 = 0), ~200 ms total scan with deep jet-black text.
-static uint8_t s_text16_data[17][16][4];
+// 29-phase Factory-Hybrid DC-balanced Zero-Blink 16-gray text waveform (Balanced + AA ON,
+// ~340 ms): uses exact E-Ink factory DU erasure (18W..7W, 2-2.6x stronger on AA edges,
+// zero black pre-flash) paired with exact factory GL16 15->g gray curves left-aligned to
+// frame 0 (simultaneous 18W erase & 18B draw -> 0% white flash, exact 0 +/-1 net DC across
+// all 16 levels), plus 1W white-paper maintenance tick at frame 17.
+static uint8_t s_text16_data[29][16][4];
 static const EpdWaveformPhases s_text16_phases = {
-    .phases=17, .phase_times=NULL, .luts=(const uint8_t*)s_text16_data,
+    .phases=29, .phase_times=NULL, .luts=(const uint8_t*)s_text16_data,
 };
 static const EpdWaveformPhases* s_text16_ranges[] = { &s_text16_phases };
 static const EpdWaveformMode s_text16_mode = {
@@ -424,76 +425,117 @@ static void short_du_build(void) {
         memset(s_fast_du_clean_data[f][15], 0xAA, 4);  // push all white targets (including 15->15)
     }
 
-    // Calibrated E0470A14-AF DC-balanced monotonic direct curves:
-    // kDarkFromWhite[to]: direct B pulses from white (15 -> to) with zero black overshoot.
-    // kLightFromBlack[to]: direct W pulses from black (0 -> to) matching factory GL16 tail counts.
-    static const int kDarkFromWhite[16]  = {16, 12, 10, 8, 6, 5, 4, 4, 3, 3, 2, 2, 2, 1, 1, 0};
-    static const int kLightFromBlack[16] = { 0,  1,  2, 2, 3, 3, 3, 4, 4, 5, 5, 6, 7, 8, 10, 16};
-
-    // 1) 17-phase DC-balanced Direct Zero-Blink 16-gray text waveform (Balanced + AA ON):
-    //    16 active + 1 settle hold (~200 ms). 15->0 (+16B) & 0->15 (-16W) => exact 0 net DC,
-    //    and transitive 15->g->0->15 = +kDark[g] + (16 - kDark[g]) - 16 = 0 for all g.
-    //    AA erasure g->15 uses kDark[g] + 3 (round-trip DC <= -3, 3x cleaner than -10).
+    // 1) 29-phase Factory-Hybrid Zero-Blink 16-gray text waveform (Balanced + AA ON, ~340 ms):
+    //    - Old text/AA erasure (0..14 -> 15): exact factory E0470 DU white pulses (18W..7W)
+    //      left-aligned to frame 0 (0% black halo pre-flash, 2-2.6x stronger AA cleanup).
+    //    - New text/AA draw (15 -> 0..14): exact factory E0470 GL16 curves left-aligned to
+    //      frame 0 (simultaneous 18W erase & 18B draw -> 0% blank-white flash, exact 0 +/-1
+    //      factory net DC on all 16 levels).
+    //    - Overlapping ink (g1 -> g2): fast history-matched B/W transitions fitting in <=28f.
+    //    - Background maintenance: 1W tick on 15->15 at frame 17 keeps paper evenly bright.
+    static const int kFactoryNetDc[16] = {18, 17, 16, 16, 15, 15, 15, 14, 14, 13, 13, 12, 11, 10, 8, 0};
+    static const int kFactoryTailW[16] = { 0,  1,  2,  2,  2,  3,  3,  4,  4,  5,  5,  6,  7,  8, 10, 18};
     memset(s_text16_data, 0, sizeof(s_text16_data));
-    for (int from = 0; from < 16; ++from) {
-        for (int to = 0; to < 16; ++to) {
-            if (to == from) continue;  // hold all equal pairs (zero white background twitch)
-            if (to == 15) {
-                int w = (from == 0) ? 16 : (kDarkFromWhite[from] + 3);
-                if (w < 4) w = 4;
-                if (w > 16) w = 16;
-                for (int f = 0; f < w; ++f) lut_or(s_text16_data, f, to, from, 2);
-            } else if (to == 0) {
-                int b = 16 - kDarkFromWhite[from];
-                if (b < 4) b = 4;
-                if (b > 16) b = 16;
-                for (int f = 0; f < b; ++f) lut_or(s_text16_data, f, to, from, 1);
-            } else if (to < from) {
-                int b = kDarkFromWhite[to] - kDarkFromWhite[from];
-                if (b < 1) b = 1;
-                if (b > 12) b = 12;
-                for (int f = 0; f < b; ++f) lut_or(s_text16_data, f, to, from, 1);
-            } else {
-                int w = kLightFromBlack[to] - kLightFromBlack[from];
-                if (w < 1) w = 1;
-                if (w > 12) w = 12;
-                for (int f = 0; f < w; ++f) lut_or(s_text16_data, f, to, from, 2);
+
+    // 1a) g -> 15: copy exact factory DU erasure pulses left-aligned to frame 0 (18W..7W).
+    for (int from = 0; from < 15; ++from) {
+        int out_f = 0;
+        for (int f = 0; f < MY_FULL_DU_FRAMES && out_f < 28; ++f) {
+            const int act = lut_get(my_du_25_0_data, f, 15, from);
+            if (act != 0) {
+                lut_or(s_text16_data, out_f++, 15, from, act);
             }
         }
     }
-    // Gentle black-on-black reinforce (3 phases near end of black window, zero white erase)
-    for (int f = 13; f < 16; ++f) lut_or(s_text16_data, f, 0, 0, 1);
 
-    // 2) 14-phase DC-balanced Direct Zero-Blink 4-gray text waveform ({0, 5, 10, 15}) for Fast + AA ON:
-    //    13 active + 1 settle hold (~165 ms). 15->0 (+13B) & 0->15 (-13W) => exact 0 net DC.
+    // 1b) 15 -> g: copy exact factory GL16 active span left-aligned to frame 0 (len 18..28).
+    for (int to = 0; to < 15; ++to) {
+        int first = MY_FULL_GL16_FRAMES, last = -1;
+        for (int f = 0; f < MY_FULL_GL16_FRAMES; ++f) {
+            if (lut_get(my_gl_25_0_data, f, to, 15) != 0) {
+                if (first == MY_FULL_GL16_FRAMES) first = f;
+                last = f;
+            }
+        }
+        if (first <= last) {
+            const int len = last - first + 1;
+            const int capped = len > 28 ? 28 : len;
+            for (int i = 0; i < capped; ++i) {
+                const int act = lut_get(my_gl_25_0_data, first + i, to, 15);
+                if (act != 0) lut_or(s_text16_data, i, to, 15, act);
+            }
+        }
+    }
+
+    // 1c) Overlapping ink (from 0..14 -> to 0..14, from != to).
+    for (int from = 0; from < 15; ++from) {
+        for (int to = 0; to < 15; ++to) {
+            if (to == from) continue;
+            if (to == 0) {
+                // Re-darken old AA edge directly to jet black (zero white blink).
+                int b = (18 - kFactoryNetDc[from]) + 4;
+                if (b < 6) b = 6;
+                if (b > 16) b = 16;
+                for (int f = 0; f < b; ++f) lut_or(s_text16_data, f, 0, from, 1);
+            } else if (to > from) {
+                // Darker -> lighter: pull back directly by exact factory W_tail delta (0 DC drift).
+                int w = kFactoryTailW[to] - kFactoryTailW[from];
+                if (w < 1) w = 1;
+                if (w > 12) w = 12;
+                for (int f = 0; f < w; ++f) lut_or(s_text16_data, f, to, from, 2);
+            } else {
+                // Lighter -> darker: re-saturate black, then pull back by exact factory W_tail[to].
+                int b = kFactoryTailW[from] + 6;
+                if (b > 18) b = 18;
+                int w = kFactoryTailW[to];
+                if (b + w > 28) b = 28 - w;
+                for (int f = 0; f < b; ++f) lut_or(s_text16_data, f, to, from, 1);
+                for (int f = 0; f < w; ++f) lut_or(s_text16_data, b + f, to, from, 2);
+            }
+        }
+    }
+    // Gentle black-on-black reinforce (3 phases) + 1W white-paper maintenance tick at frame 17.
+    for (int f = 15; f < 18; ++f) lut_or(s_text16_data, f, 0, 0, 1);
+    lut_or(s_text16_data, 17, 15, 15, 2);
+
+    // 2) 21-phase Factory-Hybrid DC-balanced Zero-Blink 4-gray text waveform ({0, 5, 10, 15})
+    //    for Fast + AA ON (~245 ms): 16B/16W core, 16B+2W/14W & 16B+4W/12W AA (exact 0 net DC
+    //    on all 4 levels), simultaneous at frame 0, plus 1W white-paper tick at frame 15.
     memset(s_text4_data, 0, sizeof(s_text4_data));
     static const int kTargets[4] = {0, 5, 10, 15};
+    static const int kText4TailW[16] = {0, 0, 1, 1, 2, 2, 2, 3, 3, 4, 4, 5, 6, 7, 8, 16};
+    static const int kText4EraseW[16] = {16, 15, 15, 15, 14, 14, 14, 13, 13, 12, 12, 11, 10, 9, 7, 0};
     for (int from = 0; from < 16; ++from) {
         for (int ti = 0; ti < 4; ++ti) {
             const int to = kTargets[ti];
             if (to == from) continue;
             if (to == 15) {
-                int w = (from == 0) ? 13 : (kDarkFromWhite[from] + 3);
-                if (w < 4) w = 4;
-                if (w > 13) w = 13;
-                for (int f = 0; f < w; ++f) lut_or(s_text4_data, f, to, from, 2);
+                const int w = kText4EraseW[from];
+                for (int f = 0; f < w; ++f) lut_or(s_text4_data, f, 15, from, 2);
+            } else if (from == 15) {
+                const int w = kText4TailW[to]; // 0 for to=0, 2 for to=5, 4 for to=10
+                for (int f = 0; f < 16; ++f) lut_or(s_text4_data, f, to, 15, 1);
+                for (int f = 0; f < w; ++f) lut_or(s_text4_data, 16 + f, to, 15, 2);
             } else if (to == 0) {
-                int b = 13 - kDarkFromWhite[from];
-                if (b < 3) b = 3;
-                if (b > 13) b = 13;
-                for (int f = 0; f < b; ++f) lut_or(s_text4_data, f, to, from, 1);
-            } else if (to < from) {
-                int b = kDarkFromWhite[to] - kDarkFromWhite[from];
-                if (b < 1) b = 1;
-                if (b > 10) b = 10;
-                for (int f = 0; f < b; ++f) lut_or(s_text4_data, f, to, from, 1);
-            } else {
-                int w = kLightFromBlack[to] - kLightFromBlack[from];
+                int b = kText4TailW[from] + 4;
+                if (b < 5) b = 5;
+                if (b > 14) b = 14;
+                for (int f = 0; f < b; ++f) lut_or(s_text4_data, f, 0, from, 1);
+            } else if (to > from) {
+                int w = kText4TailW[to] - kText4TailW[from];
                 if (w < 1) w = 1;
                 if (w > 10) w = 10;
                 for (int f = 0; f < w; ++f) lut_or(s_text4_data, f, to, from, 2);
+            } else {
+                int b = kText4TailW[from] + 5;
+                if (b > 16) b = 16;
+                const int w = kText4TailW[to];
+                if (b + w > 20) b = 20 - w;
+                for (int f = 0; f < b; ++f) lut_or(s_text4_data, f, to, from, 1);
+                for (int f = 0; f < w; ++f) lut_or(s_text4_data, b + f, to, from, 2);
             }
         }
     }
-    for (int f = 10; f < 13; ++f) lut_or(s_text4_data, f, 0, 0, 1);
+    for (int f = 13; f < 16; ++f) lut_or(s_text4_data, f, 0, 0, 1);
+    lut_or(s_text4_data, 15, 15, 15, 2);
 }

@@ -118,6 +118,7 @@ enum EpdDrawMode {
     // 全刷、恢复、测试及调理动画不使用此标记。
     MODE_SKIP_UNCHANGED = 0x8000,
     MODE_EQUALIZE_BLACK = 0x10000, // 对整页纯黑目标统一推黑，保留其他同色像素
+    MODE_KEEP_WHITE = 0x20000,     // 保留波形表内同色白底/黑底维持脉冲（如 Text16/Text4/DU 15->15）
 };
 
 /** Display software rotation.

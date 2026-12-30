@@ -2051,8 +2051,10 @@ bool present(const std::uint8_t* packed, std::size_t size, bool full_clean,
         draw_result = epd_hl_update_screen_from_white(&display, MODE_GC16, temperature);
         if (fast_wake_gc) epd_hl_waveform(&display, &MY_WAVEFORM);
     } else {
-        // Balanced + AA ON (Text16): 19-phase Direct Zero-Blink 16-gray text (simultaneous erase/draw from frame 0, ~223 ms).
-        // Fast + AA ON (Gray4): 15-phase Direct Zero-Blink 4-gray text (strictly monotonic 1-way, ~176 ms).
+        // Balanced + AA ON (Text16): 29-phase Factory-Hybrid Zero-Blink 16-gray text (~340 ms,
+        //   100% factory DU erasure + GL16 15->g curves aligned at frame 0 + 1W paper maintain).
+        // Fast + AA ON (Gray4): 21-phase Factory-Hybrid Zero-Blink 4-gray text (~245 ms,
+        //   16B/16W core + 14W/12W AA erasure + 1W paper maintain).
         // Image pages / UI / Dark Mode (Gray16/Gray8): trimmed 32-phase GL16.
         // Balanced + AA OFF (MonoDu): 17-phase DU14 + 3 white-maintenance tail (keeps paper bright).
         // Fast + AA OFF (MonoShortDu): 8-phase short_du (maximum physical turn speed).
@@ -2062,9 +2064,11 @@ bool present(const std::uint8_t* packed, std::size_t size, bool full_clean,
         if (page_waveform == PageWaveform::Text16 && my_waveform_text16() != nullptr) {
             wf = my_waveform_text16();
             base_mode = MODE_GL16;
+            allow_skip_unchanged = false;  // allow 1W 15->15 white-paper maintenance tick & 0->0 reinforce
         } else if (page_waveform == PageWaveform::Gray4 && my_waveform_text4() != nullptr) {
             wf = my_waveform_text4();
             base_mode = MODE_GL16;
+            allow_skip_unchanged = false;  // allow 1W 15->15 white-paper maintenance tick & 0->0 reinforce
         } else if (page_waveform == PageWaveform::MonoShortDu && my_waveform_short_du() != nullptr) {
             wf = my_waveform_short_du();
             base_mode = MODE_DU;
@@ -2076,7 +2080,11 @@ bool present(const std::uint8_t* packed, std::size_t size, bool full_clean,
         epd_hl_waveform(&display, wf);
         const auto mode = static_cast<EpdDrawMode>(
             base_mode |
-            (dark_frame ? MODE_EQUALIZE_BLACK : (allow_skip_unchanged ? MODE_SKIP_UNCHANGED : 0)));
+            (dark_frame
+                ? MODE_EQUALIZE_BLACK
+                : (!allow_skip_unchanged && !effective_region
+                    ? MODE_KEEP_WHITE
+                    : (allow_skip_unchanged ? MODE_SKIP_UNCHANGED : 0))));
         if (effective_region) {
             // Portrait {x, y, w, h} -> Native Landscape {xP=y, yP=width-x-w, wP=h, hP=w}.
             const EpdRect area{

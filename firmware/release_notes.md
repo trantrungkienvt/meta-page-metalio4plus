@@ -1,8 +1,6 @@
-## Meta Page 2.3.0-beta.6
+## Meta Page 2.3.0-beta.7
 
-- **Sửa lỗi Read VCOM (TPS65185) bị tăng dần sau mỗi lần bấm:**
-  - Chuyển sang thuật toán **tìm điểm cân bằng không trôi 2 điểm cố định (Two-Point Zero-Drift Equilibrium)** tại hai mốc nạp sẵn cố định `-800 mV` và `-2800 mV` (cùng cửa sổ quét 20 khung `NULL` + trung bình phần cứng `AVG=4×`) kèm 1 lượt đo kiểm chứng tại đúng điểm nghiệm `V_eq`.
-  - Loại bỏ hoàn toàn hiện tượng cộng dồn điện tích trên tụ lọc `C_VCOM` theo mức VCOM cũ (`1240 → 1280 → 1320 → 1360 mV`): kết quả giờ độc lập hoàn toàn với VCOM hiện tại và lặp lại ổn định ở đúng 1 mức cân bằng thật của tấm màn (~1.3 giây/lần đo).
-- **Giữ nguyên toàn bộ cải tiến từ `beta.5`:**
-  - Đọc VCOM tức thì từ RTC RAM / NVS (`0 ms` chặn boot/wake Deep Sleep), bắt tay BT chuẩn CloudZao/TreaderOS + hiển thị rõ chẩn đoán BT & TPS65185.
-  - Tăng tốc mở máy từ Deep Sleep v2 (RTC RAM Book Identity Cache bỏ qua bước hash SHA-256 + ghi log timing từng bước vào `sleep_diag.log`).
+- **Khắc phục triệt để bóng mờ ở chế độ Balanced + AA ON (`Text16 v2`) và Fast + AA ON (`Text4 v2`) mà vẫn giữ 0% nháy trắng:**
+  - **Balanced + AA ON (`Text16 v2`, 29 phase ≈ 340 ms):** Ghép trực tiếp **100% xung xóa gốc nhà máy E-Ink (`my_waveform_du.h`: `18W..7W`, mạnh gấp 2–2.6× trên viền khử răng cưa AA, 0% viền đen nháy)** với **100% đường cong xám gốc E-Ink (`my_waveform_gl.h`: `15→g`)** căn thẳng về **frame 0** (`18W` xóa và `18B` vẽ chạy đồng thời → **0% nháy trắng**, cân bằng DC `0 ± 1` tuyệt đối trên cả 16 mức xám).
+  - **Fast + AA ON (`Text4 v2`, 21 phase ≈ 245 ms):** Nâng lực xóa lõi chữ `16W` và viền AA `14W / 12W` (mạnh gấp 2–2.4× bản cũ), giữ cân bằng DC `0` tuyệt đối trên cả 4 mức xám và 0% nháy trắng.
+  - **Kích hoạt bù nền giấy trắng toàn trang (`MODE_KEEP_WHITE`):** Sửa lỗi `epd_hl_update_area` tự động bỏ qua xung duy trì `15→15`, giúp 1 xung trắng nhẹ giữ cả trang giấy (kể cả 4 lề) trắng đều không xỉn sau hàng chục trang lật trên `Text16`, `Text4` và `Balanced + AA OFF`.
