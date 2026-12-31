@@ -9,8 +9,26 @@
             "file": "meta-page-2.3.0-metalio_e_ink4_plus.bin",
             "size": 3940000,
             "sha256": "90e115e8e998cfeac28ecbe6b75923cbe52d74d1360e73090c0d4dae5275cea6",
-            "notes": "• Tối ưu lật trang & hiển thị E-Ink\n• Tăng tốc mở máy từ Deep Sleep\n• Nâng cấp đọc & hiệu chỉnh VCOM\n• Sửa lỗi tự khởi động lại khi chuyển sang ngủ sâu (`rst=7 raw0=16`)",
-            "notes_vi": "• Tối ưu lật trang & hiển thị E-Ink\n• Tăng tốc mở máy từ Deep Sleep\n• Nâng cấp đọc & hiệu chỉnh VCOM\n• Sửa lỗi tự khởi động lại khi chuyển sang ngủ sâu (`rst=7 raw0=16`)"
+            "notes": "• Optimized E-Ink page turns & display refresh\n• Faster wake-up from Deep Sleep\n• Upgraded VCOM reading & calibration\n• Fixed unexpected reboot on Deep Sleep transition (rst=7 raw0=16)",
+            "notes_vi": "• Tối ưu lật trang & hiển thị E-Ink\n• Tăng tốc mở máy từ Deep Sleep\n• Nâng cấp đọc & hiệu chỉnh VCOM\n• Sửa lỗi tự khởi động lại khi chuyển sang ngủ sâu (rst=7 raw0=16)"
+        },
+        {
+            "version": "2.2.0",
+            "published_at": "2026-12-29",
+            "file": "meta-page-2.2.0-metalio_e_ink4_plus.bin",
+            "size": 3924352,
+            "sha256": "c48632a3c7844fc26054486df2d912d861db8ed9b4feee62bedabf3b7575725e",
+            "notes": "• Motion gestures for page turning: Back Double-Tap and Wrist Flick, configurable in Controls & Touch.\n• Full-screen Book Finished page\n• Anti-aliasing (On/Off): Toggle in Settings → Reading and Reader Mode\n• Enhanced EPUB CSS support\n• Battery & Hourly Usage (24h) statistics",
+            "notes_vi": "• Cử chỉ chuyển động lật trang: Double-Tap mặt lưng và Lắc cổ tay (Wrist Flick) tùy chỉnh trong Controls & Touch.\n• Trang kết sách toàn màn hình (Book Finished)\n• Khử răng cưa (Anti-aliasing On/Off): Bật/tắt trong Settings → Reading và Mode trong trình đọc\n• CSS EPUB nâng cao\n• Thống kê Battery & Hourly Usage (24h)"
+        },
+        {
+            "version": "2.1.0",
+            "published_at": "2026-12-27",
+            "file": "meta-page-2.1.0-metalio_e_ink4_plus.bin",
+            "size": 3897120,
+            "sha256": "88899622834f6499c206eb5bb72ea58df3e0f044a2e009a5d7c728a9058c833c",
+            "notes": "• Page Turns & Display: Optimized EPUB image rendering\n• Reading Line guide\n• Bookshelf Collage Lock Screen: Added 2 new styles (Stack and 35mm Film).\n• Battery Management: Added 7-day battery statistics in Settings → Battery\n• Wi-Fi & System: Upgraded Wi-Fi file transfer and added Beta OTA update channel.",
+            "notes_vi": "• Lật trang & Hiển thị: Tối ưu hóa ảnh EPUB\n• Đường kẻ dẫn dòng (Reading Line)\n• Màn hình khóa Bookshelf Collage: Thêm 2 kiểu mới Stack và 35mm Film.\n• Quản lý Pin: Thêm màn hình thống kê pin 7 ngày trong Settings → Battery\n• Wi-Fi & Hệ thống: Nâng cấp truyền file qua Wi-Fi và kênh cập nhật Beta OTA."
         }
     ]
 }

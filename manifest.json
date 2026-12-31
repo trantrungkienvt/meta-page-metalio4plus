@@ -11,5 +11,5 @@
     "progress": 2,
     "config": 1
   },
-  "notes": "## Meta Page 2.3.0\n\n- Tối ưu lật trang & hiển thị E-Ink\n- Tăng tốc mở máy từ Deep Sleep\n- Nâng cấp đọc & hiệu chỉnh VCOM\n- Sửa lỗi tự khởi động lại khi chuyển sang ngủ sâu (`rst=7 raw0=16`)"
+  "notes": "## Meta Page 2.3.0\n\n### English\n- Optimized E-Ink page turns & display refresh\n- Faster wake-up from Deep Sleep\n- Upgraded VCOM reading & calibration\n- Fixed unexpected reboot on Deep Sleep transition (`rst=7 raw0=16`)\n\n### Tiếng Việt\n- Tối ưu lật trang & hiển thị E-Ink\n- Tăng tốc mở máy từ Deep Sleep\n- Nâng cấp đọc & hiệu chỉnh VCOM\n- Sửa lỗi tự khởi động lại khi chuyển sang ngủ sâu (`rst=7 raw0=16`)"
 }
