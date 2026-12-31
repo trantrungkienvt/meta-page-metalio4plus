@@ -1,26 +1,16 @@
 {
     "board": "metalio_e_ink4_plus",
     "layout": "ota7",
-    "latest": "2.2.0",
+    "latest": "2.3.0",
     "releases": [
         {
-            "version": "2.2.0",
-            "published_at": "2026-12-29",
-            "file": "meta-page-2.2.0-metalio_e_ink4_plus.bin",
-            "size": 3924352,
-            "sha256": "c48632a3c7844fc26054486df2d912d861db8ed9b4feee62bedabf3b7575725e",
-            "notes": "• Cử chỉ chuyển động lật trang (SC7A20H): Double-Tap mặt lưng v3 (400 Hz FIFO tối ưu cho cả máy trần & ốp TPU) và Lắc cổ tay (Wrist Flick) tùy chỉnh trong Controls & Touch.\n• Trang kết sách toàn màn hình (Book Finished): Bìa lớn, thống kê thời gian đọc / số trang / 100% và nút mở nhanh Next Book (`Title - Author`).\n• Khử răng cưa (Anti-aliasing On/Off): Bật/tắt trong Settings → Reading và Mode trong trình đọc; khi tắt ở Balanced/Fast dùng 1-bit `MODE_DU` nhanh ~2x trên trang chữ thuần.\n• CSS EPUB nâng cao: Hỗ trợ `text-transform` đủ dấu tiếng Việt (`uppercase` / `lowercase` / `capitalize`), đơn vị `vh`/`vw`, `text-align: justified`, gạch ngang `line-through` và chỉ số dưới `sub`.\n• Pin & Giao diện: Thống kê Battery & Hourly Usage (24h), đổi nhãn Header & Footer, Controls & Touch dạng drop-list (thêm `None`, Orange Dot mặc định `Library`), Library mặc định `Grid` và canh giữa `%` màn khóa Stack.",
-            "notes_vi": "• Cử chỉ chuyển động lật trang (SC7A20H): Double-Tap mặt lưng v3 (400 Hz FIFO tối ưu cho cả máy trần & ốp TPU) và Lắc cổ tay (Wrist Flick) tùy chỉnh trong Controls & Touch.\n• Trang kết sách toàn màn hình (Book Finished): Bìa lớn, thống kê thời gian đọc / số trang / 100% và nút mở nhanh Next Book (`Title - Author`).\n• Khử răng cưa (Anti-aliasing On/Off): Bật/tắt trong Settings → Reading và Mode trong trình đọc; khi tắt ở Balanced/Fast dùng 1-bit `MODE_DU` nhanh ~2x trên trang chữ thuần.\n• CSS EPUB nâng cao: Hỗ trợ `text-transform` đủ dấu tiếng Việt (`uppercase` / `lowercase` / `capitalize`), đơn vị `vh`/`vw`, `text-align: justified`, gạch ngang `line-through` và chỉ số dưới `sub`.\n• Pin & Giao diện: Thống kê Battery & Hourly Usage (24h), đổi nhãn Header & Footer, Controls & Touch dạng drop-list (thêm `None`, Orange Dot mặc định `Library`), Library mặc định `Grid` và canh giữa `%` màn khóa Stack."
-        },
-        {
-            "version": "2.3.0-beta.9",
-            "published_at": "2026-12-30",
-            "file": "meta-page-2.3.0-beta.9-metalio_e_ink4_plus.bin",
-            "size": 3939904,
-            "sha256": "0a1fc8e5167af4df29e7c406a07a80cb446ab587ca706a2c4f8a24c954c01a7b",
-            "notes": "• Tối ưu tốc độ mở máy từ Deep Sleep xuống còn ~1.4 – 1.5 giây (cắt giảm ~800 – 1000 ms so với `beta.8`):\n• Sửa lỗi tự xóa RTC Book Identity Cache khi vào ngủ (`prepare_sleep()`): Giữ lại cache nhận diện sách trong RTC RAM qua giấc ngủ sâu để khi tỉnh dậy bỏ qua hoàn toàn bước băm SHA-256 lại file EPUB (`hash=0` thay vì `hash=1`, tiết kiệm ~600 – 800 ms ở bước `open`, vẫn kiểm tra `size`/`mtime`/`inode` và xóa cache ngay khi cắm USB, truyền Wi-Fi, xóa sách hoặc rút thẻ).\n• Kích hoạt GC16 rút gọn 32 phase cho khung hình đầu tiên sau Deep Sleep: Sửa điều kiện `first_deep_wake_frame` để áp dụng waveform `GC16` 32 phase ngay sau `epd_clear()` dù khung đầu yêu cầu làm sạch toàn phần (`full_clean`), tiết kiệm thêm ~200 ms ở bước `draw` (`~925 ms` → `~720 ms`) mà trang sách đầu vẫn sạch hoàn toàn không bóng mờ.",
-            "notes_vi": "• Tối ưu tốc độ mở máy từ Deep Sleep xuống còn ~1.4 – 1.5 giây (cắt giảm ~800 – 1000 ms so với `beta.8`):\n• Sửa lỗi tự xóa RTC Book Identity Cache khi vào ngủ (`prepare_sleep()`): Giữ lại cache nhận diện sách trong RTC RAM qua giấc ngủ sâu để khi tỉnh dậy bỏ qua hoàn toàn bước băm SHA-256 lại file EPUB (`hash=0` thay vì `hash=1`, tiết kiệm ~600 – 800 ms ở bước `open`, vẫn kiểm tra `size`/`mtime`/`inode` và xóa cache ngay khi cắm USB, truyền Wi-Fi, xóa sách hoặc rút thẻ).\n• Kích hoạt GC16 rút gọn 32 phase cho khung hình đầu tiên sau Deep Sleep: Sửa điều kiện `first_deep_wake_frame` để áp dụng waveform `GC16` 32 phase ngay sau `epd_clear()` dù khung đầu yêu cầu làm sạch toàn phần (`full_clean`), tiết kiệm thêm ~200 ms ở bước `draw` (`~925 ms` → `~720 ms`) mà trang sách đầu vẫn sạch hoàn toàn không bóng mờ.",
-            "channel": "beta"
+            "version": "2.3.0",
+            "published_at": "2026-12-31",
+            "file": "meta-page-2.3.0-metalio_e_ink4_plus.bin",
+            "size": 3940000,
+            "sha256": "90e115e8e998cfeac28ecbe6b75923cbe52d74d1360e73090c0d4dae5275cea6",
+            "notes": "• Tối ưu lật trang & hiển thị E-Ink\n• Tăng tốc mở máy từ Deep Sleep\n• Nâng cấp đọc & hiệu chỉnh VCOM\n• Sửa lỗi tự khởi động lại khi chuyển sang ngủ sâu (`rst=7 raw0=16`)",
+            "notes_vi": "• Tối ưu lật trang & hiển thị E-Ink\n• Tăng tốc mở máy từ Deep Sleep\n• Nâng cấp đọc & hiệu chỉnh VCOM\n• Sửa lỗi tự khởi động lại khi chuyển sang ngủ sâu (`rst=7 raw0=16`)"
         }
     ]
 }
