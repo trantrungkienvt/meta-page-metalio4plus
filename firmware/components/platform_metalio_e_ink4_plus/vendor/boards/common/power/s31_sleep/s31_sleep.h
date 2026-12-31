@@ -16,6 +16,10 @@ enum class S31SleepPhase : uint32_t {
     BeforeSdRestore = 7,
     BeforeBusRestore = 8,
     Restored = 9,
+    DeepCheck = 51,
+    DeepCut = 52,
+    DeepArm = 53,
+    DeepStart = 54,
 };
 
 struct S31SleepDiagSnapshot {

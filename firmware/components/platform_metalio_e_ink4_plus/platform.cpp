@@ -1774,9 +1774,10 @@ bool initialize(std::string& error) {
         const auto vcom_snap = panel_vcom_info();
         char line[240];
         std::snprintf(line, sizeof(line),
-                      "rst=%d raw0=%d raw1=%d deep=%d resume=%d up=%ldms epd=%ldms vcom=%ldms(%dmV:%d) sd=%ldms vbat=%dmV soc=%d%%",
+                      "rst=%d raw0=%d raw1=%d deep=%d resume=%d p=%lu up=%ldms epd=%ldms vcom=%ldms(%dmV:%d) sd=%ldms vbat=%dmV soc=%d%%",
                       diag.reset_reason, diag.raw_cpu0, diag.raw_cpu1,
                       woke_from_deep_sleep ? 1 : 0, pending_deep_sleep_resume_book ? 1 : 0,
+                      static_cast<unsigned long>(diag.phase),
                       static_cast<long>(t_init_start / 1000),
                       static_cast<long>((t_epd_done - t_init_start) / 1000),
                       static_cast<long>((t_vcom_done - t_epd_done) / 1000),
@@ -2422,34 +2423,52 @@ bool sleep(std::string& error, bool& entered_sleep) {
 
             const std::uint32_t causes = esp_sleep_get_wakeup_causes();
             last_wake_causes = causes;
+            esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_TIMER);
             const bool timer_wake = (causes & (1u << ESP_SLEEP_WAKEUP_TIMER)) != 0;
             const bool key_wake = (causes & (1u << ESP_SLEEP_WAKEUP_EXT1)) != 0;
             if (key_wake || !timer_wake) {
                 break;
             }
+            // Allow MPLL/PSRAM/I2C clocks and both cores to settle after 10-min Light Sleep
+            // before querying I2C or escalating to Deep Sleep (avoids ESP32-S31 rst=7 raw=16).
+            vTaskDelay(pdMS_TO_TICKS(20));
+            S31SleepCheckpoint(S31SleepPhase::DeepCheck, 0);
             // Timer fired after deep-sleep delay: escalate to Deep Sleep if not connected to USB/charger.
             if (usb_vbus_present()) {
                 ESP_LOGI(tag, "Staged deep sleep deferred (USB/charger connected)");
                 deep_sleep_at = esp_timer_get_time() + staged_deep_us;
                 continue;
             }
+            // Sample power key over I2C BEFORE cutting P5+P14 (never touch I2C while P5/P14 peripherals decay).
+            std::uint8_t port1 = 0xFF;
+            (void)epd_board_adapter_ioexp_read_port(1, &port1);
+            const bool power_low = (port1 & (1u << (EPD_IO_POWER & 7))) == 0;
+            if (power_low || gpio_get_level(IO_EXPANDER_INT_GPIO) == 0) {
+                // Power key pressed right at deep-sleep transition: wake cleanly via Light Sleep path.
+                break;
+            }
+
             ESP_LOGI(tag, "Deep sleep timeout (%d min) reached; cutting P5+P14 and entering ESP32-S31 Deep Sleep", deep_minutes);
             rtc_clock::persist();
             deep_sleep_resume.magic = kDeepSleepResumeMagic;
             deep_sleep_resume.resume_book = sleep_resume_book_cfg.load(std::memory_order_relaxed) ? 1u : 0u;
 
+            S31SleepCheckpoint(S31SleepPhase::DeepCut, 0);
             epd_board_adapter_sleep_cut_rails();
-            std::uint8_t port1 = 0xFF;
-            (void)epd_board_adapter_ioexp_read_port(1, &port1);
-            const bool power_low = (port1 & (1u << (EPD_IO_POWER & 7))) == 0;
-            if (power_low || gpio_get_level(IO_EXPANDER_INT_GPIO) == 0) {
-                // Power key pressed right at deep-sleep transition: cold-reboot cleanly instead of restoring P14 in-place.
+            vTaskDelay(pdMS_TO_TICKS(15));
+            (void)shared_i2c_bus_deinit();
+
+            // Pure GPIO check (no I2C after rail cut) in case Power was pressed during the 15ms rail settle.
+            if (gpio_get_level(IO_EXPANDER_INT_GPIO) == 0) {
                 esp_restart();
             }
 
+            S31SleepCheckpoint(S31SleepPhase::DeepArm, 0);
+            set_performance(false);
             esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_ALL);
             const std::uint64_t wake_io = 1ULL << static_cast<unsigned>(IO_EXPANDER_INT_GPIO);
             if (esp_sleep_enable_ext1_wakeup_io(wake_io, ESP_EXT1_WAKEUP_ANY_LOW) == ESP_OK) {
+                S31SleepCheckpoint(S31SleepPhase::DeepStart, 0);
                 esp_deep_sleep_start();
             }
             // Only reached if deep sleep failed to start.
